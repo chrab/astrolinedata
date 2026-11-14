@@ -1,0 +1,177 @@
+import json
+
+import pytest
+
+from astrolinedata.backends import NotFoundError, get_backend
+from astrolinedata.backends import hitran as hitran_mod
+from astrolinedata.backends.hitran import (
+    _validate_lines,
+    mentions_molecule,
+    parse_editions,
+    parse_iso_meta,
+    parse_news,
+)
+from astrolinedata.formats import format_par_line, read_pf
+from astrolinedata.metadata import read_kv
+from astrolinedata.net import DownloadError
+from astrolinedata.references import export_bibtex
+
+
+# ------------------------------------------------------------------ parsing
+def test_parse_iso_meta(data_dir):
+    entries = parse_iso_meta((data_dir / "hitran_iso_meta.html").read_text())
+    assert len(entries) > 150
+    by_gid = {e.global_id: e for e in entries}
+
+    h2o = by_gid[1]
+    assert (h2o.molecule, h2o.iso_slug, h2o.mol_id, h2o.local_iso_id) == ("H2O", "1H2-16O", 1, 1)
+    assert h2o.abundance == pytest.approx(0.997317)
+    assert h2o.mass == pytest.approx(18.010565)
+    assert h2o.g_i == 1
+    assert h2o.extra["q296"] == pytest.approx(174.58)
+    assert h2o.extra["q_url"] == "https://hitran.org/data/Q/q1.txt"
+
+    co2_10 = by_gid[15]  # 13C18O2, written as local id "0" on the page
+    assert co2_10.local_iso_id == 10 and co2_10.iso_slug == "13C-18O2"
+
+    assert by_gid[87].molecule == "NO+" and by_gid[87].iso_slug == "14N-16O_p"
+    assert by_gid[26].iso_slug == "12C-16O"
+
+
+def test_parse_news_and_editions(data_dir):
+    text = (data_dir / "hitran_home.html").read_text()
+    news = parse_news(text)
+    assert len(news) == 3
+    assert (news[0]["year"], news[0]["month"]) == (2026, 9)
+    assert news[0]["title"] == "Updated partition sums for atomic oxygen"
+    assert "water" in news[1]["details"].lower() or "water" in news[1]["title"].lower()
+    assert "2024" in parse_editions(text)
+    assert parse_news(text.replace("Database Updates", "Something else")) == []
+
+
+def test_mentions_molecule():
+    text = "Minor updates to the line lists of molecular oxygen and water vapor. O2 A-band"
+    assert mentions_molecule(text, "H2O")
+    assert mentions_molecule(text, "O2")
+    assert not mentions_molecule(text, "CO")
+    assert not mentions_molecule(text, "O")
+    assert mentions_molecule("Updated partition sums for atomic oxygen", "O")
+
+
+# ------------------------------------------------------------------ validation of downloads
+def _co_lines(n=3, mol=5, iso=1):
+    return [
+        format_par_line(
+            {"molec_id": mol, "local_iso_id": iso, "nu": 2000.0 + i, "sw": 1e-20, "a": 10.0,
+             "gamma_air": 0.05, "gamma_self": 0.06, "elower": 10.0 * i, "n_air": 0.7,
+             "delta_air": -0.001, "gp": 3.0, "gpp": 1.0}
+        )
+        for i in range(n)
+    ]
+
+
+@pytest.fixture
+def co(seeded_cache):
+    return get_backend("hitran", seeded_cache).find("CO")
+
+
+def test_validate_lines(tmp_path, co):
+    path = tmp_path / "x.par"
+    path.write_text("\n".join(_co_lines()) + "\n")
+    size = path.stat().st_size
+    assert _validate_lines(path, co, size, None) == 3
+    assert _validate_lines(path, co, size, size + 3) == 3  # server counts CRLF
+    with pytest.raises(DownloadError, match="incomplete"):
+        _validate_lines(path, co, size, size + 1000)
+    path.write_text("\n".join(_co_lines(mol=6)) + "\n")
+    with pytest.raises(DownloadError, match="belongs to"):
+        _validate_lines(path, co, size, None)
+
+
+# ------------------------------------------------------------------ backend (offline)
+def test_find(seeded_cache):
+    be = get_backend("hitran", seeded_cache)
+    assert be.find("H2O").local_iso_id == 1
+    assert be.find("H2O", 2).iso_slug == "1H2-18O"
+    assert be.find("H2O", "1H-2H-16O").local_iso_id == 4
+    assert be.find("CO", "36").iso_slug == "13C-16O"  # AFGL code
+    assert be.find("5").molecule == "CO"  # HITRAN molecule id
+    assert be.find("co").molecule == "CO"
+    with pytest.raises(NotFoundError):
+        be.find("XyZ")
+    with pytest.raises(NotFoundError):
+        be.find("CO", 42)
+
+
+def _seed_lines(be, iso, date="2026-05-15T10:00:00+00:00"):
+    raw = be._lines_path(iso)
+    raw.parent.mkdir(parents=True, exist_ok=True)
+    raw.write_text("\n".join(_co_lines()) + "\n")
+    info = {"url": "https://hitran.org/lbl/api?iso_ids_list=26", "date": date, "bytes": 1, "n_lines": 3}
+    raw.with_suffix(".json").write_text(json.dumps(info))
+
+
+def test_convert_with_hapi(seeded_cache):
+    be = get_backend("hitran", seeded_cache)
+    iso = be.find("CO")
+    _seed_lines(be, iso)
+    be.download(iso)  # cached: must not touch the network
+    meta_path = be.convert(iso)
+
+    assert meta_path == seeded_cache.output_dir / "hitran" / "CO" / "12C-16O__HITRAN2024.json"
+    meta = json.loads(meta_path.read_text())
+    assert meta["abundance_scaled"] is True
+    assert meta["n_lines"] == 3
+    assert meta["hitran_ids"]["global_id"] == 26
+    pf = meta["partition_function"]
+    assert pf["source"].startswith("HAPI")
+    assert pf["tmin"] == 5.0
+    assert pf["tmax"] == pf["native_tmax"] == 9000.0  # TIPS_2025 limit for CO
+    assert {r["key"] for r in meta["references"]} == {"Gordon2026", "Gamache2025", "Kochanov2016"}
+
+    t, q = read_pf(meta_path.with_suffix(".pf"))
+    assert len(t) == pf["n"] == 1800
+    q296 = q[list(t).index(295.0)]
+    assert 100 < q296 < 110  # Q(296 K) of CO is about 107
+
+    kv = read_kv(meta_path.with_suffix(".kv"))
+    assert kv["abundance_scaled"] == "T"
+    assert float(kv["mass"]) == pytest.approx(27.994915)
+    assert meta_path.with_suffix(".par").read_text().splitlines() == _co_lines()
+
+    local = be.local_metadata()
+    assert [m["isotopologue"] for _, m in local] == ["12C-16O"]
+    bib = seeded_cache.output_dir / "refs.bib"
+    assert export_bibtex([m for _, m in local], bib) == 3
+
+
+def test_convert_with_qfile(seeded_cache):
+    seeded_cache.hitran_q_source = "qfile"
+    be = get_backend("hitran", seeded_cache)
+    iso = be.find("CO")
+    _seed_lines(be, iso)
+    qfile = be.cache_dir / "q" / "q26.txt"
+    qfile.parent.mkdir(parents=True)
+    qfile.write_text("".join(f"{t:5d} {t * 0.5:12.4f}\n" for t in range(1, 101)))
+    meta = json.loads(be.convert(iso).read_text())
+    assert meta["partition_function"]["source"] == "HITRAN q-file"
+    assert meta["partition_function"]["tmax"] == 100.0
+    t, q = read_pf(seeded_cache.output_dir / "hitran" / "CO" / "12C-16O__HITRAN2024.pf")
+    assert q[0] == pytest.approx(2.5) and len(t) == 20
+
+
+def test_check_updates(seeded_cache, data_dir, monkeypatch):
+    be = get_backend("hitran", seeded_cache)
+    assert be.check_updates() == []  # nothing local yet
+    for name in ("CO", "H2O"):
+        iso = be.find(name)
+        _seed_lines(be, iso)
+        be.convert(iso)
+    home = (data_dir / "hitran_home.html").read_text()
+    monkeypatch.setattr(hitran_mod, "get_text", lambda url: home)
+    reports = be.check_updates()
+    titles = [r.title for r in reports]
+    assert "Updated partition sums for atomic oxygen" in titles  # Sep 2026
+    may = next(r for r in reports if r.date == "2026-05")
+    assert may.species == ["1H2-16O__HITRAN2024"]  # water mentioned, CO not
+    assert all(r.date != "2026-01" for r in reports)  # older than the download

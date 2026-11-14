@@ -1,0 +1,179 @@
+{
+ "(28Si)(16O)": {
+  "molecule": "SiO",
+  "mass /u": 43.9718411546,
+  "linelist": {
+   "data type": "line list",
+   "SiOUVenIR": {
+    "description": "Calculated line lists, energy levels and partition sums for isotopologues of SiO by Yurchenko+2021",
+    "recommended": true,
+    "files": [
+     {
+      "url": "exomol.com/db/SiO/28Si-16O/SiOUVenIR/28Si-16O__SiOUVenIR.states.bz2",
+      "size": 3239299,
+      "description": "Energy levels file for the SiOUVrnIR (28Si)(16O) line list"
+     },
+     {
+      "url": "exomol.com/db/SiO/28Si-16O/SiOUVenIR/28Si-16O__SiOUVenIR.trans.bz2",
+      "size": 1002289730,
+      "description": "Transitions file for the SiOUVenIR  (28Si)(16O) line list"
+     }
+    ]
+   },
+   "Kurucz-SiO": {
+    "description": "A synthetic line list by Kurucz http://kurucz.harvard.edu/molecules.html for SiO covering the X-X, A-X, E-X bands.",
+    "recommended": false,
+    "files": [
+     {
+      "url": "exomol.com/db/SiO/28Si-16O/Kurucz-SiO/28Si-16O__Kurucz-SiO__X-X.trans.bz2",
+      "description": "Transition file for the Kurucz-SiO line list for (28Si)(16O) line list: X-X"
+     },
+     {
+      "url": "exomol.com/db/SiO/28Si-16O/Kurucz-SiO/28Si-16O__Kurucz-SiO__A-X.trans.bz2",
+      "description": "Transition file for the Kurucz-SiO line list for (28Si)(16O) line list: A-X"
+     },
+     {
+      "url": "exomol.com/db/SiO/28Si-16O/Kurucz-SiO/28Si-16O__Kurucz-SiO__E-X.trans.bz2",
+      "description": "Transition file for the Kurucz-SiO line list for (28Si)(16O) line list: E-X"
+     },
+     {
+      "url": "exomol.com/db/SiO/28Si-16O/Kurucz-SiO/28Si-16O__Kurucz-SiO.states.bz2",
+      "description": "States file for the Kurucz-SiO line list for (28Si)(16O)"
+     }
+    ]
+   },
+   "EBJT": {
+    "description": "Calculated line lists, energy levels and partition sums for isotopologues of SiO",
+    "recommended": false,
+    "files": [
+     {
+      "url": "exomol.com/db/SiO/28Si-16O/EBJT/28Si-16O__EBJT.trans.bz2",
+      "size": 3071889,
+      "description": "Transitions file for the EBJT (28Si)(16O) line list"
+     },
+     {
+      "url": "exomol.com/db/SiO/EBJT-README.txt",
+      "size": 1726,
+      "description": "Documentation for the EBJT data set of line lists and partition functions for isotopologues of SiO"
+     },
+     {
+      "url": "exomol.com/db/SiO/28Si-16O/EBJT/28Si-16O__EBJT.states.bz2",
+      "description": "Energy levels file for the EBJT (28Si)(16O) line list"
+     }
+    ]
+   }
+  }
+ },
+ "(28Si)(17O)": {
+  "molecule": "SiO",
+  "mass /u": 44.9760582916,
+  "linelist": {
+   "data type": "line list",
+   "EBJT": {
+    "description": "Calculated line lists, energy levels and partition sums for isotopologues of SiO",
+    "recommended": false,
+    "files": [
+     {
+      "url": "exomol.com/db/SiO/28Si-17O/EBJT/28Si-17O__EBJT.states.bz2",
+      "size": 274197,
+      "description": "Energy levels file for the EBJT (28Si)(17O) line list"
+     },
+     {
+      "url": "exomol.com/db/SiO/28Si-17O/EBJT/28Si-17O__EBJT.trans.bz2",
+      "size": 3197208,
+      "description": "Transitions file for the EBJT (28Si)(17O) line list"
+     },
+     {
+      "url": "exomol.com/db/SiO/EBJT-README.txt",
+      "size": 1726,
+      "description": "Documentation for the EBJT data set of line lists and partition functions for isotopologues of SiO"
+     }
+    ]
+   }
+  }
+ },
+ "(28Si)(18O)": {
+  "molecule": "SiO",
+  "mass /u": 45.976086147800004,
+  "linelist": {
+   "data type": "line list",
+   "EBJT": {
+    "description": "Calculated line lists, energy levels and partition sums for isotopologues of SiO",
+    "recommended": false,
+    "files": [
+     {
+      "url": "exomol.com/db/SiO/28Si-18O/EBJT/28Si-18O__EBJT.states.bz2",
+      "size": 281446,
+      "description": "Energy levels file for the EBJT (28Si)(18O) line list"
+     },
+     {
+      "url": "exomol.com/db/SiO/28Si-18O/EBJT/28Si-18O__EBJT.trans.bz2",
+      "size": 3319591,
+      "description": "Transitions file for the EBJT (28Si)(18O) line list"
+     },
+     {
+      "url": "exomol.com/db/SiO/EBJT-README.txt",
+      "size": 1726,
+      "description": "Documentation for the EBJT data set of line lists and partition functions for isotopologues of SiO"
+     }
+    ]
+   }
+  }
+ },
+ "(29Si)(16O)": {
+  "molecule": "SiO",
+  "mass /u": 44.9714092848,
+  "linelist": {
+   "data type": "line list",
+   "EBJT": {
+    "description": "Calculated line lists, energy levels and partition sums for isotopologues of SiO",
+    "recommended": false,
+    "files": [
+     {
+      "url": "exomol.com/db/SiO/29Si-16O/EBJT/29Si-16O__EBJT.states.bz2",
+      "size": 311378,
+      "description": "Energy levels file for the EBJT (29Si)(16O) line list"
+     },
+     {
+      "url": "exomol.com/db/SiO/29Si-16O/EBJT/29Si-16O__EBJT.trans.bz2",
+      "size": 3115775,
+      "description": "Transitions file for the EBJT (29Si)(16O) line list"
+     },
+     {
+      "url": "exomol.com/db/SiO/EBJT-README.txt",
+      "size": 1726,
+      "description": "Documentation for the EBJT data set of line lists and partition functions for isotopologues of SiO"
+     }
+    ]
+   }
+  }
+ },
+ "(30Si)(16O)": {
+  "molecule": "SiO",
+  "mass /u": 45.968684755599995,
+  "linelist": {
+   "data type": "line list",
+   "EBJT": {
+    "description": "Calculated line lists, energy levels and partition sums for isotopologues of SiO",
+    "recommended": false,
+    "files": [
+     {
+      "url": "exomol.com/db/SiO/30Si-16O/EBJT/30Si-16O__EBJT.states.bz2",
+      "size": 268787,
+      "description": "Energy levels file for the EBJT (30Si)(16O) line list"
+     },
+     {
+      "url": "exomol.com/db/SiO/30Si-16O/EBJT/30Si-16O__EBJT.trans.bz2",
+      "size": 3155385,
+      "description": "Transitions file for the EBJT (30Si)(16O) line list"
+     },
+     {
+      "url": "exomol.com/db/SiO/EBJT-README.txt",
+      "size": 1726,
+      "description": "Documentation for the EBJT data set of line lists and partition functions for isotopologues of SiO"
+     }
+    ]
+   }
+  }
+ }
+}

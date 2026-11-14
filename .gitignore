@@ -1,0 +1,20 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+dist/
+build/
+.venv/
+.DS_Store
+
+# compiled Fortran test artefacts
+*.mod
+*.o
+tests/fortran/build/
+
+# line data never goes into the repository
+*.par
+*.pf
+*.states.bz2
+*.trans.bz2
+!tests/data/**

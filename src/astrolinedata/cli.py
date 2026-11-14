@@ -1,0 +1,256 @@
+"""Command-line interface: ``astrolinedata <command> ...``."""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+
+from . import api
+from ._version import __version__
+from .backends import BACKENDS, NotFoundError
+from .config import USER_CONFIG_PATH, Config, load_config
+from .log import logger, setup_logging
+from .net import DownloadError
+from .species import Isotopologue
+
+
+def _iso_row(iso: Isotopologue) -> str:
+    if iso.database == "hitran":
+        abundance = f"{iso.abundance:.3e}" if iso.abundance is not None else "-"
+        return (
+            f"{iso.molecule:8s} {iso.iso_slug:22s} M={iso.mol_id:<3d} I={iso.local_iso_id:<3d}"
+            f" AFGL={iso.afgl or '-':6s} abundance={abundance}"
+        )
+    if iso.extra.get("recommended", True):
+        note = "recommended"
+        if iso.version:
+            note += f", version {iso.version}"
+        if iso.extra.get("other_datasets"):
+            note += f"; also: {', '.join(iso.extra['other_datasets'])}"
+    else:
+        note = "isotopologue has no recommended dataset"
+    return f"{iso.molecule:10s} {iso.iso_slug:24s} {iso.dataset:14s} {note}"
+
+
+def cmd_list(args, cfg: Config) -> int:
+    entries = api.list_species(args.database, args.molecule, refresh=args.refresh, config=cfg)
+    if not entries:
+        print(f"nothing found for {args.molecule!r} in {args.database}")
+        return 1
+    if args.molecules:
+        seen = dict.fromkeys(e.molecule for e in entries)
+        print("\n".join(seen))
+        return 0
+    for e in entries:
+        print(_iso_row(e))
+    return 0
+
+
+def cmd_search(args, cfg: Config) -> int:
+    results = api.search(args.query, args.db, config=cfg)
+    found = False
+    for db, hits in results.items():
+        print(f"{db}: {len(hits)} isotopologue(s)")
+        for e in hits:
+            print("  " + _iso_row(e))
+        found = found or bool(hits)
+    return 0 if found else 1
+
+
+def cmd_download(args, cfg: Config) -> int:
+    paths = api.download(
+        args.molecule,
+        args.isotopologue,
+        args.db,
+        dataset=args.dataset,
+        all_isotopologues=args.all_isos,
+        force=args.force,
+        config=cfg,
+    )
+    for path in paths:
+        print(path.with_suffix(".par"))
+    return 0
+
+
+def cmd_datasets(args, cfg: Config) -> int:
+    from .backends.exomol import format_dataset_options
+
+    by_iso = api.datasets(args.molecule, args.isotopologue, refresh=args.refresh, config=cfg)
+    if not by_iso:
+        print(f"no ExoMol line lists found for {args.molecule} {args.isotopologue or ''}".rstrip())
+        return 1
+    for slug, options in by_iso.items():
+        print(slug)
+        print(format_dataset_options(options))
+    return 0
+
+
+def cmd_local(args, cfg: Config) -> int:
+    metas = api.local_species(args.db, config=cfg)
+    if not metas:
+        print(f"no converted data in {cfg.output_dir}")
+        return 0
+    for m in metas:
+        pf = m.get("partition_function", {})
+        date = (m.get("download") or {}).get("date") or ""
+        print(
+            f"{m['database']:7s} {m['molecule']:8s} {m['isotopologue']:22s} {m['dataset']:14s}"
+            f" lines={m.get('n_lines')}  Q: {pf.get('tmin')}-{pf.get('tmax')} K"
+            f"  downloaded {date[:10]}"
+        )
+    return 0
+
+
+def cmd_updates(args, cfg: Config) -> int:
+    reports = api.check_updates(args.db, config=cfg)
+    if not reports:
+        print("no updates found (or no local data to compare)")
+        return 0
+    for r in reports:
+        date = f"[{r.date}] " if r.date else ""
+        print(f"{r.database}: {date}{r.title}")
+        if r.details:
+            print(f"    {r.details}")
+        if r.local_version or r.remote_version:
+            print(f"    local version: {r.local_version}  remote version: {r.remote_version}")
+        if r.species:
+            print(f"    concerns: {', '.join(r.species)}")
+        elif r.database == "hitran" and r.date:
+            print("    (no local species recognised in this entry; check manually)")
+    return 0
+
+
+def cmd_refs(args, cfg: Config) -> int:
+    n = api.export_references(args.output, args.db, config=cfg)
+    print(f"{n} references written to {args.output}")
+    return 0
+
+
+def cmd_cache_clear(args, cfg: Config) -> int:
+    dbs = list(BACKENDS) if args.database == "all" else [args.database]
+    if not args.yes:
+        answer = input(f"Delete the raw-data cache of {', '.join(dbs)} in {cfg.cache_dir}? [y/N] ")
+        if answer.strip().lower() not in ("y", "yes"):
+            print("aborted")
+            return 1
+    api.clear_cache(dbs, config=cfg)
+    return 0
+
+
+def cmd_fortran(args, cfg: Config) -> int:
+    print(api.write_fortran_module(args.directory))
+    return 0
+
+
+def cmd_config(args, cfg: Config) -> int:
+    if args.init:
+        target = USER_CONFIG_PATH.expanduser()
+        if target.exists():
+            print(f"{target} already exists; not overwritten")
+            return 1
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(Config().to_toml(), encoding="utf-8")
+        print(f"wrote {target}")
+        return 0
+    print(f"# read from: {', '.join(cfg.sources) or '(defaults and environment only)'}")
+    print(cfg.to_toml(), end="")
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(
+        prog="astrolinedata",
+        description="Download, cache and convert molecular line data (HITRAN, ExoMol).",
+    )
+    p.add_argument("--version", action="version", version=f"astrolinedata {__version__}")
+    p.add_argument("-c", "--config", help="additional config file (TOML)")
+    p.add_argument("-v", "--verbose", action="store_true", help="show debug messages and third-party output")
+    sub = p.add_subparsers(dest="command", required=True)
+    dbs = list(BACKENDS)
+
+    s = sub.add_parser("list", help="list molecules/isotopologues of a database")
+    s.add_argument("database", choices=dbs)
+    s.add_argument("molecule", nargs="?", help="only this molecule (formula, e.g. H2O)")
+    s.add_argument("--molecules", action="store_true", help="list molecule names only")
+    s.add_argument("--refresh", action="store_true", help="re-download the catalogue")
+    s.set_defaults(func=cmd_list)
+
+    s = sub.add_parser("search", help="search a molecule in all databases")
+    s.add_argument("query", help="formula (CO), name (water) or iso slug (12C-16O)")
+    s.add_argument("--db", action="append", choices=dbs, help="restrict to this database (repeatable)")
+    s.set_defaults(func=cmd_search)
+
+    s = sub.add_parser("download", help="download and convert an isotopologue")
+    s.add_argument("molecule", help="molecule formula, e.g. H2O, CO, SiO")
+    s.add_argument(
+        "isotopologue", nargs="?",
+        help="HITRAN local id (1, 2, ...), AFGL code or iso slug (28Si-16O); default: main isotopologue",
+    )
+    s.add_argument(
+        "--db", choices=dbs,
+        help="database (default: guessed; iso slug or --dataset -> exomol, number -> hitran, "
+        "molecule only -> hitran if it has the molecule)",
+    )
+    s.add_argument("--dataset", help="ExoMol dataset (default: the recommended one)")
+    s.add_argument("--all-isos", action="store_true", help="all isotopologues of the molecule")
+    s.add_argument("--force", action="store_true", help="download again even if cached")
+    s.set_defaults(func=cmd_download)
+
+    s = sub.add_parser("datasets", help="list the ExoMol line-list datasets of a molecule")
+    s.add_argument("molecule", help="molecule formula, e.g. SiO")
+    s.add_argument("isotopologue", nargs="?", help="only this isotopologue (iso slug, e.g. 29Si-16O)")
+    s.add_argument("--refresh", action="store_true", help="query the ExoMol API again")
+    s.set_defaults(func=cmd_datasets)
+
+    s = sub.add_parser("local", help="list converted data in the output directory")
+    s.add_argument("--db", action="append", choices=dbs)
+    s.set_defaults(func=cmd_local)
+
+    s = sub.add_parser("updates", help="show database updates since the local downloads")
+    s.add_argument("--db", action="append", choices=dbs)
+    s.set_defaults(func=cmd_updates)
+
+    s = sub.add_parser("refs", help="write the references of all local data to a BibTeX file")
+    s.add_argument("output", type=Path)
+    s.add_argument("--db", action="append", choices=dbs)
+    s.set_defaults(func=cmd_refs)
+
+    s = sub.add_parser("cache-clear", help="delete a raw-data cache (converted files are kept)")
+    s.add_argument("database", choices=[*dbs, "all"])
+    s.add_argument("-y", "--yes", action="store_true", help="do not ask for confirmation")
+    s.set_defaults(func=cmd_cache_clear)
+
+    s = sub.add_parser("fortran", help="copy the Fortran reader module into a directory")
+    s.add_argument("directory", type=Path)
+    s.set_defaults(func=cmd_fortran)
+
+    s = sub.add_parser("config", help="show the effective configuration")
+    s.add_argument("--init", action="store_true", help=f"write a default config to {USER_CONFIG_PATH}")
+    s.set_defaults(func=cmd_config)
+    return p
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    try:
+        cfg = load_config(args.config)
+    except (OSError, ValueError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    if args.verbose:
+        cfg.verbose = True
+    setup_logging(cfg.verbose)
+    try:
+        return args.func(args, cfg)
+    except (NotFoundError, DownloadError, FileNotFoundError, ImportError, ValueError, RuntimeError) as exc:
+        logger.debug("details", exc_info=True)
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    except KeyboardInterrupt:
+        print("interrupted", file=sys.stderr)
+        return 130
+
+
+if __name__ == "__main__":
+    sys.exit(main())

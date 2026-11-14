@@ -1,0 +1,52 @@
+from pathlib import Path
+
+import pytest
+
+from astrolinedata.config import Config, load_config
+
+
+def test_defaults():
+    cfg = load_config()
+    assert cfg.hitran_q_source == "hapi"
+    grid = cfg.pf_grid()
+    assert grid[0] == 5.0 and grid[-1] == 10000.0 and len(grid) == 2000
+
+
+def test_file_and_environment(tmp_path, monkeypatch):
+    path = tmp_path / "my.toml"
+    path.write_text(
+        '[paths]\ncache_dir = "/tmp/c"\noutput_dir = "/tmp/o"\n'
+        "[partition_function]\ntmax = 3000.0\n"
+        '[hitran]\nq_source = "qfile"\n'
+    )
+    cfg = load_config(path)
+    assert cfg.cache_dir == Path("/tmp/c")
+    assert cfg.pf_tmax == 3000.0
+    assert cfg.hitran_q_source == "qfile"
+    assert str(path) in cfg.sources
+
+    monkeypatch.setenv("ASTROLINEDATA_OUTPUT_DIR", str(tmp_path / "env-out"))
+    monkeypatch.setenv("HITRAN_API_KEY", "secret")
+    cfg = load_config(path)
+    assert cfg.output_dir == tmp_path / "env-out"
+    assert cfg.hitran_api_key == "secret"
+    assert "secret" not in cfg.to_toml()
+
+
+def test_project_config_in_cwd(tmp_path):
+    (tmp_path / "astrolinedata.toml").write_text("[logging]\nverbose = true\n")
+    assert load_config().verbose is True
+
+
+def test_unknown_key(tmp_path):
+    path = tmp_path / "bad.toml"
+    path.write_text("[paths]\ncachedir = 'x'\n")
+    with pytest.raises(ValueError, match="unknown setting"):
+        load_config(path)
+
+
+def test_invalid_values():
+    with pytest.raises(ValueError):
+        Config(hitran_q_source="tips2021")
+    with pytest.raises(ValueError):
+        Config(pf_tmin=100.0, pf_tmax=10.0)

@@ -1,0 +1,94 @@
+# CLAUDE.md
+
+Guidance for Claude Code when working on the `astrolinedata` package.
+
+The design document is `docs/design.md`. Read it before
+structural changes. User documentation is in `README.md`.
+
+## Environment and commands
+
+Always use the `LINEDATA` conda env (Python 3.12 only, because of PyExoCross).
+
+```bash
+conda activate LINEDATA
+poetry install --only-root        # editable install; deps are already in the conda env
+pytest                            # offline tests (~30 s, includes a real PyExoCross run)
+pytest --network                  # also hits hitran.org and exomol.com
+astrolinedata --help
+```
+
+- Use `poetry install --only-root`, not a plain `poetry install`: the full install
+  reinstalls conda packages from PyPI.
+- `poetry.toml` sets `virtualenvs.create = false`, so poetry installs into the active
+  conda env. With `conda run -n LINEDATA poetry ...` from a shell where another env is
+  active, also set `CONDA_PREFIX=/Users/work/miniforge3/envs/LINEDATA`, otherwise poetry
+  picks the other env.
+- `conda run` does not pass stdin: run Python from a script file, not a heredoc.
+- `HITRAN_API_KEY` is set as a conda env variable of `LINEDATA` (not needed by the current
+  code, see below).
+
+## Layout
+
+```
+src/astrolinedata/
+  api.py            high-level functions (download, resolve = database guess, datasets,
+                    search, list_species, local_species, check_updates, export_references,
+                    clear_cache)
+  cli.py            argparse CLI, thin layer over api.py
+  config.py         TOML config + env overrides (see module docstring for the order)
+  species.py        Isotopologue dataclass, ExoMol-style iso slugs from HITRAN formulas
+  formats/par.py    160-char .par writer/reader/checker (writer only for future sources/tests)
+  formats/pf.py     .pf with line-count header
+  metadata.py       .json and Fortran-friendly .kv files
+  references.py     verified BibTeX entries (DOIs checked against doi.org)
+  log.py            logging; captured_output() sends third-party output to log files
+  backends/base.py  Backend ABC: catalogue, find, download, convert, check_updates
+  backends/hitran.py
+  backends/exomol.py
+  fortran/astrolinedata_reader.f90   Fortran 2008 reader, tested with gfortran
+tests/              data/ holds real catalogue pages and sample files as fixtures
+```
+
+## Rules
+
+- ExoMol data is converted by PyExoCross and used **as is**. Wrap it, never change
+  its output (only move files, add the .pf count header, write metadata).
+- HITRAN line lists are the native records from the server, copied unchanged.
+- `.par` and `.pf` of one isotopologue always come from the same source (g_i convention).
+- Tests must not write outside `tmp_path`; `conftest.py` isolates config and directories.
+- Do not implement filtering (wavenumber range, intensity cutoff) yet (design decision).
+
+## Gotchas found during development
+
+- **HITRAN line API** (`https://hitran.org/lbl/api?iso_ids_list=<global id>&numin=0&numax=1000000`):
+  needs no API key. Without gzip its `Content-Length` counts 2 bytes per line ending but
+  sends 1. `urllib` silently truncated downloads, so the code uses `requests` (gzip, chunked),
+  validates every line (160 chars, M/I prefix) and retries 3 times.
+- Write numbers in URLs as plain integers (`1e+06` turns into `1e 06`).
+- **HAPI**: `db_begin()` loads every table in the folder into memory, so it is not used
+  for lines. Only `partitionSum` and `TIPS_2025_ISOT_HASH` (native T range) are used;
+  TIPS does not extrapolate.
+- **PyExoCross** stores `sys.stdout` at import time (`pyexocross.base.log._ORIGINAL_STDOUT`).
+  Never import it while stdout is redirected, and never `importorskip` it in tests (that
+  hides the bug); use `importlib.util.find_spec`.
+- PyExoCross writes to `<save_path>/conversion/ExoMol2HITRAN/` and `<save_path>/partition/`
+  and downloads with `wget` (must be on PATH).
+- `exomol.all` lists only isotopologues that have a recommended dataset (e.g. only
+  28Si-16O for SiO). For the others, and to check explicit dataset names, `find()` uses
+  the ExoMol API `https://exomol.com/api/?molecule=<M>&datatype=linelist` (the API
+  PyExoCross uses internally; PyExoCross has no public function to list datasets). The
+  API keys isotopologues by formula ("(28Si)(16O)"); the slug comes from the file URLs.
+- `ExomolBackend.list_species(molecule)` merges exomol.all with the API (all isotopologues,
+  one entry per dataset); `find()` uses only exomol.all (`_master_species`) plus the API
+  for the dataset choice. `Backend.search()` maps an iso slug to the molecule by element
+  composition (`species.slug_composition`).
+- exomol.all can list two recommended datasets for one isotopologue (CO 12C-16O: 4thplus
+  and Li2015); `find()` takes the first one listed.
+- No `--db`: `api.resolve()` guesses the database (iso slug -> ExoMol, number -> HITRAN,
+  see its docstring). HITRAN reads numbers <= 35 as local ids, so small AFGL codes are
+  ambiguous; slugs that both databases know go to ExoMol unless `--db hitran`.
+- The HITRAN home page has two panels with the same `news-section` markup; only the one
+  after the "Database Updates" heading is parsed.
+- Inside the Claude Code sandbox, pyarrow prints harmless `sysctlbyname ... Operation not
+  permitted` lines, and writing into the conda env (pip/poetry install) needs the sandbox
+  disabled.
