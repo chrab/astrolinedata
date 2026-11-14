@@ -12,7 +12,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from ._version import __version__
-from .species import Isotopologue
+from .species import Isotopologue, hitran_style_formula
 
 #: metadata schema version, bump when the layout changes incompatibly
 SCHEMA_VERSION = 1
@@ -20,6 +20,16 @@ SCHEMA_VERSION = 1
 
 def now_iso() -> str:
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+
+
+def _hitran_formula(iso: Isotopologue) -> str | None:
+    """Formula in HITRAN style: HITRAN's own string, derived from the iso slug otherwise."""
+    if iso.database == "hitran" and iso.formula:
+        return iso.formula
+    try:
+        return hitran_style_formula(iso.iso_slug)
+    except ValueError:
+        return None
 
 
 def base_metadata(iso: Isotopologue) -> dict:
@@ -34,6 +44,7 @@ def base_metadata(iso: Isotopologue) -> dict:
         "molecule": iso.molecule,
         "isotopologue": iso.iso_slug,
         "formula": iso.formula,
+        "formula_hitran": _hitran_formula(iso),
         "mass": iso.mass,
         "abundance": iso.abundance,
         "g_i": iso.g_i,

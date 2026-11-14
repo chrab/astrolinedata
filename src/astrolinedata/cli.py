@@ -9,7 +9,7 @@ from pathlib import Path
 from . import api
 from ._version import __version__
 from .backends import BACKENDS, NotFoundError
-from .config import USER_CONFIG_PATH, Config, load_config
+from .config import OUTPUT_FORMATS, USER_CONFIG_PATH, Config, load_config
 from .log import logger, setup_logging
 from .net import DownloadError
 from .species import Isotopologue
@@ -66,10 +66,13 @@ def cmd_download(args, cfg: Config) -> int:
         dataset=args.dataset,
         all_isotopologues=args.all_isos,
         force=args.force,
+        output_format=args.output_format,
         config=cfg,
     )
     for path in paths:
-        print(path.with_suffix(".par"))
+        for ext in (".par", ".fits"):
+            if path.with_suffix(ext).is_file():
+                print(path.with_suffix(ext))
     return 0
 
 
@@ -96,7 +99,7 @@ def cmd_local(args, cfg: Config) -> int:
         date = (m.get("download") or {}).get("date") or ""
         print(
             f"{m['database']:7s} {m['molecule']:8s} {m['isotopologue']:22s} {m['dataset']:14s}"
-            f" lines={m.get('n_lines')}  Q: {pf.get('tmin')}-{pf.get('tmax')} K"
+            f" {m.get('output_format', 'par'):4s} lines={m.get('n_lines')}  Q: {pf.get('tmin')}-{pf.get('tmax')} K"
             f"  downloaded {date[:10]}"
         )
     return 0
@@ -139,7 +142,8 @@ def cmd_cache_clear(args, cfg: Config) -> int:
 
 
 def cmd_fortran(args, cfg: Config) -> int:
-    print(api.write_fortran_module(args.directory))
+    for path in api.write_fortran_module(args.directory, fits=not args.no_fits):
+        print(path)
     return 0
 
 
@@ -195,6 +199,10 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--dataset", help="ExoMol dataset (default: the recommended one)")
     s.add_argument("--all-isos", action="store_true", help="all isotopologues of the molecule")
     s.add_argument("--force", action="store_true", help="download again even if cached")
+    s.add_argument(
+        "--format", choices=OUTPUT_FORMATS, dest="output_format",
+        help="output format: par (.par/.pf/.kv), fits (one .fits file) or both; default from the config",
+    )
     s.set_defaults(func=cmd_download)
 
     s = sub.add_parser("datasets", help="list the ExoMol line-list datasets of a molecule")
@@ -221,8 +229,9 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("-y", "--yes", action="store_true", help="do not ask for confirmation")
     s.set_defaults(func=cmd_cache_clear)
 
-    s = sub.add_parser("fortran", help="copy the Fortran reader module into a directory")
+    s = sub.add_parser("fortran", help="copy the Fortran reader modules into a directory")
     s.add_argument("directory", type=Path)
+    s.add_argument("--no-fits", action="store_true", help="skip the FITS reader (needs CFITSIO)")
     s.set_defaults(func=cmd_fortran)
 
     s = sub.add_parser("config", help="show the effective configuration")

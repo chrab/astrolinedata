@@ -27,7 +27,7 @@ import requests
 from ..formats.par import PAR_LINE_LENGTH, check_par, iso_code
 from ..formats.pf import write_pf
 from ..log import logger, quiet_import
-from ..metadata import base_metadata, now_iso, write_kv, write_metadata
+from ..metadata import base_metadata, now_iso
 from ..net import TIMEOUT, USER_AGENT, DownloadError, cached_text, get_text
 from ..references import reference
 from ..species import Isotopologue, html_to_text, hitran_formula_to_slug, molecule_dirname
@@ -328,7 +328,6 @@ class HitranBackend(Backend):
                 "abundance_scaled": True,
                 "n_lines": check.n_lines,
                 "q296": iso.extra.get("q296"),
-                "files": {ext: p.name for ext, p in paths.items()},
                 "line_list": {
                     "source": "HITRAN line-by-line API, native 160-character records (unchanged)",
                     "nu_min": NU_MIN,
@@ -347,10 +346,9 @@ class HitranBackend(Backend):
                 + ([reference("Kochanov2016")] if pf_info["source"].startswith("HAPI") else []),
             }
         )
-        write_metadata(paths["json"], meta)
-        write_kv(paths["kv"], meta)
-        logger.info("HITRAN %s: wrote %s", iso.iso_slug, paths["par"])
-        return paths["json"]
+        json_path = self._write_outputs(paths, meta, temps, q)
+        logger.info("HITRAN %s: wrote %s (%s)", iso.iso_slug, json_path.with_suffix(""), meta["output_format"])
+        return json_path
 
     # ------------------------------------------------------------ updates
     def check_updates(self) -> list[UpdateInfo]:

@@ -8,6 +8,7 @@ from astrolinedata.config import Config, load_config
 def test_defaults():
     cfg = load_config()
     assert cfg.hitran_q_source == "hapi"
+    assert cfg.output_format == "par"
     grid = cfg.pf_grid()
     assert grid[0] == 5.0 and grid[-1] == 10000.0 and len(grid) == 2000
 
@@ -18,11 +19,14 @@ def test_file_and_environment(tmp_path, monkeypatch):
         '[paths]\ncache_dir = "/tmp/c"\noutput_dir = "/tmp/o"\n'
         "[partition_function]\ntmax = 3000.0\n"
         '[hitran]\nq_source = "qfile"\n'
+        '[output]\nformat = "fits"\n'
     )
     cfg = load_config(path)
     assert cfg.cache_dir == Path("/tmp/c")
     assert cfg.pf_tmax == 3000.0
     assert cfg.hitran_q_source == "qfile"
+    assert cfg.output_format == "fits"
+    assert 'format = "fits"' in cfg.to_toml()
     assert str(path) in cfg.sources
 
     monkeypatch.setenv("ASTROLINEDATA_OUTPUT_DIR", str(tmp_path / "env-out"))
@@ -48,5 +52,7 @@ def test_unknown_key(tmp_path):
 def test_invalid_values():
     with pytest.raises(ValueError):
         Config(hitran_q_source="tips2021")
+    with pytest.raises(ValueError, match="output.format"):
+        Config(output_format="hdf5")
     with pytest.raises(ValueError):
         Config(pf_tmin=100.0, pf_tmax=10.0)

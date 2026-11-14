@@ -21,6 +21,7 @@ dependencies = [
 
 [project.optional-dependencies]
 exomol = ["pyexocross>=1.1.21"]
+fits = ["astropy>=6.0"]
 
 [project.scripts]
 astrolinedata = "astrolinedata.cli:main"
@@ -39,5 +40,5 @@ build-backend = "poetry.core.masonry.api"
 testpaths = ["tests"]
 markers = [
     "network: needs internet access (run with --network)",
-    "fortran: needs gfortran on the PATH",
+    "fortran: needs gfortran on the PATH (the FITS reader test also needs CFITSIO)",
 ]

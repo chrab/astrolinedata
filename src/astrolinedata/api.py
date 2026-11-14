@@ -9,12 +9,14 @@ Example::
     ald.download("CO", 2)                    # HITRAN local id -> HITRAN
     ald.download("SiO", "28Si-16O")          # iso slug -> ExoMol, recommended dataset
     ald.download("SiO", "28Si-16O", dataset="EBJT")
+    ald.download("CO", output_format="fits")  # one .fits file instead of .par/.pf/.kv
     for meta in ald.local_species():
         print(meta["database"], meta["isotopologue"], meta["n_lines"])
 """
 
 from __future__ import annotations
 
+import dataclasses
 import os
 import re
 from pathlib import Path
@@ -141,6 +143,7 @@ def download(
     dataset: str | None = None,
     all_isotopologues: bool = False,
     force: bool = False,
+    output_format: str | None = None,
     config: Config | None = None,
 ) -> list[Path]:
     """Download and convert isotopologues to the common format.
@@ -149,9 +152,12 @@ def download(
     (``"28Si-16O"``); ``None`` selects the main isotopologue (HITRAN) or the first
     listed one (ExoMol). ``database=None`` guesses the database (see :func:`resolve`).
     ``dataset``: ExoMol dataset; default is the recommended one.
+    ``output_format``: ``"par"``, ``"fits"`` or ``"both"``; default from the config.
     Returns the paths of the written ``.json`` metadata files.
     """
     cfg = _config(config)
+    if output_format is not None:
+        cfg = dataclasses.replace(cfg, output_format=output_format)
     if all_isotopologues:
         if database is None:
             database = resolve(molecule, None, None, dataset=dataset, config=cfg).database

@@ -3,12 +3,13 @@ import json
 import shutil
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 from astrolinedata.backends import DatasetChoiceError, NotFoundError, get_backend
 from astrolinedata.backends import exomol as exomol_mod
-from astrolinedata.backends.exomol import parse_exomol_all, parse_exomol_api
-from astrolinedata.formats import check_par, read_pf
+from astrolinedata.backends.exomol import parse_exomol_all, parse_exomol_api, select_quanta
+from astrolinedata.formats import check_par, read_par, read_pf
 from astrolinedata.metadata import write_metadata
 
 # Small raw ExoMol line list (MgH XAB, ~1.1 MB) shipped with the tests
@@ -97,7 +98,37 @@ def test_check_updates(seeded_cache, data_dir, monkeypatch):
     assert any("recommends the dataset SiOUVenIR" in r.title for r in reports)
 
 
+def test_select_quanta():
+    mgh = json.loads((LOCAL_EXOMOL_DATA / "MgH/24Mg-1H/XAB/24Mg-1H__XAB.def.json").read_text())
+    q = select_quanta(mgh)
+    assert q.global_ == ("ElecState", "v")  # 12 + 3 = 15 characters
+    assert q.local == ("J", "Omega", "+/-", "e/f")  # 7 + 5 + 1 + 1
+    assert q.dropped == ("Lambda", "Sigma")
+    assert q.formats["Omega"] == "%5.1f"  # declared I5, but Omega = 0.5 in the states file
+    assert q.formats["Lambda"] == "%5d"
+    assert q.pyexocross_options()["local_qn_format_list"] == ["%7.1f", "%5.1f", "%1s", "%1s"]
+
+    sio = json.loads((LOCAL_EXOMOL_DATA / "SiO/29Si-16O/EBJT/29Si-16O__EBJT.def.json").read_text())
+    q = select_quanta(sio)
+    assert (q.global_, q.local, q.dropped) == (("v",), ("J",), ())  # "dcs:v" -> "v"
+    assert q.formats["J"] == "%7.1f"  # declared %7d/%7.1f
+
+    # an H2O-like states file (no prefix, Fortran formats only)
+    fields = [("ID", "I12"), ("E", "F12.6"), ("gtot", "I6"), ("J", "I7"), ("Gtot", "A3"),
+              ("v1", "I3"), ("v2", "I3"), ("v3", "I3"), ("Gvib", "A3"), ("Ka", "I3"), ("Kc", "I3"),
+              ("Grot", "A3"), ("Auxiliary:x", "A2")]
+    h2o = {"dataset": {"states": {"num_quanta": 8,
+                                  "states_file_fields": [{"name": n, "ffmt": f} for n, f in fields]}}}
+    q = select_quanta(h2o)
+    assert q.global_ == ("v1", "v2", "v3", "Gvib")
+    assert q.local == ("J", "Ka", "Kc")  # 7 + 3 + 3; Gtot/Grot do not fit
+    assert q.dropped == ("Gtot", "Grot")
+    for labels in (q.global_, q.local):
+        assert sum(q.width(x) for x in labels) <= 15
+
+
 HAVE_PYEXOCROSS = importlib.util.find_spec("pyexocross") is not None
+HAVE_ASTROPY = importlib.util.find_spec("astropy") is not None
 
 
 @pytest.mark.skipif(not HAVE_PYEXOCROSS, reason="PyExoCross not installed")
@@ -107,6 +138,8 @@ def test_convert_mgh_with_pyexocross(seeded_cache):
     PyExoCross must not be imported by the test itself: it stores sys.stdout at
     import time, and importing it the wrong way was a real bug.
     """
+    if HAVE_ASTROPY:
+        seeded_cache.output_format = "both"  # .par/.pf and the FITS file from one run
     be = get_backend("exomol", seeded_cache)
     iso = be.find("MgH", "24Mg-1H")
     assert iso.dataset == "XAB"
@@ -123,3 +156,53 @@ def test_convert_mgh_with_pyexocross(seeded_cache):
     assert t[0] == 5.0 and t[-1] == 10000.0 and len(t) == 2000
     assert {r["key"] for r in meta["references"]} >= {"Tennyson2024", "Zhang2024"}
     assert not (be.cache_dir / "_work" / iso.name).exists()
+    assert meta["formula_hitran"] == "24MgH"
+
+    # quantum numbers from the states file, in the layout recorded in the metadata
+    quanta = meta["line_list"]["quanta"]
+    assert [x["label"] for x in quanta["global"]] == ["ElecState", "v"]
+    assert [x["label"] for x in quanta["local"]] == ["J", "Omega", "+/-", "e/f"]
+    lines = read_par(meta_path.with_suffix(".par"))
+    states = {s.strip()[:-3].strip() for s in lines["global_lower_quanta"]}
+    assert states == {"X2SIGMA+"}  # all lines end in the ground state
+    assert "A2PI" in {s.strip()[:-3].strip() for s in lines["global_upper_quanta"]}
+    local = lines["local_upper_quanta"][0]  # 1 blank + J(7) Omega(5) +/-(1) e/f(1)
+    assert float(local[1:8]) % 1 == 0.5
+    assert {s[8:13].strip() for s in lines["local_upper_quanta"]} <= {"0.5", "-0.5", "1.5", "-1.5"}
+    assert {s[13] for s in lines["local_upper_quanta"]} == {"+", "-"}
+    assert {s[14] for s in lines["local_upper_quanta"]} == {"e", "f"}
+
+    if HAVE_ASTROPY:
+        from astrolinedata.formats.fits import read_fits
+
+        data = read_fits(meta_path.with_suffix(".fits"))
+        par = read_par(meta_path.with_suffix(".par"))
+        for name in ("nu", "sw", "a", "elower"):  # float64 columns: identical
+            assert np.array_equal(par[name], data.lines[name], equal_nan=True), name
+        for name in ("gamma_air", "gamma_self", "n_air", "delta_air", "gp", "gpp"):
+            assert np.array_equal(par[name].astype(np.float32), data.lines[name].astype(np.float32), equal_nan=True)
+        assert list(par["local_upper_quanta"]) == list(data.lines["local_upper_quanta"])
+        assert np.array_equal(t, data.T) and np.array_equal(q, data.Q)
+        h = data.header
+        assert (h["DATABASE"], h["DATASET"], h["ISOTOPOL"], h["FORMULA"]) == ("exomol", "XAB", "24Mg-1H", "24MgH")
+        assert (h["MOLEC_ID"], h["ISO_ID"], h["NLINES"]) == (99, 1, meta["n_lines"])
+        assert h["ABUNSCAL"] is False and h["GLOBALID"] is None
+        assert data.pf_header["PFSOURCE"].startswith("PyExoCross")
+
+
+@pytest.mark.skipif(not HAVE_PYEXOCROSS, reason="PyExoCross not installed")
+def test_convert_sio_quanta_with_pyexocross(seeded_cache):
+    """SiO/EBJT (subset: v <= 1, J <= 10): J declared as %7d/%7.1f, v as dcs:v."""
+    be = get_backend("exomol", seeded_cache)
+    iso = be.find("SiO", "29Si-16O")
+    assert iso.dataset == "EBJT"
+    shutil.copytree(LOCAL_EXOMOL_DATA / "SiO" / "29Si-16O" / "EBJT", be._raw_dir(iso))
+    meta_path = be.fetch(iso)
+    assert check_par(meta_path.with_suffix(".par")).ok
+    lines = read_par(meta_path.with_suffix(".par"))
+    assert len(lines["nu"]) == 40
+    assert {s.strip() for s in lines["global_upper_quanta"]} == {"0", "1"}  # v
+    j_up = [float(s) for s in lines["local_upper_quanta"]]
+    j_low = [float(s) for s in lines["local_lower_quanta"]]
+    assert all(j.is_integer() and 0 <= j <= 10 for j in j_up + j_low)
+    assert all(abs(u - lo) == 1 for u, lo in zip(j_up, j_low))  # dipole: Delta J = +-1

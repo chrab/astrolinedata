@@ -10,6 +10,9 @@ Download, cache and convert molecular line data for astrophysical codes.
 - metadata: `.json` (provenance, conversion settings, references) and `.kv`
   (`key = value`, easy to read from Fortran)
 
+or, with `--format fits`, everything of one isotopologue in **one FITS file** (see
+[FITS output](#fits-output)).
+
 The data is meant for codes that do their own (LTE) calculations from ν, A, g′, g″,
 E″ and Q(T), e.g. ProDiMo. A Fortran reader module is included.
 
@@ -24,6 +27,7 @@ poetry install --only-root      # editable install of astrolinedata itself
 ```
 
 ExoMol support needs PyExoCross (`pip install "astrolinedata[exomol]"`) and `wget`.
+FITS output needs astropy (`pip install "astrolinedata[fits]"`).
 
 ## Command line
 
@@ -38,11 +42,12 @@ astrolinedata download CO --all-isos          # all CO isotopologues
 astrolinedata download SiO 28Si-16O           # ExoMol (iso slug), recommended dataset
 astrolinedata download SiO 28Si-16O --dataset EBJT
 astrolinedata download CO 13C-16O --db hitran # iso slug, but from HITRAN
+astrolinedata download SiO 28Si-16O --format fits  # one .fits file instead of .par/.pf/.kv
 astrolinedata datasets SiO                    # ExoMol datasets per isotopologue
 astrolinedata local                           # converted data on disk
 astrolinedata updates                         # changes since the downloads
 astrolinedata refs references.bib             # BibTeX for all local data
-astrolinedata fortran path/to/prodimo/src     # copy the Fortran reader module
+astrolinedata fortran path/to/prodimo/src     # copy the Fortran reader modules
 astrolinedata cache-clear exomol              # delete raw downloads (output kept)
 astrolinedata config                          # show the effective configuration
 ```
@@ -76,6 +81,10 @@ paths = ald.download("CO")                       # -> [.../hitran/CO/12C-16O__HI
 ald.download("SiO", "28Si-16O")                  # ExoMol, recommended dataset
 ald.download("SiO", "28Si-16O", dataset="EBJT")
 ald.download("CO", "13C-16O", database="hitran")
+ald.download("CO", output_format="fits")         # "par" (default), "fits" or "both"
+data = ald.read_fits(".../hitran/CO/12C-16O__HITRAN2024.fits")
+data.header["MASS"], data.lines["nu"], data.T, data.Q, data.metadata
+ald.fits_to_par("in.fits", "out.par")            # .par from a FITS file
 ald.datasets("SiO")                              # {iso slug: [DatasetInfo, ...]}
 for meta in ald.local_species():
     print(meta["database"], meta["isotopologue"], meta["n_lines"])
@@ -103,6 +112,9 @@ tstep = 5.0
 q_source = "hapi"    # "hapi" (TIPS_2025 via HAPI) or "qfile" (hitran.org/data/Q/q<N>.txt)
 api_key = ""         # not needed for the current HITRAN line API
 
+[output]
+format = "par"       # "par" (.par/.pf/.kv), "fits" (one .fits file) or "both"
+
 [logging]
 verbose = false
 ```
@@ -114,6 +126,7 @@ verbose = false
                                                          .pf
                                                          .json
                                                          .kv
+                                                         .fits       (--format fits/both)
                                                          .def.json   (ExoMol only, original)
 ```
 
@@ -126,26 +139,59 @@ source, so the statistical weights and Q(T) use the same nuclear-spin convention
 | line list | native HITRAN records, unchanged | converted by PyExoCross, unchanged |
 | intensity S | includes the natural abundance | per molecule of the isotopologue |
 | M/I ids in `.par` | HITRAN ids | dummy `99`/`1` |
+| quanta fields | HITRAN layout per molecule class | states-file labels, e.g. `X2SIGMA+  8` / `20.5  0.5-f` (layout in the `.json`, `line_list.quanta`) |
 | Q(T) | HAPI TIPS_2025 (or q-file), grid cut at the TIPS T_max | PyExoCross, 5–10000 K |
 
 The metadata records which convention applies (`abundance_scaled`). Missing
 broadening values are written as blank fields; the Fortran reader flags them.
 
+The `.json` file is always written; with `--format fits` it sits next to the `.fits`
+file, and `.par`/`.pf`/`.kv` are not kept.
+
+## FITS output
+
+One uncompressed FITS file per isotopologue, with the same layout for all databases
+(full specification: [docs/design.md](docs/design.md#fits-format)):
+
+| HDU | Content |
+| --- | --- |
+| `PRIMARY` | keywords: `DATABASE`, `DATASET`, `DBVERS`, `MOLECULE`, `ISOTOPOL`, `FORMULA` (HITRAN style), `MASS`, `ABUNDANC`, `G_I`, `ABUNSCAL`, `MOLEC_ID`, `ISO_ID`, `NLINES`, `TREF`, `NUMIN`/`NUMAX`, ... (no value = unknown) |
+| `LINES` | one row per line: all `.par` fields except M/I, e.g. `nu`, `sw`, `a`, `elower`, `gp`, `gpp`, broadening (NaN = blank); quanta as codes into `QN_GLOBAL`/`QN_LOCAL`; `ierr`/`iref` as 6-element integer vectors |
+| `QN_GLOBAL`, `QN_LOCAL` | the distinct quanta strings (code *i* = row *i*) |
+| `PARTFUNC` | columns `T` [K], `Q` |
+| `METADATA` | the full `.json` metadata |
+
+The values are exactly those of the `.par` file (`read_fits` translates the codes back).
+The file is about half the size of the `.par`; it is not compressed.
+
 ## Fortran reader
 
-`astrolinedata fortran DIR` copies `astrolinedata_reader.f90` (Fortran 2008) to `DIR`.
+`astrolinedata fortran DIR` copies the Fortran 2008 modules to `DIR`:
+`astrolinedata_reader.f90` (text format) and `astrolinedata_reader_fits.f90` (FITS; needs
+CFITSIO, `-lcfitsio`). `--no-fits` copies only the first.
 
 ```fortran
 use astrolinedata_reader
 type(ald_species) :: sp
-call ald_read_species("out/exomol/SiO/28Si-16O__EBJT", sp, ierr, msg)
+call ald_read_species("out/exomol/SiO/28Si-16O__EBJT", sp, ierr, msg)   ! .par/.pf/.kv
 q = ald_pf_interp(sp%pf, 1500.0_ald_dp)
+
+use astrolinedata_reader_fits
+call ald_read_fits("out/exomol/SiO/28Si-16O__EBJT.fits", sp, ierr, msg) ! same type
 ```
+
+Both readers fill every field of the line list into `sp%lines`; the calling code picks
+what it needs. Besides the numbers (`nu`, `S`, `A`, `elower`, `gup`, `glow`, broadening
+with `has_*` flags, `mol_id`, `iso_id`) these are the quanta strings
+`global_upper_quanta`, `global_lower_quanta`, `local_upper_quanta`, `local_lower_quanta`
+(raw 15-character fields), `ierr(6,n)` / `iref(6,n)` (codes for ν, S, γ_air, γ_self,
+n_air, δ_air; blank = -1) and `line_mixing_flag(n)`. Both readers give identical results
+for the same data.
 
 ## Tests
 
 ```bash
-pytest                 # offline tests (Fortran tests need gfortran)
+pytest                 # offline tests (Fortran tests need gfortran, the FITS one also CFITSIO)
 pytest --network       # also tests against hitran.org and exomol.com
 ```
 

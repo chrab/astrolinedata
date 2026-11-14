@@ -5,7 +5,7 @@ import subprocess
 import pytest
 
 from astrolinedata.formats import format_par_line, write_pf
-from astrolinedata.fortran import module_source, write_fortran_module
+from astrolinedata.fortran import FITS_MODULE_FILE, MODULE_FILE, module_source, write_fortran_module
 from astrolinedata.metadata import write_kv
 
 DRIVER = """
@@ -13,7 +13,7 @@ program test_reader
   use astrolinedata_reader
   implicit none
   type(ald_species) :: sp
-  integer :: ierr
+  integer :: ierr, i
   character(len=256) :: msg
   logical :: ok
   real(ald_dp) :: q
@@ -41,47 +41,66 @@ program test_reader
   print '(A,ES17.9)', 'abundance=', sp%abundance
   print '(A,L1)', 'scaled=', sp%abundance_scaled
   print '(A,A)', 'iso=', trim(sp%isotopologue)
+  do i = 1, sp%lines%n
+    print '(A,I0,3A)', 'gu', i, '=[', sp%lines%global_upper_quanta(i), ']'
+    print '(A,I0,3A)', 'gl', i, '=[', sp%lines%global_lower_quanta(i), ']'
+    print '(A,I0,3A)', 'lu', i, '=[', sp%lines%local_upper_quanta(i), ']'
+    print '(A,I0,3A)', 'll', i, '=[', sp%lines%local_lower_quanta(i), ']'
+    print '(A,I0,A,6(1X,I0))', 'ierr', i, '=', sp%lines%ierr(:, i)
+    print '(A,I0,A,6(1X,I0))', 'iref', i, '=', sp%lines%iref(:, i)
+    print '(A,I0,3A)', 'flag', i, '=[', sp%lines%line_mixing_flag(i), ']'
+  end do
 end program test_reader
 """
 
 
 def test_module_is_packaged(tmp_path):
     assert "module astrolinedata_reader" in module_source()
-    assert write_fortran_module(tmp_path).name == "astrolinedata_reader.f90"
+    assert "module astrolinedata_reader_fits" in module_source(FITS_MODULE_FILE)
+    assert [p.name for p in write_fortran_module(tmp_path)] == [MODULE_FILE, FITS_MODULE_FILE]
+    assert [p.name for p in write_fortran_module(tmp_path / "nofits", fits=False)] == [MODULE_FILE]
 
 
-@pytest.mark.fortran
-def test_fortran_reader_matches_python(tmp_path):
+META = {
+    "database": "exomol", "dataset": "TEST", "molecule": "CO", "isotopologue": "12C-16O",
+    "mass": 27.994915, "abundance": None, "g_i": None, "abundance_scaled": True, "n_lines": 2,
+    "partition_function": {"tmin": 5.0, "tmax": 15.0},
+}
+
+
+def _write_species(directory):
+    """Two .par lines (iso 11 with blank broadening; iso 1 with a real zero delta_air).
+
+    Quanta with leading/trailing/inner blanks, a shared global upper string,
+    full / partly blank / blank ierr and iref codes, blank and set line-mixing flag.
+    """
     base = {"molec_id": 99, "sw": 1.234e-25, "a": 0.5, "gamma_self": 0.07, "elower": 100.0,
-            "gp": 3.0, "gpp": 1.0}
+            "gp": 3.0, "gpp": 1.0, "global_upper_quanta": "1"}
     lines = [
-        # missing broadening (blank fields)
-        format_par_line({**base, "local_iso_id": 11, "nu": 1000.5}),
-        # all broadening present; delta_air is a real zero
+        format_par_line({**base, "local_iso_id": 11, "nu": 1000.5, "global_lower_quanta": "0",
+                         "local_upper_quanta": "R  3e     ", "ierr": "465555",
+                         "iref": "10 8 5 5 1 8"}),
         format_par_line({**base, "local_iso_id": 1, "nu": 2143.271, "gamma_air": 0.0546,
-                         "n_air": 0.75, "delta_air": 0.0}),
+                         "n_air": 0.75, "delta_air": 0.0, "local_lower_quanta": "P 12",
+                         "ierr": "4 5   ", "line_mixing_flag": "W"}),
     ]
-    (tmp_path / "species.par").write_text("\n".join(lines) + "\n")
-    write_pf(tmp_path / "species.pf", [5.0, 10.0, 15.0], [2.0, 4.0, 8.0])
-    write_kv(tmp_path / "species.kv", {
-        "database": "exomol", "dataset": "TEST", "molecule": "CO", "isotopologue": "12C-16O",
-        "mass": 27.994915, "abundance": None, "g_i": None, "abundance_scaled": True, "n_lines": 2,
-        "partition_function": {"tmin": 5.0, "tmax": 15.0},
-    })
-    write_fortran_module(tmp_path)
-    (tmp_path / "driver.f90").write_text(DRIVER)
+    (directory / "species.par").write_text("\n".join(lines) + "\n")
+    write_pf(directory / "species.pf", [5.0, 10.0, 15.0], [2.0, 4.0, 8.0])
+    write_kv(directory / "species.kv", META)
 
+
+def _run(directory, sources, libs=()):
     subprocess.run(
-        ["gfortran", "-std=f2008", "-Wall", "-Werror", "-o", "driver",
-         "astrolinedata_reader.f90", "driver.f90"],
-        cwd=tmp_path, check=True, capture_output=True, text=True,
+        ["gfortran", "-std=f2008", "-Wall", "-Werror", "-o", "driver", *sources, *libs],
+        cwd=directory, check=True, capture_output=True, text=True,
     )
-    run = subprocess.run(["./driver"], cwd=tmp_path, check=True, capture_output=True, text=True)
+    run = subprocess.run(["./driver"], cwd=directory, check=True, capture_output=True, text=True)
     out = dict(line.split("=", 1) for line in run.stdout.split("\n") if "=" in line)
-    out = {k.strip(): v.strip() for k, v in out.items()}
+    return {k.strip(): v.strip() for k, v in out.items()}
 
+
+def _check_output(out):
     assert out["n"] == "2"
-    assert out["iso1"] == "11"
     assert float(out["nu2"]) == pytest.approx(2143.271)
     assert float(out["S1"]) == pytest.approx(1.234e-25)
     assert out["has1"] == "FTFF"  # only gamma_self given
@@ -97,3 +116,47 @@ def test_fortran_reader_matches_python(tmp_path):
     assert float(out["abundance"]) == -1.0
     assert out["scaled"] == "T"
     assert out["iso"] == "12C-16O"
+    # quanta: the raw 15-character .par fields, blanks included
+    assert out["gu1"] == out["gu2"] == "[" + "1".rjust(15) + "]"
+    assert out["gl1"] == "[" + "0".rjust(15) + "]"
+    assert out["gl2"] == out["ll1"] == out["lu2"] == "[" + " " * 15 + "]"
+    assert out["lu1"] == "[     R  3e     ]"
+    assert out["ll2"] == "[" + "P 12".rjust(15) + "]"
+    assert out["ierr1"] == "4 6 5 5 5 5"
+    assert out["iref1"] == "10 8 5 5 1 8"
+    assert out["ierr2"] == "4 -1 5 -1 -1 -1"
+    assert out["iref2"] == " ".join(["-1"] * 6)
+    assert out["flag1"] == "[ ]"
+    assert out["flag2"] == "[W]"
+
+
+@pytest.mark.fortran
+def test_fortran_reader_matches_python(tmp_path):
+    _write_species(tmp_path)
+    write_fortran_module(tmp_path, fits=False)
+    (tmp_path / "driver.f90").write_text(DRIVER)
+    out = _run(tmp_path, [MODULE_FILE, "driver.f90"])
+    _check_output(out)
+    assert out["iso1"] == "11"
+
+
+@pytest.mark.fortran
+def test_fortran_fits_reader_matches_python(tmp_path, cfitsio_libdir):
+    pytest.importorskip("astropy")
+    from astrolinedata.formats.fits import write_fits
+
+    # the FITS file holds one isotopologue: use the same id on both lines
+    _write_species(tmp_path)
+    par = tmp_path / "species.par"
+    par.write_text(par.read_text().replace("99A", "991"))
+    write_fits(tmp_path / "species.fits", par, [5.0, 10.0, 15.0], [2.0, 4.0, 8.0], META)
+    write_fortran_module(tmp_path)
+    driver = DRIVER.replace("use astrolinedata_reader\n", "use astrolinedata_reader\n  use astrolinedata_reader_fits\n")
+    driver = driver.replace("call ald_read_species('species', sp, ierr, msg)",
+                            "call ald_read_fits('species.fits', sp, ierr, msg)")
+    (tmp_path / "driver.f90").write_text(driver)
+    libdir = str(cfitsio_libdir)
+    out = _run(tmp_path, [MODULE_FILE, FITS_MODULE_FILE, "driver.f90"],
+               [f"-L{libdir}", "-lcfitsio", f"-Wl,-rpath,{libdir}"])
+    _check_output(out)
+    assert out["iso1"] == "1"

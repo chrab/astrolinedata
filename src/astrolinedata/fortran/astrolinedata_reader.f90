@@ -5,8 +5,10 @@
 !>   <name>.pf   partition function: first line = number of data lines, then T [K], Q(T)
 !>   <name>.kv   metadata as "key = value" lines (-1 = unknown)
 !>
-!> Blank broadening fields in the .par file are detected (has_* flags) instead of
-!> being read as 0.0, which Fortran would do with a fixed-format read.
+!> Every field of the .par line is read; the user decides what to use.
+!> Blank broadening fields are detected (has_* flags) instead of being read as
+!> 0.0, which Fortran would do with a fixed-format read. Blank ierr/iref codes
+!> are -1. The quanta strings are kept as the raw 15-character fields.
 !>
 !> Usage:
 !>   use astrolinedata_reader
@@ -25,6 +27,8 @@ module astrolinedata_reader
 
   integer, parameter, public :: ald_dp = real64
   integer, parameter, public :: ald_par_len = 160
+  integer, parameter, public :: ald_quanta_len = 15  !< width of a HITRAN quanta field
+  integer, parameter, public :: ald_ncodes = 6       !< ierr/iref: nu, S, gamma_air, gamma_self, n_air, delta_air
   integer, parameter :: str_len = 64
   integer, parameter :: buf_len = 512
 
@@ -41,6 +45,13 @@ module astrolinedata_reader
     real(ald_dp), allocatable :: elower(:)       !< lower-state energy [cm-1]
     real(ald_dp), allocatable :: n_air(:)        !< temperature exponent of gamma_air
     real(ald_dp), allocatable :: delta_air(:)    !< air pressure shift [cm-1/atm]
+    character(len=ald_quanta_len), allocatable :: global_upper_quanta(:)  !< V' (vibronic, upper)
+    character(len=ald_quanta_len), allocatable :: global_lower_quanta(:)  !< V'' (vibronic, lower)
+    character(len=ald_quanta_len), allocatable :: local_upper_quanta(:)   !< Q' (rotational, upper)
+    character(len=ald_quanta_len), allocatable :: local_lower_quanta(:)   !< Q'' (rotational, lower)
+    integer, allocatable :: ierr(:,:)            !< (ald_ncodes, n) uncertainty codes; -1 = blank
+    integer, allocatable :: iref(:,:)            !< (ald_ncodes, n) reference codes; -1 = blank
+    character(len=1), allocatable :: line_mixing_flag(:)
     real(ald_dp), allocatable :: gup(:)          !< upper-state statistical weight g'
     real(ald_dp), allocatable :: glow(:)         !< lower-state statistical weight g''
     logical, allocatable :: has_gamma_air(:), has_gamma_self(:), has_n_air(:), has_delta_air(:)
@@ -68,6 +79,7 @@ module astrolinedata_reader
   end type ald_species
 
   public :: ald_read_par, ald_read_pf, ald_read_kv, ald_read_species, ald_pf_interp
+  public :: ald_allocate_lines
 
 contains
 
@@ -108,6 +120,41 @@ contains
     end if
   end subroutine read_optional
 
+  !> Allocate all arrays of a line list with n entries.
+  subroutine ald_allocate_lines(lines, n)
+    type(ald_linelist), intent(inout) :: lines
+    integer, intent(in) :: n
+    lines%n = n
+    allocate(lines%mol_id(n), lines%iso_id(n), lines%nu(n), lines%S(n), lines%A(n), &
+             lines%gamma_air(n), lines%gamma_self(n), lines%elower(n), lines%n_air(n), &
+             lines%delta_air(n), lines%gup(n), lines%glow(n), lines%has_gamma_air(n), &
+             lines%has_gamma_self(n), lines%has_n_air(n), lines%has_delta_air(n), &
+             lines%global_upper_quanta(n), lines%global_lower_quanta(n), &
+             lines%local_upper_quanta(n), lines%local_lower_quanta(n), &
+             lines%ierr(ald_ncodes, n), lines%iref(ald_ncodes, n), lines%line_mixing_flag(n))
+  end subroutine ald_allocate_lines
+
+  !> Read ald_ncodes integer codes of the given width; blank -> -1.
+  subroutine read_codes(field, width, codes, ios)
+    character(len=*), intent(in) :: field
+    integer, intent(in) :: width
+    integer, intent(out) :: codes(ald_ncodes)
+    integer, intent(out) :: ios
+    integer :: k, a
+    character(len=8) :: fmt
+    write(fmt, '(A,I0,A)') '(I', width, ')'
+    ios = 0
+    do k = 1, ald_ncodes
+      a = (k - 1) * width + 1
+      if (len_trim(field(a:a+width-1)) == 0) then
+        codes(k) = -1
+      else
+        read(field(a:a+width-1), fmt, iostat=ios) codes(k)
+        if (ios /= 0) return
+      end if
+    end do
+  end subroutine read_codes
+
   !> Read a HITRAN 160-character .par file.
   subroutine ald_read_par(filename, lines, ierr, errmsg)
     character(len=*), intent(in) :: filename
@@ -135,11 +182,7 @@ contains
     end do
     rewind(unit)
 
-    lines%n = n
-    allocate(lines%mol_id(n), lines%iso_id(n), lines%nu(n), lines%S(n), lines%A(n), &
-             lines%gamma_air(n), lines%gamma_self(n), lines%elower(n), lines%n_air(n), &
-             lines%delta_air(n), lines%gup(n), lines%glow(n), lines%has_gamma_air(n), &
-             lines%has_gamma_self(n), lines%has_n_air(n), lines%has_delta_air(n))
+    call ald_allocate_lines(lines, n)
 
     i = 0
     lineno = 0
@@ -164,6 +207,8 @@ contains
       if (ios == 0) read(buf(46:55), *, iostat=ios) lines%elower(i)
       if (ios == 0) read(buf(147:153), *, iostat=ios) lines%gup(i)
       if (ios == 0) read(buf(154:160), *, iostat=ios) lines%glow(i)
+      if (ios == 0) call read_codes(buf(128:133), 1, lines%ierr(:, i), ios)
+      if (ios == 0) call read_codes(buf(134:145), 2, lines%iref(:, i), ios)
       if (ios /= 0) then
         ierr = 3
         call set_msg(errmsg, trim(filename)//': cannot read line '//trim(num))
@@ -173,6 +218,11 @@ contains
       call read_optional(buf(41:45), lines%gamma_self(i), lines%has_gamma_self(i))
       call read_optional(buf(56:59), lines%n_air(i), lines%has_n_air(i))
       call read_optional(buf(60:67), lines%delta_air(i), lines%has_delta_air(i))
+      lines%global_upper_quanta(i) = buf(68:82)
+      lines%global_lower_quanta(i) = buf(83:97)
+      lines%local_upper_quanta(i) = buf(98:112)
+      lines%local_lower_quanta(i) = buf(113:127)
+      lines%line_mixing_flag(i) = buf(146:146)
     end do
     close(unit)
   end subroutine ald_read_par

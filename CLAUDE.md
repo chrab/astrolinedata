@@ -21,8 +21,10 @@ astrolinedata --help
   reinstalls conda packages from PyPI.
 - `poetry.toml` sets `virtualenvs.create = false`, so poetry installs into the active
   conda env. With `conda run -n LINEDATA poetry ...` from a shell where another env is
-  active, also set `CONDA_PREFIX=/Users/work/miniforge3/envs/LINEDATA`, otherwise poetry
-  picks the other env.
+  active, also set `CONDA_PREFIX=/Users/work/miniforge3/envs/LINEDATA` and unset
+  `VIRTUAL_ENV` (`env -u VIRTUAL_ENV ...`; it can point at another env, which poetry
+  prefers), otherwise poetry picks the other env. `poetry lock` needs the sandbox
+  disabled (it writes to the poetry cache in `~/Library/Caches`).
 - `conda run` does not pass stdin: run Python from a script file, not a heredoc.
 - `HITRAN_API_KEY` is set as a conda env variable of `LINEDATA` (not needed by the current
   code, see below).
@@ -39,22 +41,32 @@ src/astrolinedata/
   species.py        Isotopologue dataclass, ExoMol-style iso slugs from HITRAN formulas
   formats/par.py    160-char .par writer/reader/checker (writer only for future sources/tests)
   formats/pf.py     .pf with line-count header
+  formats/fits.py   FITS writer (streams the .par in chunks) and reader; layout in docs/design.md
   metadata.py       .json and Fortran-friendly .kv files
   references.py     verified BibTeX entries (DOIs checked against doi.org)
   log.py            logging; captured_output() sends third-party output to log files
-  backends/base.py  Backend ABC: catalogue, find, download, convert, check_updates
+  backends/base.py  Backend ABC: catalogue, find, download, convert, check_updates;
+                    _write_outputs() writes the configured format after convert()
   backends/hitran.py
   backends/exomol.py
-  fortran/astrolinedata_reader.f90   Fortran 2008 reader, tested with gfortran
+  fortran/astrolinedata_reader.f90        Fortran 2008 reader (.par/.pf/.kv), tested with gfortran
+  fortran/astrolinedata_reader_fits.f90   FITS reader (CFITSIO), same derived type
 tests/              data/ holds real catalogue pages and sample files as fixtures
 ```
 
 ## Rules
 
 - ExoMol data is converted by PyExoCross and used **as is**. Wrap it, never change
-  its output (only move files, add the .pf count header, write metadata).
+  its output (only move files, add the .pf count header, write metadata). The only
+  options we choose are the quantum-number labels/formats (`exomol.select_quanta`).
 - HITRAN line lists are the native records from the server, copied unchanged.
 - `.par` and `.pf` of one isotopologue always come from the same source (g_i convention).
+- One FITS layout for all databases: every column and keyword is always written (no value
+  = unknown), and the same quantity has the same keyword name for every source. Changing
+  the layout means bumping `FITS_FORMAT_VERSION` and updating the Fortran FITS reader.
+- The Fortran readers expose **every** line-list field (the calling code decides what it
+  uses), and the text and FITS reader must give identical `ald_linelist` contents. A new
+  field goes into `ald_allocate_lines`, both readers and `tests/test_fortran.py`.
 - Tests must not write outside `tmp_path`; `conftest.py` isolates config and directories.
 - Do not implement filtering (wavenumber range, intensity cutoff) yet (design decision).
 
@@ -89,6 +101,25 @@ tests/              data/ holds real catalogue pages and sample files as fixture
   ambiguous; slugs that both databases know go to ExoMol unless `--db hitran`.
 - The HITRAN home page has two panels with the same `news-section` markup; only the one
   after the "Database Updates" heading is parsed.
+- PyExoCross writes `0.0` into all quanta fields unless it gets QN labels. It does not
+  check the 15-character width, rounds values to the declared `.def.json` format
+  (MgH Omega `I5` but 0.5 in the data), and turns a combined format like `%7d/%7.1f`
+  into an invalid Python format string. `select_quanta` handles all three.
+- The ExoMol states-file layout is positional: ID, E, g, J, optional unc/tau/gfactor,
+  quantum numbers, `Auxiliary:` fields. Do not identify fields by name: `gtot` is the
+  degeneracy, `Gtot` an H2O symmetry label.
+- `tests/data/exomol/SiO/29Si-16O/EBJT` is a subset of the real data (v <= 1, J <= 10:
+  22 states, 40 transitions, original state IDs) for an offline PyExoCross run.
+- FITS quanta columns are int32 codes into `QN_GLOBAL`/`QN_LOCAL` (numbered by first
+  appearance, row by row, upper before lower, so chunking does not change the file);
+  `ierr`/`iref` are `6B` vectors with 255 = blank.
+- FITS conversion is lossless in the values, not in the text: PyExoCross formats some
+  fields differently from HITRAN (`0.070` vs `.0700` for gamma_air), so `fits_to_par()`
+  reproduces HITRAN files byte for byte but ExoMol files only value for value.
+- astropy writes `None` as an undefined keyword value and reads it back as `None`; a
+  failed checksum check in astropy is only a warning.
+- The LINEDATA env has CFITSIO (conda-forge, with the Fortran wrappers); the Fortran FITS
+  test finds it via `sys.prefix/lib` or `ASTROLINEDATA_CFITSIO_LIBDIR`.
 - Inside the Claude Code sandbox, pyarrow prints harmless `sysctlbyname ... Operation not
   permitted` lines, and writing into the conda env (pip/poetry install) needs the sandbox
   disabled.

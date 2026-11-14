@@ -107,6 +107,34 @@ def hitran_formula_to_slug(fragment: str) -> str:
     return "-".join(f"{mass}{el}{n if n > 1 else ''}" for mass, el, n in atoms) + suffix
 
 
+_HYDROGEN_SYMBOLS = {1: "H", 2: "D", 3: "T"}
+
+
+def hitran_style_formula(slug: str) -> str:
+    """Isotopologue formula in HITRAN style (plain text of the HITRAN iso-meta page).
+
+    Hydrogen is written as H/D/T without mass number, all other atoms with their
+    mass number: ``1H2-16O`` -> ``H216O``, ``12C-1H3-2H`` -> ``12CH3D``,
+    ``24Mg-1H`` -> ``24MgH``, ``14N-16O_p`` -> ``14N16O+``.
+
+    HITRAN itself sometimes repeats an atom instead of using a count
+    (``16O16O18O`` for ``16O2-18O``), so for HITRAN data the formula from HITRAN is
+    used as is; this function provides the same style for other databases.
+    """
+    body, charge = _split_charge(slug)
+    out = []
+    for part in body.split("-"):
+        m = _SLUG_PART.fullmatch(part)
+        if m is None:
+            raise ValueError(f"not an iso slug: {slug!r}")
+        mass, element, count = int(m[1]), m[2], m[3]
+        if element == "H" and mass in _HYDROGEN_SYMBOLS:
+            out.append(f"{_HYDROGEN_SYMBOLS[mass]}{count}")
+        else:
+            out.append(f"{mass}{element}{count}")
+    return "".join(out) + {"_p": "+", "_m": "-", "": ""}[charge]
+
+
 def molecule_dirname(molecule: str) -> str:
     """Directory-safe molecule name (ExoMol convention for charges): ``NO+`` -> ``NO_p``."""
     return molecule.replace("+", "_p").replace("-", "_m")

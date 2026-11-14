@@ -160,6 +160,39 @@ def test_convert_with_qfile(seeded_cache):
     assert q[0] == pytest.approx(2.5) and len(t) == 20
 
 
+def test_output_formats(seeded_cache):
+    pytest.importorskip("astropy")
+    from astrolinedata.formats.fits import read_fits
+
+    be = get_backend("hitran", seeded_cache)
+    iso = be.find("CO")
+    _seed_lines(be, iso)
+    stem = seeded_cache.output_dir / "hitran" / "CO" / "12C-16O__HITRAN2024"
+    existing = lambda: sorted(p.suffix for p in stem.parent.iterdir())  # noqa: E731
+
+    seeded_cache.output_format = "fits"
+    meta = json.loads(be.convert(iso).read_text())
+    assert existing() == [".fits", ".json"]
+    assert meta["output_format"] == "fits"
+    assert meta["files"] == {"json": stem.name + ".json", "fits": stem.name + ".fits"}
+    data = read_fits(stem.with_suffix(".fits"))
+    assert data.header["DATABASE"] == "hitran" and data.header["DATASET"] == "HITRAN2024"
+    assert data.header["MOLEC_ID"] == 5 and data.header["ISO_ID"] == 1
+    assert data.header["GLOBALID"] == 26 and data.header["FORMULA"] == "12C16O"
+    assert data.header["ABUNSCAL"] is True and data.header["NLINES"] == 3
+    assert data.metadata == meta
+    assert len(data.T) == meta["partition_function"]["n"]
+
+    seeded_cache.output_format = "both"
+    be.convert(iso)
+    assert existing() == [".fits", ".json", ".kv", ".par", ".pf"]
+
+    seeded_cache.output_format = "par"  # the stale .fits is removed
+    meta = json.loads(be.convert(iso).read_text())
+    assert existing() == [".json", ".kv", ".par", ".pf"]
+    assert set(meta["files"]) == {"par", "pf", "json", "kv"}
+
+
 def test_check_updates(seeded_cache, data_dir, monkeypatch):
     be = get_backend("hitran", seeded_cache)
     assert be.check_updates() == []  # nothing local yet

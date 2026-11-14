@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import shutil
+import sys
 from pathlib import Path
 
 import pytest
@@ -33,6 +34,28 @@ def _isolated_environment(monkeypatch, tmp_path):
         monkeypatch.delenv(var, raising=False)
     monkeypatch.setattr("astrolinedata.config.USER_CONFIG_PATH", tmp_path / "no-user-config.toml")
     monkeypatch.chdir(tmp_path)
+
+
+#: set to a directory with libcfitsio.* to choose the CFITSIO used by the Fortran FITS test
+ENV_CFITSIO_LIBDIR = "ASTROLINEDATA_CFITSIO_LIBDIR"
+
+
+@pytest.fixture
+def cfitsio_libdir() -> Path:
+    """Directory with the CFITSIO library (the active env first); skips the test if none."""
+    candidates = [
+        os.environ.get(ENV_CFITSIO_LIBDIR),
+        os.path.join(sys.prefix, "lib"),
+        os.path.join(os.environ["CONDA_PREFIX"], "lib") if os.environ.get("CONDA_PREFIX") else None,
+        "/opt/homebrew/lib",
+        "/usr/local/lib",
+        "/usr/lib",
+        "/usr/lib/x86_64-linux-gnu",
+    ]
+    for candidate in candidates:
+        if candidate and any(Path(candidate).glob("libcfitsio.*")):
+            return Path(candidate)
+    pytest.skip(f"CFITSIO not found (set {ENV_CFITSIO_LIBDIR})")
 
 
 @pytest.fixture

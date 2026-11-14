@@ -6,10 +6,11 @@ import shutil
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Sequence
 
 from ..config import Config
 from ..log import logger, new_log_path
-from ..metadata import read_metadata
+from ..metadata import read_metadata, write_kv, write_metadata
 from ..species import (
     Isotopologue,
     formula_composition,
@@ -21,6 +22,11 @@ from ..species import (
 
 class NotFoundError(LookupError):
     """Molecule, isotopologue or dataset not found in a database."""
+
+
+#: output files per format (the .json metadata is always written)
+FORMAT_FILES = {"par": ("par", "pf", "kv"), "fits": ("fits",), "both": ("par", "pf", "kv", "fits")}
+_DATA_FILES = ("par", "pf", "kv", "fits")
 
 
 class DatasetChoiceError(NotFoundError):
@@ -51,7 +57,11 @@ class Backend(ABC):
     """A database such as HITRAN or ExoMol.
 
     Raw downloads go to ``config.cache_for(name)``; converted files go to
-    ``config.output_for(name)/<molecule>/<iso_slug>__<dataset>.{par,pf,json,kv}``.
+    ``config.output_for(name)/<molecule>/<iso_slug>__<dataset>.<ext>`` with the
+    extensions of ``config.output_format`` (see :data:`FORMAT_FILES`) plus ``.json``.
+
+    A backend's ``convert()`` writes the ``.par`` and ``.pf`` files and the metadata,
+    then calls :meth:`_write_outputs`, which writes the configured format.
     """
 
     name: str = ""
@@ -76,7 +86,41 @@ class Backend(ABC):
 
     def output_paths(self, iso: Isotopologue) -> dict[str, Path]:
         stem = self.output_dir / iso.molecule_dir / iso.name
-        return {ext: stem.with_name(f"{iso.name}.{ext}") for ext in ("par", "pf", "json", "kv")}
+        return {ext: stem.with_name(f"{iso.name}.{ext}") for ext in ("par", "pf", "json", "kv", "fits")}
+
+    def _write_outputs(
+        self,
+        paths: dict[str, Path],
+        meta: dict,
+        temperatures: Sequence[float],
+        q_values: Sequence[float],
+    ) -> Path:
+        """Write the configured output format from the .par/.pf files just written.
+
+        ``meta["files"]`` may hold extra files of the backend (e.g. ExoMol ``def``);
+        the data files are added here. Files of other formats left over from an
+        earlier conversion are removed, so the directory matches the metadata.
+        Returns the .json path.
+        """
+        fmt = self.config.output_format
+        keep = FORMAT_FILES[fmt]
+        meta["output_format"] = fmt
+        meta["files"] = {
+            **{ext: paths[ext].name for ext in ("par", "pf", "json", "kv", "fits") if ext in keep or ext == "json"},
+            **meta.get("files", {}),
+        }
+        if "fits" in keep:
+            from ..formats.fits import FITS_FORMAT_VERSION, write_fits
+
+            meta["fits_format_version"] = FITS_FORMAT_VERSION
+            write_fits(paths["fits"], paths["par"], temperatures, q_values, meta)
+        if "kv" in keep:
+            write_kv(paths["kv"], meta)
+        for ext in _DATA_FILES:
+            if ext not in keep:
+                paths[ext].unlink(missing_ok=True)
+        write_metadata(paths["json"], meta)
+        return paths["json"]
 
     # -------------------------------------------------------------- catalogue
     @abstractmethod
@@ -130,6 +174,10 @@ class Backend(ABC):
 
     def fetch(self, iso: Isotopologue, force: bool = False) -> Path:
         """Download (if needed) and convert. Returns the .json metadata path."""
+        if "fits" in FORMAT_FILES[self.config.output_format]:
+            from ..formats.fits import _require_astropy
+
+            _require_astropy()  # fail before a long download/conversion
         self.download(iso, force=force)
         return self.convert(iso)
 

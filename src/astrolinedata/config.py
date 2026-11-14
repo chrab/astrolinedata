@@ -25,6 +25,9 @@ Example file::
     q_source = "hapi"     # or "qfile"
     api_key = ""
 
+    [output]
+    format = "par"        # "par", "fits" or "both"
+
     [logging]
     verbose = false
 """
@@ -45,6 +48,8 @@ USER_CONFIG_PATH = Path("~/.config/astrolinedata/config.toml")
 PROJECT_CONFIG_NAME = "astrolinedata.toml"
 
 Q_SOURCES = ("hapi", "qfile")
+#: "par" = .par + .pf + .kv, "fits" = one .fits file, "both" = all of them (always + .json)
+OUTPUT_FORMATS = ("par", "fits", "both")
 
 # TOML section/key -> Config attribute
 _KEYS = {
@@ -55,6 +60,7 @@ _KEYS = {
     ("partition_function", "tstep"): "pf_tstep",
     ("hitran", "q_source"): "hitran_q_source",
     ("hitran", "api_key"): "hitran_api_key",
+    ("output", "format"): "output_format",
     ("logging", "verbose"): "verbose",
 }
 
@@ -70,6 +76,7 @@ class Config:
     pf_tstep: float = 5.0
     hitran_q_source: str = "hapi"
     hitran_api_key: str | None = None
+    output_format: str = "par"
     verbose: bool = False
     #: config files that were read, in order
     sources: list[str] = field(default_factory=list)
@@ -83,6 +90,10 @@ class Config:
         if self.hitran_q_source not in Q_SOURCES:
             raise ValueError(
                 f"hitran.q_source must be one of {Q_SOURCES}, not {self.hitran_q_source!r}"
+            )
+        if self.output_format not in OUTPUT_FORMATS:
+            raise ValueError(
+                f"output.format must be one of {OUTPUT_FORMATS}, not {self.output_format!r}"
             )
         if not (0 < self.pf_tstep and 0 < self.pf_tmin <= self.pf_tmax):
             raise ValueError(
@@ -117,6 +128,8 @@ class Config:
             "[hitran]\n"
             f'q_source = "{self.hitran_q_source}"\n'
             f'api_key = "{key}"\n\n'
+            "[output]\n"
+            f'format = "{self.output_format}"\n\n'
             "[logging]\n"
             f"verbose = {'true' if self.verbose else 'false'}\n"
         )

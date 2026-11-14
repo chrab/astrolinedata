@@ -5,7 +5,8 @@ tool, and its output is used as is (intensities without abundance scaling,
 partition functions computed from the states file, broadening defaults and
 quantum-number fields as PyExoCross writes them). This module only calls
 PyExoCross, moves/renames the output, adds the line-count header to the .pf file
-and writes the metadata.
+and writes the metadata. The only PyExoCross options it chooses are the quantum
+numbers written into the four .par quanta fields (see :func:`select_quanta`).
 
 * Catalogue: the ExoMol master file https://www.exomol.com/db/exomol.all
   (lists the recommended dataset of each isotopologue; cached 7 days).
@@ -22,6 +23,7 @@ and writes the metadata.
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import warnings
 from dataclasses import dataclass, replace
@@ -31,7 +33,7 @@ from pathlib import Path
 from ..formats.par import check_par
 from ..formats.pf import add_count_header, read_pf
 from ..log import captured_output, logger
-from ..metadata import base_metadata, now_iso, write_kv, write_metadata
+from ..metadata import base_metadata, now_iso
 from ..net import DownloadError, cached_text, get_json, get_text
 from ..references import dataset_reference, reference
 from ..species import Isotopologue, molecule_dirname, molecule_matches
@@ -137,6 +139,150 @@ def parse_exomol_all(text: str) -> tuple[str | None, list[Isotopologue]]:
             )
             i += 5
     return master_version, out
+
+
+#: width of each of the four .par quanta fields
+QUANTA_WIDTH = 15
+# optional states-file fields between J and the quantum numbers (lower case)
+_OPTIONAL_STATE_FIELDS = {"unc", "uncertainty", "tau", "lifetime", "gfactor", "gfac", "lande"}
+_ELECTRONIC_LABELS = {"elecstate", "electronicstate", "elstate", "state", "estate"}
+_VIBRATIONAL = re.compile(r"(v\d*|l\d*|gvib)", re.IGNORECASE)
+# preferred order of the rotational labels after J (lower case); others follow in file order
+_LOCAL_ORDER = ("k", "ka", "kc", "n", "omega", "taui", "gtot", "grot", "gamma_rot", "+/-", "e/f", "f")
+# Hund's case (a) projections that are half-integers for an odd number of electrons, but
+# declared as integers in some .def.json files (MgH/XAB: I5 for Omega = 0.5)
+_HALF_INTEGER_LABELS = {"omega", "sigma"}
+
+
+@dataclass(frozen=True)
+class QuantaSelection:
+    """Quantum-number labels PyExoCross writes into the .par quanta fields.
+
+    ``global_`` goes into V' and V'' (vibronic), ``local`` into Q' and Q'' (rotational).
+    Each field is the concatenation of the formatted values (``widths``), right-justified
+    in 15 characters. ``dropped`` lists the labels that did not fit.
+    """
+
+    global_: tuple[str, ...]
+    local: tuple[str, ...]
+    formats: dict  # label -> C format passed to PyExoCross
+    dropped: tuple[str, ...]
+
+    def width(self, label: str) -> int:
+        return _format_width(self.formats[label])
+
+    def pyexocross_options(self) -> dict:
+        options = {}
+        if self.global_:
+            options["global_qn_label_list"] = list(self.global_)
+            options["global_qn_format_list"] = [self.formats[q] for q in self.global_]
+        if self.local:
+            options["local_qn_label_list"] = list(self.local)
+            options["local_qn_format_list"] = [self.formats[q] for q in self.local]
+        return options
+
+    def as_metadata(self) -> dict:
+        def entry(q):
+            return {"label": q, "format": self.formats[q], "width": self.width(q)}
+
+        return {
+            "global": [entry(q) for q in self.global_],
+            "local": [entry(q) for q in self.local],
+            "not_written": list(self.dropped),
+            "layout": "values concatenated in this order, right-justified in 15 characters",
+        }
+
+
+def _format_width(fmt: str) -> int:
+    m = re.match(r"%-?(\d+)", fmt)
+    if m is None:
+        raise ValueError(f"quantum-number format without width: {fmt!r}")
+    return int(m.group(1))
+
+
+def _c_format(field: dict) -> str | None:
+    """C format of a states-file field: ``cfmt``, else derived from ``ffmt`` (I3 -> %3d)."""
+    if field.get("cfmt"):
+        return str(field["cfmt"])
+    parts = []
+    for part in str(field.get("ffmt", "")).split("/"):
+        m = re.fullmatch(r"\s*(I|F|A|ES|E)(\d+)(?:\.(\d+))?\s*", part)
+        if m is None:
+            return None
+        kind, width, decimals = m.groups()
+        conv = {"I": "d", "A": "s", "F": "f", "ES": "e", "E": "e"}[kind]
+        parts.append(f"%{width}.{decimals}{conv}" if decimals else f"%{width}{conv}")
+    return "/".join(parts) or None
+
+
+def select_quanta(definition: dict) -> QuantaSelection:
+    """Choose the ExoMol quantum numbers for the .par quanta fields (15 characters each).
+
+    The ExoMol states file starts with ID, E, g and J, then the optional uncertainty,
+    lifetime and g-factor, then the quantum numbers, then ``Auxiliary:`` fields. The
+    quantum numbers are named without their prefix (``dcs:v`` -> ``v``), as PyExoCross
+    names them.
+
+    * global (V', V''): electronic state, then vibrational labels (v, v1, ..., l, Gvib)
+    * local (Q', Q''): J, then K/Ka/Kc/N/Omega/symmetry/parity labels, then the rest
+
+    Labels are taken in that order while they fit into 15 characters. Formats are those
+    of the .def.json, with two changes: Omega and Sigma get one decimal when declared as
+    integers (they are half-integers for an odd number of electrons), and a combined
+    format such as ``%7d/%7.1f`` (J, integer or half-integer) becomes the float one,
+    which PyExoCross can use and which loses nothing.
+    """
+    fields = definition.get("dataset", {}).get("states", {}).get("states_file_fields", [])
+    num_quanta = definition.get("dataset", {}).get("states", {}).get("num_quanta")
+    formats: dict[str, str] = {}
+    quanta: list[str] = []
+    rest = list(fields[4:])  # after ID, E, g, J
+    while rest and str(rest[0].get("name", "")).split(":")[-1].lower() in _OPTIONAL_STATE_FIELDS:
+        rest.pop(0)
+    for f in fields[3:4] + rest:
+        name = str(f.get("name", ""))
+        if name.lower().startswith("auxiliary"):
+            continue
+        label = name.split(":")[-1]
+        fmt = _c_format(f)
+        if fmt is None:
+            continue
+        if "/" in fmt:  # "integer or half-integer" (J: %7d/%7.1f); PyExoCross needs one format
+            alternatives = fmt.split("/")
+            fmt = next((a for a in alternatives if a.endswith("f")), alternatives[0])
+        m = re.fullmatch(r"%(\d+)d", fmt)
+        if m and label.lower() in _HALF_INTEGER_LABELS:
+            fmt = f"%{m.group(1)}.1f"
+        if f is fields[3]:
+            formats["J"] = fmt
+        else:
+            quanta.append(label)
+            formats[label] = fmt
+    if num_quanta is not None:
+        quanta = quanta[: int(num_quanta)]
+
+    electronic = [q for q in quanta if q.lower() in _ELECTRONIC_LABELS]
+    vibrational = [q for q in quanta if _VIBRATIONAL.fullmatch(q)]
+    global_candidates = electronic + vibrational
+    others = [q for q in quanta if q not in global_candidates]
+    order = {name: i for i, name in enumerate(_LOCAL_ORDER)}
+    others.sort(key=lambda q: order.get(q.lower(), len(order)))  # stable: file order for the rest
+    local_candidates = (["J"] if "J" in formats else []) + others
+
+    def fill(candidates):
+        chosen, used, dropped = [], 0, []
+        for q in candidates:
+            width = _format_width(formats[q])
+            if used + width <= QUANTA_WIDTH:
+                chosen.append(q)
+                used += width
+            else:
+                dropped.append(q)
+        return chosen, dropped
+
+    global_, dropped_g = fill(global_candidates)
+    local, dropped_l = fill(local_candidates)
+    return QuantaSelection(tuple(global_), tuple(local), formats, tuple(dropped_g + dropped_l))
 
 
 def _pyexocross():
@@ -386,11 +532,14 @@ class ExomolBackend(Backend):
             read_path=str(self.cache_dir) + "/",
             save_path=str(work) + "/",
         )
+        quanta = select_quanta(definition)
+        qn_options = quanta.pyexocross_options()
         logger.info("ExoMol %s: converting with PyExoCross ...", iso.name)
+        logger.debug("ExoMol %s: quanta global=%s local=%s", iso.name, quanta.global_, quanta.local)
         try:
             with captured_output(log), warnings.catch_warnings():
                 warnings.simplefilter("ignore")
-                px.conversion(conversion_format="HITRAN", **common)
+                px.conversion(conversion_format="HITRAN", **common, **qn_options)
                 px.partition_functions(ntemp=int(tstep), tmax=int(tmax), **common)
         except Exception as exc:
             raise RuntimeError(f"PyExoCross conversion failed for {iso.name}: {exc} (log: {log})") from exc
@@ -415,7 +564,7 @@ class ExomolBackend(Backend):
                 "%s: %d of %d lines are not 160 characters long (kept as written by PyExoCross)",
                 paths["par"], check.n_bad, check.n_lines,
             )
-        temps, _ = read_pf(paths["pf"])
+        temps, q = read_pf(paths["pf"])
 
         dataset_info = definition.get("dataset", {})
         iso_info = definition.get("isotopologue", {})
@@ -431,7 +580,7 @@ class ExomolBackend(Backend):
             {
                 "abundance_scaled": False,
                 "n_lines": check.n_lines,
-                "files": {**{ext: p.name for ext, p in paths.items()}, "def": def_copy.name},
+                "files": {"def": def_copy.name},
                 "recommended_dataset": bool(iso.extra.get("recommended", False)),
                 "line_list": {
                     "source": "ExoMol, converted to HITRAN .par by PyExoCross (unchanged)",
@@ -439,6 +588,7 @@ class ExomolBackend(Backend):
                     "species_id": SPECIES_ID,
                     "intensity_reference_temperature": 296.0,
                     "broadening_defaults": definition.get("broad"),
+                    "quanta": quanta.as_metadata(),
                     "n_transitions_exomol": dataset_info.get("transitions", {}).get("number_of_transitions"),
                 },
                 "partition_function": {
@@ -459,10 +609,9 @@ class ExomolBackend(Backend):
                 + [reference("Zhang2024")],
             }
         )
-        write_metadata(paths["json"], meta)
-        write_kv(paths["kv"], meta)
-        logger.info("ExoMol %s: wrote %s", iso.name, paths["par"])
-        return paths["json"]
+        json_path = self._write_outputs(paths, meta, temps, q)
+        logger.info("ExoMol %s: wrote %s (%s)", iso.name, json_path.with_suffix(""), meta["output_format"])
+        return json_path
 
     # ------------------------------------------------------------ updates
     def check_updates(self) -> list[UpdateInfo]:
