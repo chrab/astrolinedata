@@ -998,9 +998,10 @@ class ExomolBackend(Backend):
 
         For every converted isotopologue, the remote ``.def.json`` is fetched (one
         request per file, no cache) and its dataset version compared with the local
-        ``database_version``. exomol.all is fetched (no cache) to find isotopologues for
-        which ExoMol now recommends a different dataset than the local one. Line data
-        is not downloaded.
+        ``database_version``. exomol.all is fetched (no cache) to find isotopologues
+        whose local dataset is not among the datasets ExoMol recommends (exomol.all can
+        list several for one isotopologue; the report names the first one, which a new
+        download would use). Line data is not downloaded.
 
         Returns
         -------
@@ -1018,10 +1019,14 @@ class ExomolBackend(Backend):
         try:
             text = get_text(MASTER_URL)
             master_version, entries = parse_exomol_all(text)
-            recommended = {e.iso_slug: e for e in entries}
         except (DownloadError, ValueError) as exc:
-            recommended = {}
+            entries = []
             reports.append(UpdateInfo(database=self.name, title="Could not read exomol.all", details=str(exc)))
+        # exomol.all can recommend several datasets for one isotopologue (CO: 4thplus and
+        # Li2015); find() uses the first one, so keep them all in file order
+        recommended: dict[str, list[Isotopologue]] = {}
+        for e in entries:
+            recommended.setdefault(e.iso_slug, []).append(e)
 
         for _, meta in local:
             molecule, slug, dataset = meta["molecule"], meta["isotopologue"], meta["dataset"]
@@ -1046,13 +1051,17 @@ class ExomolBackend(Backend):
                         remote_version=remote_version,
                     )
                 )
-            rec = recommended.get(slug)
-            if rec is not None and rec.dataset != dataset and molecule_matches(molecule, rec.molecule):
+            recs = [r for r in recommended.get(slug, []) if molecule_matches(molecule, r.molecule)]
+            if recs and dataset not in {r.dataset for r in recs}:
+                rec = recs[0]  # the dataset a new download would use
+                details = f"local dataset: {dataset}"
+                if len(recs) > 1:
+                    details += "; also recommended: " + ", ".join(r.dataset for r in recs[1:])
                 reports.append(
                     UpdateInfo(
                         database=self.name,
                         title=f"ExoMol recommends the dataset {rec.dataset} for {slug}",
-                        details=f"local dataset: {dataset}",
+                        details=details,
                         species=[name],
                         remote_version=rec.version,
                     )

@@ -98,6 +98,25 @@ def test_check_updates(seeded_cache, data_dir, monkeypatch):
     assert any("recommends the dataset SiOUVenIR" in r.title for r in reports)
 
 
+def test_check_updates_several_recommended(seeded_cache, data_dir, monkeypatch):
+    """exomol.all recommends 4thplus and Li2015 for 12C-16O: either one is up to date."""
+    be = get_backend("exomol", seeded_cache)
+    out = be.output_dir / "CO"
+    out.mkdir(parents=True)
+    for dataset in ("4thplus", "Li2015", "OTHER"):
+        write_metadata(
+            out / f"12C-16O__{dataset}.json",
+            {"database": "exomol", "molecule": "CO", "isotopologue": "12C-16O", "dataset": dataset,
+             "database_version": "1"},
+        )
+    monkeypatch.setattr(exomol_mod, "get_json", lambda url: {"dataset": {"version": "1"}})
+    monkeypatch.setattr(exomol_mod, "get_text", lambda url: (data_dir / "exomol.all").read_text())
+    reports = be.check_updates()
+    assert [r.species for r in reports] == [["12C-16O__OTHER"]]
+    assert reports[0].title == "ExoMol recommends the dataset 4thplus for 12C-16O"
+    assert "also recommended: Li2015" in reports[0].details
+
+
 def test_select_quanta():
     mgh = json.loads((LOCAL_EXOMOL_DATA / "MgH/24Mg-1H/XAB/24Mg-1H__XAB.def.json").read_text())
     q = select_quanta(mgh)
