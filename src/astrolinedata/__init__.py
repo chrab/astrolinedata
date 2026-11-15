@@ -1,9 +1,26 @@
-"""astrolinedata: download, cache and convert molecular line data for astrophysical codes.
+"""Download, cache and convert molecular line data for astrophysical codes.
 
-Line lists are converted to the HITRAN 160-character ``.par`` format and
-partition functions to a two-column ``.pf`` file with a line-count header, or
-(``output_format="fits"``) both into one FITS file per isotopologue.
-See README.md and docs/design.md for details.
+``astrolinedata`` downloads line lists and partition functions from HITRAN and
+ExoMol and writes them in one common format: line lists as HITRAN 160-character
+``.par`` files, partition functions as two-column ``.pf`` files with a line-count
+header, and metadata as ``.json`` and ``.kv`` files. With ``output_format="fits"``
+everything of one isotopologue goes into one FITS file instead.
+
+The package namespace re-exports the high-level functions of
+:mod:`astrolinedata.api`, the configuration (:class:`~astrolinedata.config.Config`,
+:func:`~astrolinedata.config.load_config`), the :class:`~astrolinedata.species.Isotopologue`
+class and the FITS functions :func:`~astrolinedata.formats.fits.read_fits` and
+:func:`~astrolinedata.formats.fits.fits_to_par`.
+
+Examples
+--------
+::
+
+    import astrolinedata as ald
+
+    ald.search("water")
+    paths = ald.download("CO")                 # HITRAN, main isotopologue
+    data = ald.read_fits(ald.download("CO", output_format="fits")[0].with_suffix(".fits"))
 """
 
 from ._version import __version__

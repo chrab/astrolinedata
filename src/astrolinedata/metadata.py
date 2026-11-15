@@ -1,7 +1,11 @@
 """Metadata files written next to each converted isotopologue.
 
+This module writes and reads the two metadata files of an isotopologue:
+
 * ``<name>.json``: full metadata (provenance, conversion settings, references)
-* ``<name>.kv``:   the few values a Fortran code needs, as ``key = value`` lines
+* ``<name>.kv``: the few values a Fortran code needs, as ``key = value`` lines
+
+The backends build the metadata dict, starting from :func:`base_metadata`.
 """
 
 from __future__ import annotations
@@ -14,11 +18,19 @@ from pathlib import Path
 from ._version import __version__
 from .species import Isotopologue, hitran_style_formula
 
-#: metadata schema version, bump when the layout changes incompatibly
+#: Version of the ``.json`` metadata layout (key ``schema_version``); bumped when the layout
+#: changes incompatibly.
 SCHEMA_VERSION = 1
 
 
 def now_iso() -> str:
+    """Return the current UTC time as an ISO 8601 string, without microseconds.
+
+    Returns
+    -------
+    str
+        E.g. ``"2026-11-15T12:00:00+00:00"``.
+    """
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
 
 
@@ -33,7 +45,23 @@ def _hitran_formula(iso: Isotopologue) -> str | None:
 
 
 def base_metadata(iso: Isotopologue) -> dict:
-    """Metadata fields common to all databases."""
+    """Return the metadata fields common to all databases.
+
+    Parameters
+    ----------
+    iso : Isotopologue
+        The converted isotopologue.
+
+    Returns
+    -------
+    dict
+        The keys ``schema_version``, ``created`` (current UTC time),
+        ``astrolinedata_version``, ``database``, ``dataset``, ``database_version``,
+        ``molecule``, ``isotopologue`` (iso slug), ``formula``, ``formula_hitran``,
+        ``mass``, ``abundance`` and ``g_i``, plus ``hitran_ids`` (``mol_id``,
+        ``local_iso_id``, ``global_id``, ``afgl``) if ``iso.global_id`` is set. Unknown
+        values are None.
+    """
     meta: dict = {
         "schema_version": SCHEMA_VERSION,
         "created": now_iso(),
@@ -60,6 +88,18 @@ def base_metadata(iso: Isotopologue) -> dict:
 
 
 def write_metadata(path: str | os.PathLike, meta: dict) -> None:
+    """Write a metadata dict to a ``.json`` file.
+
+    The file is written to ``<path>.part`` first and then renamed, so an existing
+    file is replaced only by a complete one.
+
+    Parameters
+    ----------
+    path : str or os.PathLike
+        Output ``.json`` file.
+    meta : dict
+        Metadata; must be JSON-serialisable.
+    """
     path = Path(path)
     tmp = path.with_suffix(path.suffix + ".part")
     tmp.write_text(json.dumps(meta, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
@@ -67,10 +107,30 @@ def write_metadata(path: str | os.PathLike, meta: dict) -> None:
 
 
 def read_metadata(path: str | os.PathLike) -> dict:
+    """Read a ``.json`` metadata file.
+
+    Parameters
+    ----------
+    path : str or os.PathLike
+        The ``.json`` file.
+
+    Returns
+    -------
+    dict
+        The metadata.
+
+    Raises
+    ------
+    OSError
+        If the file cannot be read.
+    ValueError
+        If the file is not valid JSON.
+    """
     return json.loads(Path(path).read_text(encoding="utf-8"))
 
 
 def _kv_value(value) -> str:
+    """Format one ``.kv`` value: bool as ``T``/``F``, None as ``-1``, float with ``repr``."""
     if isinstance(value, bool):
         return "T" if value else "F"
     if value is None:
@@ -80,7 +140,8 @@ def _kv_value(value) -> str:
     return str(value)
 
 
-#: keys of the .kv file; unknown numeric values are written as -1
+#: Keys of the ``.kv`` file, in the order they are written. Unknown values (None) are written
+#: as ``-1``.
 KV_KEYS = (
     "database",
     "dataset",
@@ -97,7 +158,20 @@ KV_KEYS = (
 
 
 def write_kv(path: str | os.PathLike, meta: dict) -> None:
-    """Write the Fortran-friendly ``key = value`` file."""
+    """Write the Fortran-friendly ``key = value`` file.
+
+    The file starts with two ``#`` comment lines, followed by one line per key of
+    :data:`KV_KEYS`. ``pf_tmin`` and ``pf_tmax`` are taken from
+    ``meta["partition_function"]``; booleans are written as ``T``/``F`` and unknown
+    values as ``-1``. The file is ASCII; other characters are replaced by ``?``.
+
+    Parameters
+    ----------
+    path : str or os.PathLike
+        Output ``.kv`` file.
+    meta : dict
+        Metadata of the isotopologue (the content of the ``.json`` file).
+    """
     pf = meta.get("partition_function", {})
     values = {
         "database": meta.get("database"),
@@ -121,6 +195,20 @@ def write_kv(path: str | os.PathLike, meta: dict) -> None:
 
 
 def read_kv(path: str | os.PathLike) -> dict[str, str]:
+    """Read a ``.kv`` file.
+
+    Empty lines, ``#`` comment lines and lines without ``=`` are skipped.
+
+    Parameters
+    ----------
+    path : str or os.PathLike
+        The ``.kv`` file.
+
+    Returns
+    -------
+    dict of str to str
+        The values as strings (not converted), keyed by name.
+    """
     out: dict[str, str] = {}
     for line in Path(path).read_text(encoding="ascii").splitlines():
         line = line.strip()

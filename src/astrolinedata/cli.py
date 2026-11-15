@@ -1,4 +1,35 @@
-"""Command-line interface: ``astrolinedata <command> ...``."""
+"""Command-line interface: ``astrolinedata [options] <command> ...``.
+
+The CLI is a thin layer over :mod:`astrolinedata.api`. Sub-commands:
+
+``list``
+    List the molecules or isotopologues of a database (:func:`~astrolinedata.api.list_species`).
+``search``
+    Search a molecule or iso slug in all databases (:func:`~astrolinedata.api.search`).
+``download``
+    Download and convert isotopologues (:func:`~astrolinedata.api.download`).
+``datasets``
+    List the ExoMol line-list datasets of a molecule (:func:`~astrolinedata.api.datasets`).
+``local``
+    List the converted data in the output directory (:func:`~astrolinedata.api.local_species`).
+``updates``
+    Show database updates since the local downloads (:func:`~astrolinedata.api.check_updates`).
+``refs``
+    Write the references of all local data to a BibTeX file
+    (:func:`~astrolinedata.api.export_references`).
+``cache-clear``
+    Delete the raw-data cache of a database (:func:`~astrolinedata.api.clear_cache`).
+``fortran``
+    Copy the Fortran reader modules into a directory
+    (:func:`~astrolinedata.fortran.write_fortran_module`).
+``config``
+    Show the effective configuration or write a default config file.
+
+Global options: ``-c FILE`` reads an additional config file, ``-v`` shows debug
+messages and third-party output. The exit status is 0 on success, 1 on errors,
+when nothing was found or when the user aborted, 2 for invalid arguments or an
+unreadable configuration, and 130 on keyboard interrupt.
+"""
 
 from __future__ import annotations
 
@@ -16,6 +47,7 @@ from .species import Isotopologue
 
 
 def _iso_row(iso: Isotopologue) -> str:
+    """Format one isotopologue as a table row for ``list`` and ``search``."""
     if iso.database == "hitran":
         abundance = f"{iso.abundance:.3e}" if iso.abundance is not None else "-"
         return (
@@ -34,6 +66,7 @@ def _iso_row(iso: Isotopologue) -> str:
 
 
 def cmd_list(args, cfg: Config) -> int:
+    """Run ``astrolinedata list``: print the isotopologues or molecules of a database."""
     entries = api.list_species(args.database, args.molecule, refresh=args.refresh, config=cfg)
     if not entries:
         print(f"nothing found for {args.molecule!r} in {args.database}")
@@ -48,6 +81,7 @@ def cmd_list(args, cfg: Config) -> int:
 
 
 def cmd_search(args, cfg: Config) -> int:
+    """Run ``astrolinedata search``: print the matching isotopologues per database."""
     results = api.search(args.query, args.db, config=cfg)
     found = False
     for db, hits in results.items():
@@ -59,6 +93,7 @@ def cmd_search(args, cfg: Config) -> int:
 
 
 def cmd_download(args, cfg: Config) -> int:
+    """Run ``astrolinedata download``: download, convert and print the data files."""
     paths = api.download(
         args.molecule,
         args.isotopologue,
@@ -77,6 +112,7 @@ def cmd_download(args, cfg: Config) -> int:
 
 
 def cmd_datasets(args, cfg: Config) -> int:
+    """Run ``astrolinedata datasets``: print the ExoMol datasets per isotopologue."""
     from .backends.exomol import format_dataset_options
 
     by_iso = api.datasets(args.molecule, args.isotopologue, refresh=args.refresh, config=cfg)
@@ -90,6 +126,7 @@ def cmd_datasets(args, cfg: Config) -> int:
 
 
 def cmd_local(args, cfg: Config) -> int:
+    """Run ``astrolinedata local``: print one line per converted isotopologue."""
     metas = api.local_species(args.db, config=cfg)
     if not metas:
         print(f"no converted data in {cfg.output_dir}")
@@ -106,6 +143,7 @@ def cmd_local(args, cfg: Config) -> int:
 
 
 def cmd_updates(args, cfg: Config) -> int:
+    """Run ``astrolinedata updates``: print the update reports."""
     reports = api.check_updates(args.db, config=cfg)
     if not reports:
         print("no updates found (or no local data to compare)")
@@ -125,12 +163,14 @@ def cmd_updates(args, cfg: Config) -> int:
 
 
 def cmd_refs(args, cfg: Config) -> int:
+    """Run ``astrolinedata refs``: write the BibTeX file of all local data."""
     n = api.export_references(args.output, args.db, config=cfg)
     print(f"{n} references written to {args.output}")
     return 0
 
 
 def cmd_cache_clear(args, cfg: Config) -> int:
+    """Run ``astrolinedata cache-clear``: delete raw-data caches after confirmation."""
     dbs = list(BACKENDS) if args.database == "all" else [args.database]
     if not args.yes:
         answer = input(f"Delete the raw-data cache of {', '.join(dbs)} in {cfg.cache_dir}? [y/N] ")
@@ -142,12 +182,14 @@ def cmd_cache_clear(args, cfg: Config) -> int:
 
 
 def cmd_fortran(args, cfg: Config) -> int:
+    """Run ``astrolinedata fortran``: copy the Fortran modules and print their paths."""
     for path in api.write_fortran_module(args.directory, fits=not args.no_fits):
         print(path)
     return 0
 
 
 def cmd_config(args, cfg: Config) -> int:
+    """Run ``astrolinedata config``: print the configuration or write a default file."""
     if args.init:
         target = USER_CONFIG_PATH.expanduser()
         if target.exists():
@@ -163,29 +205,42 @@ def cmd_config(args, cfg: Config) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
+    """Build the argument parser of the ``astrolinedata`` command.
+
+    Each sub-command stores its handler (a ``cmd_*`` function) as ``func`` in the
+    parsed arguments.
+
+    Returns
+    -------
+    argparse.ArgumentParser
+        The parser.
+    """
     p = argparse.ArgumentParser(
         prog="astrolinedata",
         description="Download, cache and convert molecular line data (HITRAN, ExoMol).",
     )
     p.add_argument("--version", action="version", version=f"astrolinedata {__version__}")
     p.add_argument("-c", "--config", help="additional config file (TOML)")
-    p.add_argument("-v", "--verbose", action="store_true", help="show debug messages and third-party output")
+    p.add_argument(
+        "-v", "--verbose", action="store_true",
+        help="show debug messages and third-party output (otherwise written to log files)",
+    )
     sub = p.add_subparsers(dest="command", required=True)
     dbs = list(BACKENDS)
 
-    s = sub.add_parser("list", help="list molecules/isotopologues of a database")
-    s.add_argument("database", choices=dbs)
+    s = sub.add_parser("list", help="list the molecules or isotopologues of a database")
+    s.add_argument("database", choices=dbs, help="database to list")
     s.add_argument("molecule", nargs="?", help="only this molecule (formula, e.g. H2O)")
-    s.add_argument("--molecules", action="store_true", help="list molecule names only")
-    s.add_argument("--refresh", action="store_true", help="re-download the catalogue")
+    s.add_argument("--molecules", action="store_true", help="print only the molecule names")
+    s.add_argument("--refresh", action="store_true", help="download the database catalogue again")
     s.set_defaults(func=cmd_list)
 
-    s = sub.add_parser("search", help="search a molecule in all databases")
+    s = sub.add_parser("search", help="search a molecule or isotopologue in all databases")
     s.add_argument("query", help="formula (CO), name (water) or iso slug (12C-16O)")
     s.add_argument("--db", action="append", choices=dbs, help="restrict to this database (repeatable)")
     s.set_defaults(func=cmd_search)
 
-    s = sub.add_parser("download", help="download and convert an isotopologue")
+    s = sub.add_parser("download", help="download and convert isotopologues")
     s.add_argument("molecule", help="molecule formula, e.g. H2O, CO, SiO")
     s.add_argument(
         "isotopologue", nargs="?",
@@ -194,9 +249,12 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument(
         "--db", choices=dbs,
         help="database (default: guessed; iso slug or --dataset -> exomol, number -> hitran, "
-        "molecule only -> hitran if it has the molecule)",
+        "molecule only -> hitran if it has the molecule, otherwise exomol)",
     )
-    s.add_argument("--dataset", help="ExoMol dataset (default: the recommended one)")
+    s.add_argument(
+        "--dataset",
+        help="dataset name, e.g. EBJT (default: recommended ExoMol dataset or HITRAN edition)",
+    )
     s.add_argument("--all-isos", action="store_true", help="all isotopologues of the molecule")
     s.add_argument("--force", action="store_true", help="download again even if cached")
     s.add_argument(
@@ -211,36 +269,62 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--refresh", action="store_true", help="query the ExoMol API again")
     s.set_defaults(func=cmd_datasets)
 
-    s = sub.add_parser("local", help="list converted data in the output directory")
-    s.add_argument("--db", action="append", choices=dbs)
+    s = sub.add_parser("local", help="list the converted data in the output directory")
+    s.add_argument("--db", action="append", choices=dbs, help="only this database (repeatable)")
     s.set_defaults(func=cmd_local)
 
     s = sub.add_parser("updates", help="show database updates since the local downloads")
-    s.add_argument("--db", action="append", choices=dbs)
+    s.add_argument("--db", action="append", choices=dbs, help="only this database (repeatable)")
     s.set_defaults(func=cmd_updates)
 
     s = sub.add_parser("refs", help="write the references of all local data to a BibTeX file")
-    s.add_argument("output", type=Path)
-    s.add_argument("--db", action="append", choices=dbs)
+    s.add_argument("output", type=Path, help="output BibTeX file (overwritten if it exists)")
+    s.add_argument("--db", action="append", choices=dbs, help="only this database (repeatable)")
     s.set_defaults(func=cmd_refs)
 
     s = sub.add_parser("cache-clear", help="delete a raw-data cache (converted files are kept)")
-    s.add_argument("database", choices=[*dbs, "all"])
+    s.add_argument("database", choices=[*dbs, "all"], help="database to clear, or all")
     s.add_argument("-y", "--yes", action="store_true", help="do not ask for confirmation")
     s.set_defaults(func=cmd_cache_clear)
 
     s = sub.add_parser("fortran", help="copy the Fortran reader modules into a directory")
-    s.add_argument("directory", type=Path)
+    s.add_argument("directory", type=Path, help="target directory (created if missing)")
     s.add_argument("--no-fits", action="store_true", help="skip the FITS reader (needs CFITSIO)")
     s.set_defaults(func=cmd_fortran)
 
-    s = sub.add_parser("config", help="show the effective configuration")
-    s.add_argument("--init", action="store_true", help=f"write a default config to {USER_CONFIG_PATH}")
+    s = sub.add_parser("config", help="show the effective configuration or create a config file")
+    s.add_argument(
+        "--init", action="store_true",
+        help=f"write a default config file to {USER_CONFIG_PATH} (an existing file is kept)",
+    )
     s.set_defaults(func=cmd_config)
     return p
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Run the command-line interface.
+
+    Parses the arguments, loads the configuration, sets up logging and runs the
+    sub-command. Expected errors are printed to stderr as ``error: ...`` (with the
+    traceback as a debug message) instead of being raised.
+
+    Parameters
+    ----------
+    argv : list of str or None, optional
+        Command-line arguments without the program name. Default: ``sys.argv[1:]``.
+
+    Returns
+    -------
+    int
+        Exit status: 0 on success, 1 on errors, when nothing was found or when the
+        user aborted, 2 if the configuration cannot be read, 130 on keyboard
+        interrupt.
+
+    Raises
+    ------
+    SystemExit
+        From argparse, for invalid arguments, ``--help`` and ``--version``.
+    """
     args = build_parser().parse_args(argv)
     try:
         cfg = load_config(args.config)

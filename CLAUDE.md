@@ -14,6 +14,7 @@ conda activate LINEDATA
 poetry install --only-root        # editable install; deps are already in the conda env
 pytest                            # offline tests (~30 s, includes a real PyExoCross run)
 pytest --network                  # also hits hitran.org and exomol.com
+sphinx-build -W -b html docs docs/_build/html   # documentation (warnings are errors)
 astrolinedata --help
 ```
 
@@ -31,7 +32,7 @@ astrolinedata --help
 
 ## Layout
 
-```
+```plaintext
 src/astrolinedata/
   api.py            high-level functions (download, resolve = database guess, datasets,
                     search, list_species, local_species, check_updates, export_references,
@@ -52,6 +53,8 @@ src/astrolinedata/
   fortran/astrolinedata_reader.f90        Fortran 2008 reader (.par/.pf/.kv), tested with gfortran
   fortran/astrolinedata_reader_fits.f90   FITS reader (CFITSIO), same derived type
 tests/              data/ holds real catalogue pages and sample files as fixtures
+docs/               Sphinx documentation (Read the Docs: .readthedocs.yaml, docs/requirements.txt);
+                    user guide pages in .rst, api/ = autodoc pages, design.md via MyST
 ```
 
 ## Rules
@@ -67,6 +70,12 @@ tests/              data/ holds real catalogue pages and sample files as fixture
 - The Fortran readers expose **every** line-list field (the calling code decides what it
   uses), and the text and FITS reader must give identical `ald_linelist` contents. A new
   field goes into `ald_allocate_lines`, both readers and `tests/test_fortran.py`.
+- Docstrings: NumPy style (napoleon), types written in the docstring (`autodoc_typehints =
+  "none"`), units in square brackets. Public names get full sections (Parameters, Returns,
+  Raises, Attributes for dataclasses); private helpers a short docstring. Constants users
+  may need get a `#:` comment. The docs must build with `sphinx-build -W`, as on Read the
+  Docs. A new module needs an `automodule` entry in `docs/api/`; a user-visible change
+  needs the matching user-guide page (`docs/*.rst`) updated, the Fortran page by hand.
 - Tests must not write outside `tmp_path`; `conftest.py` isolates config and directories.
 - Do not implement filtering (wavenumber range, intensity cutoff) yet (design decision).
 

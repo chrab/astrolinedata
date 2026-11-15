@@ -1,9 +1,13 @@
 """Species identification shared by all backends.
 
+This module contains the :class:`Isotopologue` dataclass and helper functions to
+convert between HITRAN formulas, iso slugs and directory names, and to compare
+molecule formulas.
+
 The shared identifier of an isotopologue is the ExoMol-style "iso slug": atoms
 with explicit mass numbers joined by ``-``, consecutive identical atoms merged,
-cations marked with ``_p``. Examples: ``1H2-16O``, ``12C-16O2``, ``1H-2H-16O``,
-``12C-1H3-2H``, ``14N-16O_p``, ``1H3_p``.
+cations marked with ``_p`` (anions with ``_m``). Examples: ``1H2-16O``,
+``12C-16O2``, ``1H-2H-16O``, ``12C-1H3-2H``, ``14N-16O_p``, ``1H3_p``.
 """
 
 from __future__ import annotations
@@ -12,7 +16,10 @@ import html
 import re
 from dataclasses import dataclass, field
 
-# Mass number used when a HITRAN formula gives no explicit mass (most abundant isotope)
+#: Mass number used when a HITRAN formula gives no explicit mass (most abundant isotope),
+#: per element symbol.
+#:
+#: :meta hide-value:
 DEFAULT_MASS_NUMBER = {
     "H": 1, "He": 4, "Li": 7, "B": 11, "C": 12, "N": 14, "O": 16, "F": 19,
     "Na": 23, "Mg": 24, "Al": 27, "Si": 28, "P": 31, "S": 32, "Cl": 35, "K": 39,
@@ -27,7 +34,46 @@ _CHARGE = re.compile(r"<sup>\s*([+-])\s*</sup>\s*$")
 
 @dataclass
 class Isotopologue:
-    """One isotopologue of one dataset in one database."""
+    """One isotopologue of one dataset in one database.
+
+    Instances are created by the backends from the database catalogues (see
+    :func:`~astrolinedata.api.list_species` and :func:`~astrolinedata.api.resolve`).
+
+    Attributes
+    ----------
+    database : str
+        Database name, ``"hitran"`` or ``"exomol"``.
+    molecule : str
+        Chemical formula of the molecule as used by the database, e.g. ``"H2O"``,
+        ``"NO+"``, ``"H3_p"``.
+    iso_slug : str
+        Shared identifier of the isotopologue (ExoMol-style iso slug), e.g.
+        ``"1H2-16O"``.
+    dataset : str
+        Dataset (line list) name, e.g. ``"HITRAN2024"``, ``"POKAZATEL"``.
+    formula : str
+        Isotopologue formula as given by the database (plain text). Default: ``""``.
+    version : str or None
+        Dataset version (ExoMol: ``YYYYMMDD``; HITRAN: the edition name).
+        Default: None.
+    mass : float or None
+        Molar mass [g/mol] (= [Da]). Default: None (unknown).
+    abundance : float or None
+        Natural (terrestrial) abundance. Default: None (unknown).
+    g_i : float or None
+        State-independent nuclear-spin degeneracy (HITRAN). Default: None.
+    mol_id : int or None
+        HITRAN molecule id (M). Default: None.
+    local_iso_id : int or None
+        HITRAN local isotopologue id (I, 1 = most abundant). Default: None.
+    global_id : int or None
+        HITRAN global isotopologue id. Default: None.
+    afgl : str or None
+        AFGL code of the isotopologue (HITRAN). Default: None.
+    extra : dict
+        Further database-specific information, e.g. ``"q296"`` (HITRAN) or
+        ``"names"`` and ``"recommended"`` (ExoMol). Default: empty.
+    """
 
     database: str
     molecule: str  # chemical formula as used by the database, e.g. "H2O", "NO+", "H3_p"
@@ -47,14 +93,23 @@ class Isotopologue:
 
     @property
     def name(self) -> str:
-        """File stem in the output directory: ``<iso_slug>__<dataset>``."""
+        """str: File stem in the output directory, ``<iso_slug>__<dataset>``."""
         return f"{self.iso_slug}__{self.dataset}"
 
     @property
     def molecule_dir(self) -> str:
+        """str: Directory name of the molecule (see :func:`molecule_dirname`)."""
         return molecule_dirname(self.molecule)
 
     def describe(self) -> str:
+        """Return a one-line human-readable description.
+
+        Returns
+        -------
+        str
+            Database, molecule, iso slug and dataset, plus the HITRAN ids and the
+            abundance when they are known.
+        """
         parts = [f"{self.database}: {self.molecule} {self.iso_slug} ({self.dataset})"]
         if self.local_iso_id is not None:
             parts.append(f"M={self.mol_id} I={self.local_iso_id} global={self.global_id}")
@@ -64,16 +119,50 @@ class Isotopologue:
 
 
 def html_to_text(fragment: str) -> str:
-    """Strip tags and decode entities: ``H<sub>2</sub>O`` -> ``H2O``."""
+    """Strip HTML tags and decode entities.
+
+    Parameters
+    ----------
+    fragment : str
+        HTML fragment, e.g. ``H<sub>2</sub>O``.
+
+    Returns
+    -------
+    str
+        Plain text with surrounding whitespace removed, e.g. ``H2O``.
+    """
     return html.unescape(re.sub(r"<[^>]+>", "", fragment)).strip()
 
 
 def hitran_formula_to_slug(fragment: str) -> str:
-    """Convert a HITRAN iso-meta formula (HTML with <sup>/<sub>) to an iso slug.
+    """Convert a HITRAN iso-meta formula to an iso slug.
 
-    ``H<sub>2</sub><sup>16</sup>O`` -> ``1H2-16O``,
-    ``<sup>12</sup>CH<sub>3</sub>D`` -> ``12C-1H3-2H``,
-    ``<sup>14</sup>N<sup>16</sup>O<sup>+</sup>`` -> ``14N-16O_p``.
+    Atoms without a mass number get the one from :data:`DEFAULT_MASS_NUMBER`;
+    ``D`` and ``T`` become ``2H`` and ``3H``. Consecutive identical atoms are merged.
+
+    Parameters
+    ----------
+    fragment : str
+        Formula as HTML with ``<sup>``/``<sub>`` tags, as on the HITRAN iso-meta page.
+
+    Returns
+    -------
+    str
+        The iso slug.
+
+    Raises
+    ------
+    ValueError
+        If the formula cannot be parsed, is empty, or contains an element without a
+        default mass number.
+
+    Examples
+    --------
+    ::
+
+        H<sub>2</sub><sup>16</sup>O                 -> 1H2-16O
+        <sup>12</sup>CH<sub>3</sub>D                -> 12C-1H3-2H
+        <sup>14</sup>N<sup>16</sup>O<sup>+</sup>    -> 14N-16O_p
     """
     s = html.unescape(fragment).strip().replace(" ", "")
     suffix = ""
@@ -111,15 +200,41 @@ _HYDROGEN_SYMBOLS = {1: "H", 2: "D", 3: "T"}
 
 
 def hitran_style_formula(slug: str) -> str:
-    """Isotopologue formula in HITRAN style (plain text of the HITRAN iso-meta page).
+    """Convert an iso slug to an isotopologue formula in HITRAN style.
 
-    Hydrogen is written as H/D/T without mass number, all other atoms with their
-    mass number: ``1H2-16O`` -> ``H216O``, ``12C-1H3-2H`` -> ``12CH3D``,
-    ``24Mg-1H`` -> ``24MgH``, ``14N-16O_p`` -> ``14N16O+``.
+    The style is that of the plain text on the HITRAN iso-meta page: hydrogen is
+    written as H/D/T without mass number, all other atoms with their mass number.
 
+    Parameters
+    ----------
+    slug : str
+        Iso slug, e.g. ``"12C-1H3-2H"``; a charge may be given as ``_p``/``_m`` or
+        ``+``/``-``.
+
+    Returns
+    -------
+    str
+        The formula, e.g. ``"12CH3D"``.
+
+    Raises
+    ------
+    ValueError
+        If ``slug`` is not an iso slug.
+
+    Notes
+    -----
     HITRAN itself sometimes repeats an atom instead of using a count
     (``16O16O18O`` for ``16O2-18O``), so for HITRAN data the formula from HITRAN is
     used as is; this function provides the same style for other databases.
+
+    Examples
+    --------
+    ::
+
+        1H2-16O      -> H216O
+        12C-1H3-2H   -> 12CH3D
+        24Mg-1H      -> 24MgH
+        14N-16O_p    -> 14N16O+
     """
     body, charge = _split_charge(slug)
     out = []
@@ -136,20 +251,72 @@ def hitran_style_formula(slug: str) -> str:
 
 
 def molecule_dirname(molecule: str) -> str:
-    """Directory-safe molecule name (ExoMol convention for charges): ``NO+`` -> ``NO_p``."""
+    """Return a directory-safe molecule name (ExoMol convention for charges).
+
+    ``+`` is replaced by ``_p`` and ``-`` by ``_m``, e.g. ``NO+`` -> ``NO_p``.
+
+    Parameters
+    ----------
+    molecule : str
+        Molecule formula.
+
+    Returns
+    -------
+    str
+        The directory name.
+    """
     return molecule.replace("+", "_p").replace("-", "_m")
 
 
 def _canonical(name: str) -> str:
+    """Formula with surrounding whitespace removed and charges in ``_p``/``_m`` notation."""
     return molecule_dirname(name.strip())
 
 
 def molecule_matches(query: str, molecule: str) -> bool:
-    """Exact formula match, ignoring the charge notation (``NO+`` == ``NO_p``)."""
+    """Check whether two molecule formulas are equal, ignoring the charge notation.
+
+    Surrounding whitespace is ignored and ``NO+`` equals ``NO_p``; the comparison
+    is case-sensitive.
+
+    Parameters
+    ----------
+    query : str
+        Formula given by the user.
+    molecule : str
+        Formula of a database entry.
+
+    Returns
+    -------
+    bool
+        True if the formulas match.
+
+    See Also
+    --------
+    molecule_matches_casefold : The case-insensitive variant.
+    """
     return _canonical(query) == _canonical(molecule)
 
 
 def molecule_matches_casefold(query: str, molecule: str) -> bool:
+    """Check whether two molecule formulas are equal, ignoring case and charge notation.
+
+    Parameters
+    ----------
+    query : str
+        Formula given by the user.
+    molecule : str
+        Formula of a database entry.
+
+    Returns
+    -------
+    bool
+        True if the formulas match.
+
+    See Also
+    --------
+    molecule_matches : The case-sensitive variant.
+    """
     return _canonical(query).casefold() == _canonical(molecule).casefold()
 
 
@@ -169,10 +336,22 @@ def _split_charge(name: str) -> tuple[str, str]:
 
 
 def slug_composition(slug: str) -> tuple[frozenset, str] | None:
-    """Element counts of an iso slug, ignoring mass numbers: ``1H2-16O`` -> {H: 2, O: 1}.
+    """Return the element counts of an iso slug, ignoring mass numbers.
 
-    Returns ``(frozenset of (element, count), charge suffix)``, or None if ``slug``
-    is not an iso slug.
+    Used to compare an iso slug with a molecule formula (see
+    :func:`formula_composition`).
+
+    Parameters
+    ----------
+    slug : str
+        Iso slug, e.g. ``"1H2-16O"``.
+
+    Returns
+    -------
+    tuple of (frozenset, str) or None
+        ``(frozenset of (element, count) pairs, charge suffix)``, e.g.
+        ``(frozenset({("H", 2), ("O", 1)}), "")`` for ``1H2-16O``; the charge suffix
+        is ``"_p"``, ``"_m"`` or ``""``. None if ``slug`` is not an iso slug.
     """
     body, charge = _split_charge(slug)
     counts: dict[str, int] = {}
@@ -185,7 +364,21 @@ def slug_composition(slug: str) -> tuple[frozenset, str] | None:
 
 
 def formula_composition(formula: str) -> tuple[frozenset, str] | None:
-    """Element counts of a molecular formula: ``CH3OH`` -> {C: 1, H: 4, O: 1}."""
+    """Return the element counts of a molecular formula.
+
+    Repeated elements are added up, e.g. ``CH3OH`` gives C: 1, H: 4, O: 1.
+
+    Parameters
+    ----------
+    formula : str
+        Molecular formula without mass numbers, e.g. ``"CH3OH"`` or ``"NO+"``.
+
+    Returns
+    -------
+    tuple of (frozenset, str) or None
+        ``(frozenset of (element, count) pairs, charge suffix)`` in the same form as
+        :func:`slug_composition`. None if ``formula`` cannot be parsed.
+    """
     body, charge = _split_charge(formula)
     counts: dict[str, int] = {}
     pos = 0

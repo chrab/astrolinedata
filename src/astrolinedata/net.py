@@ -1,4 +1,8 @@
-"""Small HTTP helpers with a simple file cache."""
+"""Small HTTP helpers with a simple file cache.
+
+All requests use ``requests`` with the user agent :data:`USER_AGENT`. Failed
+requests raise :class:`DownloadError`.
+"""
 
 from __future__ import annotations
 
@@ -10,16 +14,42 @@ import requests
 from ._version import __version__
 from .log import logger
 
+#: User-Agent header sent with every request.
 USER_AGENT = f"astrolinedata/{__version__}"
+#: Default timeout of a request [s].
 TIMEOUT = 60
 
 
 class DownloadError(RuntimeError):
-    """A remote resource could not be fetched."""
+    """A remote resource could not be fetched.
+
+    Raised for network errors, HTTP error status codes and unparsable answers.
+    Subclass of :class:`RuntimeError`.
+    """
 
 
 def get_text(url: str, timeout: float = TIMEOUT) -> str:
-    """GET ``url`` and return the body as text."""
+    """GET a URL and return the body as text.
+
+    The encoding given by the server is used, otherwise UTF-8.
+
+    Parameters
+    ----------
+    url : str
+        The URL.
+    timeout : float, optional
+        Request timeout [s]. Default: :data:`TIMEOUT`.
+
+    Returns
+    -------
+    str
+        The response body.
+
+    Raises
+    ------
+    DownloadError
+        If the request fails or the server returns an HTTP error status.
+    """
     try:
         resp = requests.get(url, timeout=timeout, headers={"User-Agent": USER_AGENT})
         resp.raise_for_status()
@@ -30,6 +60,26 @@ def get_text(url: str, timeout: float = TIMEOUT) -> str:
 
 
 def get_json(url: str, timeout: float = TIMEOUT):
+    """GET a URL and decode the body as JSON.
+
+    Parameters
+    ----------
+    url : str
+        The URL.
+    timeout : float, optional
+        Request timeout [s]. Default: :data:`TIMEOUT`.
+
+    Returns
+    -------
+    object
+        The decoded JSON value.
+
+    Raises
+    ------
+    DownloadError
+        If the request fails, the server returns an HTTP error status, or the body
+        is not valid JSON.
+    """
     try:
         resp = requests.get(url, timeout=timeout, headers={"User-Agent": USER_AGENT})
         resp.raise_for_status()
@@ -39,10 +89,34 @@ def get_json(url: str, timeout: float = TIMEOUT):
 
 
 def cached_text(url: str, path: Path, max_age_days: float, refresh: bool = False) -> str:
-    """Return the text at ``url``, using ``path`` as a cache.
+    """Return the text at a URL, using a local file as cache.
 
-    The cache is used while it is younger than ``max_age_days`` (unless
-    ``refresh``). If fetching fails, a stale cache is used with a warning.
+    The cached file is used while it is not older than ``max_age_days`` (by
+    modification time), unless ``refresh`` is True. Otherwise the URL is fetched and
+    the cache file is (re)written; its directory is created if necessary. If
+    fetching fails and a cache file exists, the stale copy is returned and a
+    warning is logged.
+
+    Parameters
+    ----------
+    url : str
+        The URL.
+    path : pathlib.Path
+        Cache file.
+    max_age_days : float
+        Maximum age of the cache file [days].
+    refresh : bool, optional
+        Fetch the URL even if the cache file is recent. Default: False.
+
+    Returns
+    -------
+    str
+        The text.
+
+    Raises
+    ------
+    DownloadError
+        If fetching fails and no cache file exists.
     """
     if path.is_file() and not refresh:
         age_days = (time.time() - path.stat().st_mtime) / 86400.0

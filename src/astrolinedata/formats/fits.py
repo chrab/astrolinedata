@@ -1,27 +1,55 @@
 """The common FITS format: one file per isotopologue.
 
-Layout (see docs/design.md, "FITS format")::
+There is one layout for all databases: every HDU, column and keyword is always present.
+The full specification (all keywords and columns) is in ``docs/design.md``, section
+"FITS format". Readers find the HDUs by ``EXTNAME``, not by position:
 
-    HDU 0  PRIMARY    no data; identification and species keywords
-    HDU 1  LINES      binary table, one row per line, the .par fields except M and I
-    HDU 2  QN_GLOBAL  lookup table of the global quanta strings (V', V'')
-    HDU 3  QN_LOCAL   lookup table of the local quanta strings (Q', Q'')
-    HDU 4  PARTFUNC   binary table, columns T [K] and Q
-    HDU 5  METADATA   binary table, one row, column JSON with the full metadata
+===  =========  ========================================================================
+HDU  EXTNAME    Content
+===  =========  ========================================================================
+0    PRIMARY    no data; identification and species keywords (:data:`PRIMARY_KEYWORDS`)
+1    LINES      binary table, one row per line in ``.par`` order: the ``.par`` fields
+                except M and I (:data:`LINE_COLUMNS`)
+2    QN_GLOBAL  lookup table of the global quanta strings (V', V'')
+3    QN_LOCAL   lookup table of the local quanta strings (Q', Q'')
+4    PARTFUNC   binary table, columns ``T`` [K] and ``Q`` (keywords :data:`PF_KEYWORDS`)
+5    METADATA   binary table, one row, column ``JSON``: the full metadata as JSON text
+===  =========  ========================================================================
 
-In LINES the four quanta fields are int32 codes: row numbers (1-based) of the
-QN_GLOBAL/QN_LOCAL tables, shared by upper and lower state. ierr and iref are
-6-element uint8 vectors, one value per parameter (nu, S, gamma_air, gamma_self,
-n_air, delta_air); 255 marks a blank .par field.
+**PRIMARY header.** Writer and layout version (``ALDVERS``, ``ALDFORM`` =
+:data:`FITS_FORMAT_VERSION`), database, dataset and download date, the species
+(molecule, isotopologue, formula, mass, abundance, g_i, abundance scaling), HITRAN ids
+(``MOLEC_ID`` and ``ISO_ID`` are the M and I of the ``.par`` lines), the line statistics
+(``NLINES``, ``NUMIN``, ``NUMAX``, ``NUSORTED``) and the temperature range of Q(T).
+A keyword whose value is unknown or does not apply has no value (FITS "undefined");
+:func:`read_fits` returns it as ``None``.
 
-The layout is the same for every database: all columns and all keywords are
-always present. A keyword whose value is unknown or does not apply has no value
-(FITS "undefined"); a blank numeric .par field becomes NaN.
+**Quanta.** The four quanta columns of LINES are int32 codes: 1-based row numbers of
+QN_GLOBAL (``global_*_quanta``) or QN_LOCAL (``local_*_quanta``). Each lookup table has
+one column ``quanta`` (the 15-character ``.par`` field as written) and the keyword
+``QNFIELDS`` naming the LINES columns that use it. Upper and lower state share a table.
+Codes are numbered in order of first appearance (row by row, upper before lower), so
+they do not depend on the chunk size of the writer.
 
-The writer streams the .par file in chunks, so memory use does not grow with the
-size of the line list. The headers are written last (their size is fixed), when
-the line statistics and checksums are known. CHECKSUM/DATASUM follow the FITS
-checksum convention.
+**ierr and iref** are 6-element uint8 vectors (TFORM ``6B``), one code per parameter
+(``nu``, ``sw``, ``gamma_air``, ``gamma_self``, ``n_air``, ``delta_air``).
+
+**Blank fields.** A blank numeric ``.par`` field is NaN. A blank ``ierr`` digit or
+``iref`` pair is :data:`BLANK_CODE` (255), declared as ``TNULL`` of these columns.
+
+**Writing.** :func:`write_fits` streams the ``.par`` file in chunks
+(:data:`CHUNK_LINES` lines), so memory use does not grow with the size of the line
+list. The headers have a fixed size: they are written as placeholders first and
+rewritten at the end, when the line statistics and checksums are known. The file is
+written as ``<name>.part`` and renamed when it is complete.
+
+**Checksums.** Every HDU has ``CHECKSUM`` and ``DATASUM`` (FITS checksum convention),
+computed by this module while writing. :func:`read_fits` lets astropy verify them.
+
+**Reading.** :func:`read_fits` returns a :class:`FitsData` whose ``lines`` have the
+same keys and types as :func:`~astrolinedata.formats.par.read_par` gives for the
+``.par`` file (float32 columns hold the ``.par`` value rounded to float32);
+:func:`fits_to_par` writes a ``.par`` file from the FITS file.
 """
 
 from __future__ import annotations
@@ -41,26 +69,52 @@ try:
 except ImportError:  # pragma: no cover - depends on the installation
     _fits = None
 
-#: version of the FITS layout (keyword ALDFORM); bump when it changes incompatibly
+#: Version of the FITS layout, written as keyword ``ALDFORM``. Bumped whenever the layout
+#: changes (the Fortran FITS reader must then be updated as well).
 FITS_FORMAT_VERSION = 1
+#: Size of a FITS block [bytes]; every header and data unit is padded to a multiple of it.
 FITS_BLOCK = 2880
+#: Default number of ``.par`` lines that :func:`write_fits` reads and converts at a time.
 CHUNK_LINES = 500_000
 
 
-#: value of a blank ierr/iref entry (TNULL of these columns)
+#: Value of a blank ``ierr`` digit or ``iref`` pair (``TNULL`` of these columns).
 BLANK_CODE = 255
-#: lookup HDU of each quanta column
+#: Lookup HDU (``EXTNAME``) of each quanta column of LINES.
 QUANTA_TABLES = {
     "global_upper_quanta": "QN_GLOBAL",
     "global_lower_quanta": "QN_GLOBAL",
     "local_upper_quanta": "QN_LOCAL",
     "local_lower_quanta": "QN_LOCAL",
 }
+#: Width of a quanta string [characters], the width of the ``.par`` quanta fields.
 QUANTA_WIDTH = 15
 
 
 @dataclass(frozen=True)
 class FitsColumn:
+    """Description of one binary-table column of the FITS file.
+
+    Attributes
+    ----------
+    name : str
+        Column name (``TTYPE``), the ``.par`` field name for LINES.
+    tform : str
+        FITS ``TFORM`` code, e.g. ``'D'``, ``'E'``, ``'J'``, ``'6B'``, ``'15A'``.
+    dtype : str
+        numpy dtype of one element as stored in the file (big-endian), e.g. ``'>f8'``.
+    unit : str
+        Physical unit (``TUNIT``); empty for none.
+    kind : str
+        ``'float'`` (number), ``'text'`` (character string), ``'quanta'`` (int32 code
+        into a quanta lookup table), ``'ierr'`` or ``'iref'`` (6 x uint8 vector).
+    shape : tuple
+        Element shape of vector columns (``(6,)`` for ``ierr``/``iref``), ``()`` for
+        scalar columns.
+    tnull : int or None
+        ``TNULL`` value (integer null) of the column, or None.
+    """
+
     name: str
     tform: str  # FITS TFORM code
     dtype: str  # numpy dtype of one element in the file (big-endian)
@@ -71,14 +125,19 @@ class FitsColumn:
 
     @property
     def is_text(self) -> bool:
+        """True for character-string columns (``kind == 'text'``)."""
         return self.kind == "text"
 
     @property
     def numpy_field(self) -> tuple:
+        """Field for a structured :class:`numpy.dtype`: ``(name, dtype[, shape])``."""
         return (self.name, self.dtype, self.shape) if self.shape else (self.name, self.dtype)
 
 
-#: columns of the LINES table (the .par fields in .par order, without M and I)
+#: Columns of the LINES table, the ``.par`` fields in ``.par`` order without M and I
+#: (these are the PRIMARY keywords ``MOLEC_ID`` and ``ISO_ID``).
+#:
+#: :meta hide-value:
 LINE_COLUMNS: tuple[FitsColumn, ...] = (
     FitsColumn("nu", "D", ">f8", "cm-1"),
     FitsColumn("sw", "D", ">f8", "cm-1/(molecule cm-2)"),
@@ -98,16 +157,26 @@ LINE_COLUMNS: tuple[FitsColumn, ...] = (
     FitsColumn("gp", "E", ">f4"),
     FitsColumn("gpp", "E", ">f4"),
 )
+#: Columns of the PARTFUNC table, temperature [K] and partition function Q(T).
+#:
+#: :meta hide-value:
 PF_COLUMNS: tuple[FitsColumn, ...] = (
     FitsColumn("T", "D", ">f8", "K"),
     FitsColumn("Q", "D", ">f8"),
 )
+#: The single column ``quanta`` of the QN_GLOBAL and QN_LOCAL tables.
 QUANTA_COLUMN = FitsColumn("quanta", f"{QUANTA_WIDTH}A", f"S{QUANTA_WIDTH}", kind="text")
+#: numpy structured dtype of one LINES row as stored in the file.
+#:
+#: :meta hide-value:
 LINE_DTYPE = np.dtype([c.numpy_field for c in LINE_COLUMNS])
+#: numpy structured dtype of one PARTFUNC row as stored in the file.
 PF_DTYPE = np.dtype([c.numpy_field for c in PF_COLUMNS])
 _SLICES = {name: (a, b) for name, a, b in PAR_FIELDS}
 
-#: PRIMARY keywords, always written in this order: (keyword, comment)
+#: PRIMARY keywords as ``(keyword, comment)`` pairs, all written, always in this order.
+#:
+#: :meta hide-value:
 PRIMARY_KEYWORDS: tuple[tuple[str, str], ...] = (
     ("ORIGIN", "written by astrolinedata"),
     ("ALDVERS", "astrolinedata version"),
@@ -139,7 +208,9 @@ PRIMARY_KEYWORDS: tuple[tuple[str, str], ...] = (
     ("PFTMIN", "[K] first temperature of the partition function"),
     ("PFTMAX", "[K] last temperature of the partition function"),
 )
-#: PARTFUNC keywords: (keyword, comment)
+#: PARTFUNC keywords as ``(keyword, comment)`` pairs, all written, always in this order.
+#:
+#: :meta hide-value:
 PF_KEYWORDS: tuple[tuple[str, str], ...] = (
     ("PFSOURCE", "how Q(T) was obtained"),
     ("PFTOOLV", "version of the tool that computed Q(T)"),
@@ -150,6 +221,7 @@ PF_KEYWORDS: tuple[tuple[str, str], ...] = (
 
 
 def _require_astropy():
+    """Return :mod:`astropy.io.fits`; ImportError if astropy is not installed."""
     if _fits is None:
         raise ImportError("FITS output needs astropy: pip install 'astrolinedata[fits]'")
     return _fits
@@ -175,6 +247,7 @@ class _Sum32:
         self.offset = 0  # bytes seen so far
 
     def update(self, data: bytes) -> None:
+        """Add the next bytes of the stream (any length; alignment is tracked)."""
         arr = np.frombuffer(data, dtype=np.uint8)
         part = 0
         for k in range(4):  # byte position inside the big-endian 32-bit word
@@ -218,6 +291,8 @@ def _header_bytes(header, datasum: int) -> bytes:
 # ------------------------------------------------------------------------- .par input
 @dataclass
 class _ParLayout:
+    """Line count, record length and line ending of a ``.par`` file."""
+
     n_lines: int
     record_length: int  # 160 + length of the line ending
     eol: bytes
@@ -225,6 +300,7 @@ class _ParLayout:
 
 
 def _par_layout(path: Path) -> _ParLayout:
+    """Find the line ending (LF or CRLF) and the number of lines from the file size."""
     size = path.stat().st_size
     with open(path, "rb") as fh:
         head = fh.read(PAR_LINE_LENGTH + 2)
@@ -267,6 +343,7 @@ def _par_chunks(path: Path, layout: _ParLayout, chunk_lines: int) -> Iterator[np
 
 
 def _text_field(buf: np.ndarray, name: str) -> np.ndarray:
+    """One field of a chunk of lines as a bytes array (``S<width>``)."""
     a, b = _SLICES[name]
     return np.ascontiguousarray(buf[:, a:b]).view(f"S{b - a}")[:, 0]
 
@@ -278,6 +355,7 @@ class _Lookup:
         self.codes: dict[bytes, int] = {}
 
     def encode(self, upper: np.ndarray, lower: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """Codes of the upper and lower quanta strings; new strings get the next codes."""
         # rows in file order, upper before lower: codes do not depend on the chunk size
         both = np.stack([upper, lower], axis=1).ravel()
         uniq, first, inverse = np.unique(both, return_index=True, return_inverse=True)
@@ -288,6 +366,7 @@ class _Lookup:
         return codes[:, 0], codes[:, 1]
 
     def rows(self) -> np.ndarray:
+        """The strings in code order (row i is code i + 1), padded to 15 characters."""
         return np.array(list(self.codes), dtype=f"S{QUANTA_WIDTH}")
 
 
@@ -349,7 +428,22 @@ def _records(buf: np.ndarray, path: Path, first_line: int, lookups: dict[str, _L
 
 @dataclass
 class FitsStats:
-    """What the writer learned about the line list."""
+    """Statistics of a line list, collected by :func:`write_fits` chunk by chunk.
+
+    Attributes
+    ----------
+    n_lines : int
+        Number of lines.
+    nu_min, nu_max : float or None
+        Smallest and largest finite wavenumber [cm-1]; None if there is none.
+    nu_sorted : bool
+        False if a wavenumber was found that is smaller than the one before it.
+    ids : set of bytes
+        The distinct raw M/I prefixes (first 3 characters) of the ``.par`` lines.
+    _last_nu : float or None
+        Last wavenumber of the previous chunk (internal, for the sort check across
+        chunks).
+    """
 
     n_lines: int = 0
     nu_min: float | None = None
@@ -359,6 +453,15 @@ class FitsStats:
     _last_nu: float | None = None
 
     def update(self, buf: np.ndarray, rec: np.ndarray) -> None:
+        """Add the next chunk of lines.
+
+        Parameters
+        ----------
+        buf : numpy.ndarray
+            Raw ``.par`` lines of the chunk, uint8 array of shape (lines, record length).
+        rec : numpy.ndarray
+            The same lines as LINES rows (structured array of :data:`LINE_DTYPE`).
+        """
         self.ids.update(np.unique(np.ascontiguousarray(buf[:, 0:3]).view("S3")[:, 0]).tolist())
         nu = rec["nu"].astype(np.float64)
         finite = nu[np.isfinite(nu)]
@@ -375,6 +478,24 @@ class FitsStats:
         self.n_lines += len(rec)
 
     def molecule_ids(self, path: Path) -> tuple[int | None, int | None]:
+        """Return the molecule and isotopologue id shared by all lines.
+
+        Parameters
+        ----------
+        path : pathlib.Path
+            The ``.par`` file, only used in the error message.
+
+        Returns
+        -------
+        tuple of (int or None, int or None)
+            HITRAN molecule id M and local isotopologue id I, or ``(None, None)`` if no
+            line has been seen.
+
+        Raises
+        ------
+        ValueError
+            If the lines have more than one M/I prefix (more than one isotopologue).
+        """
         if not self.ids:
             return None, None
         if len(self.ids) > 1:
@@ -401,6 +522,7 @@ def _set(header, key: str, value, comment: str) -> None:
 
 
 def _primary_header(meta: dict, stats: FitsStats | None, mol_iso: tuple, temps: Sequence[float]):
+    """PRIMARY header from the metadata dict, line statistics, (M, I) and the T grid."""
     fits = _require_astropy()
     ids = meta.get("hitran_ids") or {}
     pf = meta.get("partition_function") or {}
@@ -455,6 +577,7 @@ _COLUMN_COMMENTS = {
 
 
 def _table_header(extname: str, columns: Sequence[FitsColumn], row_bytes: int, nrows: int, cards=()):
+    """Binary-table header: column definitions, extra ``cards``, checksum placeholders."""
     fits = _require_astropy()
     h = fits.Header()
     h["XTENSION"] = ("BINTABLE", "binary table extension")
@@ -481,6 +604,7 @@ def _table_header(extname: str, columns: Sequence[FitsColumn], row_bytes: int, n
 
 
 def _pad(fh, nbytes: int, fill: bytes = b"\0") -> None:
+    """Pad ``nbytes`` written bytes to a multiple of :data:`FITS_BLOCK`."""
     rest = (-nbytes) % FITS_BLOCK
     if rest:
         fh.write(fill * rest)
@@ -496,6 +620,7 @@ class _HduSlot:
         fh.write(b" " * self.length)
 
     def finalize(self, fh, header, datasum: int) -> None:
+        """Write the final header (same size) with checksums over the placeholder."""
         raw = _header_bytes(header, datasum)
         if len(raw) != self.length:  # pragma: no cover - would be a bug
             raise RuntimeError(f"FITS header size changed ({self.length} -> {len(raw)} bytes)")
@@ -504,6 +629,7 @@ class _HduSlot:
 
 
 def _write_small_table(fh, extname, columns, rows: np.ndarray, cards=()) -> None:
+    """Write a complete binary-table HDU (header with checksums, data, padding)."""
     header = _table_header(extname, columns, rows.dtype.itemsize, len(rows), cards)
     data = rows.tobytes()
     s = _Sum32()
@@ -522,10 +648,55 @@ def write_fits(
     *,
     chunk_lines: int = CHUNK_LINES,
 ) -> FitsStats:
-    """Write the FITS file of one isotopologue from its .par file, Q(T) and metadata.
+    """Write the FITS file of one isotopologue from its ``.par`` file, Q(T) and metadata.
 
-    ``meta`` is the metadata dict that also goes into the .json file (it is embedded
-    unchanged in the METADATA HDU). Returns statistics of the line list.
+    The ``.par`` file is read in chunks of ``chunk_lines`` lines and streamed into the
+    LINES table, so memory use does not depend on the size of the line list. The file
+    is first written as ``<path>.part`` in the same directory and renamed to ``path``
+    when complete (an existing file is replaced); on an error the ``.part`` file is
+    removed. All headers carry ``CHECKSUM`` and ``DATASUM``. See the module docstring
+    for the layout.
+
+    Parameters
+    ----------
+    path : str or os.PathLike
+        Output FITS file.
+    par_path : str or os.PathLike
+        The ``.par`` file: 160-character lines, LF or CRLF line endings, all of one
+        isotopologue (one M/I prefix).
+    temperatures : sequence of float
+        Temperatures of the partition function [K].
+    q_values : sequence of float
+        Partition function Q(T) at ``temperatures``.
+    meta : dict
+        The metadata dict that also goes into the ``.json`` file. It is stored as JSON
+        text in the METADATA HDU. Most PRIMARY keywords and all PARTFUNC keywords are
+        taken from it; a missing entry gives an undefined keyword (``ABUNSCAL`` is then
+        false and ``TREF`` 296.0). ``MOLEC_ID``, ``ISO_ID``, ``NLINES``, ``NUMIN``,
+        ``NUMAX`` and ``NUSORTED`` come from the lines, ``PFTMIN`` and ``PFTMAX`` from
+        ``temperatures``.
+    chunk_lines : int, optional
+        Number of ``.par`` lines converted at a time (keyword-only). The file does not
+        depend on it.
+
+    Returns
+    -------
+    FitsStats
+        Statistics of the line list (number of lines, wavenumber range, sort order,
+        M/I prefixes).
+
+    Raises
+    ------
+    ImportError
+        If astropy is not installed.
+    ValueError
+        If ``temperatures`` and ``q_values`` differ in length, the ``.par`` file is
+        empty or not every line has 160 characters, a numeric, ``ierr`` or ``iref``
+        field cannot be read, or the lines belong to more than one isotopologue.
+
+    See Also
+    --------
+    read_fits : Read the file back.
     """
     _require_astropy()
     path, par_path = Path(path), Path(par_path)
@@ -586,7 +757,29 @@ def write_fits(
 # ----------------------------------------------------------------------------- reader
 @dataclass
 class FitsData:
-    """Content of an astrolinedata FITS file (see :func:`read_fits`)."""
+    """Content of an astrolinedata FITS file, returned by :func:`read_fits`.
+
+    Attributes
+    ----------
+    header : dict
+        PRIMARY keywords of :data:`PRIMARY_KEYWORDS` (keyword -> value); undefined
+        values are None.
+    lines : dict of str to numpy.ndarray
+        The line list, with the same keys (in the order of
+        :data:`~astrolinedata.formats.par.PAR_FIELDS`) and types as
+        :func:`~astrolinedata.formats.par.read_par` returns.
+    T : numpy.ndarray
+        Temperatures of the partition function [K], float64.
+    Q : numpy.ndarray
+        Partition function Q(T), float64.
+    pf_header : dict
+        PARTFUNC keywords of :data:`PF_KEYWORDS`; undefined values are None.
+    metadata : dict
+        The full metadata from the METADATA HDU (same content as the ``.json`` file).
+    quanta_tables : dict of str to numpy.ndarray
+        ``'QN_GLOBAL'`` and ``'QN_LOCAL'`` -> object array of the quanta strings,
+        padded to 15 characters; code ``i`` is element ``i - 1``.
+    """
 
     header: dict  # PRIMARY keywords (undefined values are None)
     lines: dict[str, np.ndarray]  # same keys and types as read_par()
@@ -598,6 +791,7 @@ class FitsData:
 
 
 def _header_dict(header, keys) -> dict:
+    """Values of the ``(keyword, comment)`` keys in ``keys``; undefined -> None."""
     out = {}
     for key, _ in keys:
         value = header.get(key)
@@ -616,10 +810,50 @@ def _code_text(values: np.ndarray, name: str) -> np.ndarray:
 def read_fits(path: str | os.PathLike, *, checksum: bool = True) -> FitsData:
     """Read an astrolinedata FITS file.
 
-    ``lines`` has the same keys and types as :func:`astrolinedata.formats.read_par`
-    (float64 numbers with NaN for blank fields, text fields padded to their .par
-    width, ``molec_id``/``local_iso_id`` filled from the header): quanta codes are
-    replaced by their strings, ierr/iref vectors by their .par text.
+    The HDUs are found by name. The whole file is read into memory (no memory
+    mapping).
+
+    ``FitsData.lines`` has the same keys and types as
+    :func:`~astrolinedata.formats.par.read_par`:
+
+    - ``molec_id``, ``local_iso_id``: int arrays filled from the PRIMARY keywords
+      ``MOLEC_ID`` and ``ISO_ID`` (-1 if undefined);
+    - numeric columns: float64 arrays, NaN for blank ``.par`` fields (float32 columns
+      hold the ``.par`` value rounded to float32);
+    - quanta: the codes replaced by their strings from QN_GLOBAL/QN_LOCAL;
+    - ``ierr``, ``iref``: the vectors converted back to their ``.par`` text (I1 or I2
+      per entry, blanks for :data:`BLANK_CODE`);
+    - text fields are object arrays of ``str`` padded to their ``.par`` width.
+
+    Parameters
+    ----------
+    path : str or os.PathLike
+        The FITS file.
+    checksum : bool, optional
+        Verify ``CHECKSUM``/``DATASUM`` of every HDU (keyword-only; passed to
+        :func:`astropy.io.fits.open`). astropy reports a failed check as a warning,
+        not as an exception.
+
+    Returns
+    -------
+    FitsData
+        Keywords, line list, partition function, metadata and quanta tables.
+
+    Raises
+    ------
+    ImportError
+        If astropy is not installed.
+
+    See Also
+    --------
+    write_fits : Write the file.
+    fits_to_par : Write the line list as a ``.par`` file.
+
+    Examples
+    --------
+    >>> data = read_fits("12C-16O__HITRAN2024.fits")
+    >>> nu, a, gup = data.lines["nu"], data.lines["a"], data.lines["gp"]
+    >>> T, Q = data.T, data.Q
     """
     fits = _require_astropy()
     with fits.open(path, checksum=checksum, memmap=False) as hdul:
@@ -657,11 +891,34 @@ def read_fits(path: str | os.PathLike, *, checksum: bool = True) -> FitsData:
 
 
 def fits_to_par(fits_path: str | os.PathLike, par_path: str | os.PathLike) -> int:
-    """Write the line list of a FITS file as a 160-character .par file.
+    """Write the line list of a FITS file as a 160-character ``.par`` file.
 
-    The values are those of the original .par; the text is written in the standard
-    HITRAN layout (e.g. ``.0700`` for a gamma_air that PyExoCross wrote as ``0.070``).
-    Returns the number of lines.
+    The file is read with :func:`read_fits` and each line formatted with
+    :func:`~astrolinedata.formats.par.format_par_line`; NaN values become blank fields.
+    The values are those of the original ``.par``; the text is written in the standard
+    HITRAN layout, so HITRAN files come back byte for byte, while files written by
+    PyExoCross may differ in formatting (e.g. ``.0700`` for a ``gamma_air`` that
+    PyExoCross wrote as ``0.070``). ``par_path`` is written directly (no temporary file)
+    and overwritten if it exists.
+
+    Parameters
+    ----------
+    fits_path : str or os.PathLike
+        The astrolinedata FITS file.
+    par_path : str or os.PathLike
+        Output ``.par`` file.
+
+    Returns
+    -------
+    int
+        Number of lines written.
+
+    Raises
+    ------
+    ImportError
+        If astropy is not installed.
+    ValueError
+        If a value does not fit into its ``.par`` field.
     """
     data = read_fits(fits_path)
     names = [name for name, _, _ in PAR_FIELDS]

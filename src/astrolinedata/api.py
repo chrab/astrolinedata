@@ -1,6 +1,14 @@
-"""High-level functions (used by the CLI and from scripts/notebooks).
+"""High-level functions for scripts, notebooks and the command line.
 
-Example::
+Every feature of astrolinedata is a function in this module; the command-line
+interface (:mod:`astrolinedata.cli`) is a thin layer on top. The functions are also
+available directly from the package namespace (``astrolinedata.download`` etc.).
+Each function takes an optional ``config`` argument; without it the configuration
+is read with :func:`~astrolinedata.config.load_config`.
+
+Examples
+--------
+::
 
     import astrolinedata as ald
 
@@ -32,10 +40,12 @@ from .species import Isotopologue
 
 
 def _config(config: Config | None) -> Config:
+    """Return ``config``, or the configuration from :func:`load_config` if it is None."""
     return config if config is not None else load_config()
 
 
 def _databases(databases: str | list[str] | None) -> list[str]:
+    """Normalise a database selection to a list of lower-case names (None = all)."""
     if databases is None:
         return list(BACKENDS)
     if isinstance(databases, str):
@@ -44,21 +54,98 @@ def _databases(databases: str | list[str] | None) -> list[str]:
 
 
 def backend(database: str, *, config: Config | None = None) -> Backend:
-    """The backend object of one database (for advanced use)."""
+    """Return the backend object of one database (for advanced use).
+
+    Parameters
+    ----------
+    database : str
+        Database name, ``"hitran"`` or ``"exomol"`` (case-insensitive).
+    config : Config or None, optional
+        Configuration. Default: from :func:`~astrolinedata.config.load_config`.
+
+    Returns
+    -------
+    Backend
+        A new :class:`~astrolinedata.backends.base.Backend` instance for the database.
+
+    Raises
+    ------
+    ValueError
+        If the database is unknown.
+    """
     return get_backend(database, _config(config))
 
 
 def list_species(
     database: str, molecule: str | None = None, *, refresh: bool = False, config: Config | None = None
 ) -> list[Isotopologue]:
-    """All isotopologues of a database, optionally only those of one molecule."""
+    """List the isotopologues of a database, optionally only those of one molecule.
+
+    The database catalogue (HITRAN iso-meta page, ExoMol ``exomol.all``) is
+    downloaded on first use and cached in the cache directory.
+
+    Parameters
+    ----------
+    database : str
+        Database name, ``"hitran"`` or ``"exomol"``.
+    molecule : str or None, optional
+        Only isotopologues of this molecule (formula as used by the database, e.g.
+        ``"H2O"``; ``NO+`` and ``NO_p`` are equivalent). If no exact match exists, a
+        case-insensitive match is used. HITRAN also accepts a HITRAN molecule id
+        (e.g. ``"1"``), ExoMol also a molecule name (e.g. ``"water"``).
+        Default: all isotopologues of the database.
+    refresh : bool, optional
+        Download the catalogue again even if the cached copy is recent.
+    config : Config or None, optional
+        Configuration. Default: from :func:`~astrolinedata.config.load_config`.
+
+    Returns
+    -------
+    list of Isotopologue
+        The matching isotopologues; empty if the molecule is not found. For ExoMol
+        and a given molecule the list also contains isotopologues without a
+        recommended dataset (one entry per dataset, from the ExoMol API).
+
+    Raises
+    ------
+    ValueError
+        If the database is unknown.
+    DownloadError
+        If the catalogue cannot be downloaded and no cached copy exists.
+    """
     return get_backend(database, _config(config)).list_species(molecule, refresh=refresh)
 
 
 def search(
     query: str, databases: str | list[str] | None = None, *, config: Config | None = None
 ) -> dict[str, list[Isotopologue]]:
-    """Find a molecule (formula, name or iso slug) in several databases."""
+    """Search a molecule or isotopologue in several databases.
+
+    Parameters
+    ----------
+    query : str
+        Molecule formula (``"CO"``), molecule name (``"water"``, ExoMol only) or
+        iso slug (``"29Si-16O"``).
+    databases : str, list of str or None, optional
+        Database(s) to search. Default: all databases.
+    config : Config or None, optional
+        Configuration. Default: from :func:`~astrolinedata.config.load_config`.
+
+    Returns
+    -------
+    dict of str to list of Isotopologue
+        The matching isotopologues per database name. A database that cannot be
+        reached gives an empty list and a logged warning.
+
+    Raises
+    ------
+    ValueError
+        If a database name is unknown.
+
+    See Also
+    --------
+    list_species : All isotopologues of one database.
+    """
     cfg = _config(config)
     results: dict[str, list[Isotopologue]] = {}
     for db in _databases(databases):
@@ -98,12 +185,57 @@ def resolve(
     dataset: str | None = None,
     config: Config | None = None,
 ) -> Isotopologue:
-    """Find an isotopologue, guessing the database if ``database`` is None.
+    """Find one isotopologue, guessing the database if ``database`` is None.
 
-    Guess: a dataset name selects ExoMol (HITRAN for "HITRAN..."); an iso slug
-    (``28Si-16O``) selects ExoMol, with HITRAN as fallback if ExoMol does not have
-    it; a number (local id, AFGL code) or a HITRAN formula selects HITRAN; a
-    molecule alone selects HITRAN if it has the molecule, else ExoMol.
+    Nothing is downloaded except the database catalogues (and, for ExoMol, the
+    dataset list of the molecule when needed). The chosen database and the reason
+    are logged.
+
+    Parameters
+    ----------
+    molecule : str
+        Molecule formula as used by the database, e.g. ``"CO"`` or ``"SiO"``.
+    isotopologue : str, int or None, optional
+        HITRAN local id (1 = most abundant), AFGL code, HITRAN formula or iso slug
+        (``"28Si-16O"``). Default: the main isotopologue (HITRAN) or the first one
+        listed in ``exomol.all`` (ExoMol).
+    database : str or None, optional
+        ``"hitran"`` or ``"exomol"``. Default: guessed, see Notes.
+    dataset : str or None, optional
+        Dataset name, e.g. ``"EBJT"`` or ``"HITRAN2024"``. Default: the recommended
+        dataset (ExoMol) or the current HITRAN edition.
+    config : Config or None, optional
+        Configuration. Default: from :func:`~astrolinedata.config.load_config`.
+
+    Returns
+    -------
+    Isotopologue
+        The selected isotopologue and dataset.
+
+    Raises
+    ------
+    NotFoundError
+        If no database has the isotopologue (the message collects the errors of all
+        databases tried).
+    DatasetChoiceError
+        If ExoMol has several datasets for the isotopologue and none is recommended.
+    ValueError
+        If ``database`` is unknown.
+    DownloadError
+        If a catalogue cannot be downloaded and no cached copy exists.
+
+    Notes
+    -----
+    Without ``database`` the database is guessed from the other arguments:
+
+    - a dataset name selects ExoMol (HITRAN if the name starts with ``HITRAN``);
+    - an iso slug (``28Si-16O``) selects ExoMol, with HITRAN as fallback if ExoMol
+      does not have it;
+    - a number (local id, AFGL code) or a HITRAN formula selects HITRAN;
+    - a molecule alone selects HITRAN if it has the molecule, otherwise ExoMol.
+
+    HITRAN reads numbers up to 35 as local isotopologue ids, so small AFGL codes are
+    ambiguous.
     """
     cfg = _config(config)
     if database is not None:
@@ -127,7 +259,35 @@ def resolve(
 def datasets(
     molecule: str, isotopologue: str | None = None, *, refresh: bool = False, config: Config | None = None
 ) -> dict[str, list[DatasetInfo]]:
-    """ExoMol line-list datasets of a molecule per iso slug (optionally only one isotopologue)."""
+    """List the ExoMol line-list datasets of a molecule per isotopologue.
+
+    The list comes from the ExoMol API and is cached (see ``refresh``).
+
+    Parameters
+    ----------
+    molecule : str
+        Molecule formula or name known to ExoMol, e.g. ``"SiO"``.
+    isotopologue : str or None, optional
+        Only this isotopologue (iso slug, compared case-insensitively). Default: all.
+    refresh : bool, optional
+        Query the ExoMol API again even if the cached answer is recent.
+    config : Config or None, optional
+        Configuration. Default: from :func:`~astrolinedata.config.load_config`.
+
+    Returns
+    -------
+    dict of str to list of DatasetInfo
+        The datasets (:class:`~astrolinedata.backends.exomol.DatasetInfo`) per iso
+        slug. Empty if the isotopologue has no line list.
+
+    Raises
+    ------
+    NotFoundError
+        If ExoMol does not have the molecule.
+    DownloadError
+        If the ExoMol API cannot be reached and no cached answer exists, or its
+        answer cannot be parsed.
+    """
     by_iso = get_backend("exomol", _config(config)).datasets(molecule, refresh=refresh)
     if isotopologue is not None:
         key = str(isotopologue).strip().casefold()
@@ -146,14 +306,60 @@ def download(
     output_format: str | None = None,
     config: Config | None = None,
 ) -> list[Path]:
-    """Download and convert isotopologues to the common format.
+    """Download isotopologues and convert them to the common format.
 
-    ``isotopologue``: HITRAN local id (1 = most abundant), AFGL code or iso slug
-    (``"28Si-16O"``); ``None`` selects the main isotopologue (HITRAN) or the first
-    listed one (ExoMol). ``database=None`` guesses the database (see :func:`resolve`).
-    ``dataset``: ExoMol dataset; default is the recommended one.
-    ``output_format``: ``"par"``, ``"fits"`` or ``"both"``; default from the config.
-    Returns the paths of the written ``.json`` metadata files.
+    The raw data is downloaded into the cache directory (skipped if it is already
+    cached, unless ``force``) and converted into
+    ``<output_dir>/<database>/<molecule>/<iso_slug>__<dataset>.<ext>``. The files
+    written depend on ``output_format``; the ``.json`` metadata file is always
+    written.
+
+    Parameters
+    ----------
+    molecule : str
+        Molecule formula, e.g. ``"H2O"``, ``"CO"``, ``"SiO"``.
+    isotopologue : str, int or None, optional
+        HITRAN local id (1 = most abundant), AFGL code or iso slug (``"28Si-16O"``).
+        Default: the main isotopologue (HITRAN) or the first listed one (ExoMol).
+        Ignored if ``all_isotopologues`` is True.
+    database : str or None, optional
+        ``"hitran"`` or ``"exomol"``. Default: guessed (see :func:`resolve`).
+    dataset : str or None, optional
+        Dataset name. Default: the recommended ExoMol dataset or the current HITRAN
+        edition.
+    all_isotopologues : bool, optional
+        Download all isotopologues of the molecule in the database (one dataset per
+        isotopologue: ``dataset`` if given, otherwise the recommended or only one).
+    force : bool, optional
+        Download the raw data again even if it is cached.
+    output_format : str or None, optional
+        ``"par"`` (``.par``, ``.pf``, ``.kv``), ``"fits"`` (one ``.fits`` file) or
+        ``"both"``. Default: from the configuration.
+    config : Config or None, optional
+        Configuration. Default: from :func:`~astrolinedata.config.load_config`.
+
+    Returns
+    -------
+    list of pathlib.Path
+        Paths of the written ``.json`` metadata files, one per isotopologue.
+
+    Raises
+    ------
+    NotFoundError
+        If the molecule, isotopologue or dataset is not found.
+    DatasetChoiceError
+        If ExoMol has several datasets for an isotopologue and none is recommended.
+    ValueError
+        If ``database`` or ``output_format`` is invalid.
+    ImportError
+        If FITS output is requested and astropy is not installed.
+    DownloadError
+        If a download fails.
+
+    See Also
+    --------
+    resolve : How the database is guessed.
+    astrolinedata.formats.fits.read_fits : Read a ``.fits`` output file.
     """
     cfg = _config(config)
     if output_format is not None:
@@ -175,7 +381,25 @@ def download(
 def local_species(
     databases: str | list[str] | None = None, *, config: Config | None = None
 ) -> list[dict]:
-    """Metadata of all converted isotopologues (``_path`` holds the .json path)."""
+    """Return the metadata of all converted isotopologues in the output directory.
+
+    Reads every ``<output_dir>/<database>/<molecule>/*.json`` file (except the
+    ExoMol ``.def.json`` files). Files that cannot be read are skipped with a logged
+    warning. No network access.
+
+    Parameters
+    ----------
+    databases : str, list of str or None, optional
+        Database(s) to include. Default: all databases.
+    config : Config or None, optional
+        Configuration. Default: from :func:`~astrolinedata.config.load_config`.
+
+    Returns
+    -------
+    list of dict
+        The contents of the ``.json`` files, each with an added key ``"_path"``
+        holding the path of the ``.json`` file as a string.
+    """
     cfg = _config(config)
     out = []
     for db in _databases(databases):
@@ -187,7 +411,24 @@ def local_species(
 def check_updates(
     databases: str | list[str] | None = None, *, config: Config | None = None
 ) -> list[UpdateInfo]:
-    """Remote changes since the local data was downloaded."""
+    """Check the databases for changes since the local data was downloaded.
+
+    Needs network access. A database whose check fails gives one report with the
+    title ``"Update check failed"`` instead of raising.
+
+    Parameters
+    ----------
+    databases : str, list of str or None, optional
+        Database(s) to check. Default: all databases.
+    config : Config or None, optional
+        Configuration. Default: from :func:`~astrolinedata.config.load_config`.
+
+    Returns
+    -------
+    list of UpdateInfo
+        The report items (:class:`~astrolinedata.backends.base.UpdateInfo`) of all
+        databases; empty if nothing was found.
+    """
     cfg = _config(config)
     reports: list[UpdateInfo] = []
     for db in _databases(databases):
@@ -204,12 +445,47 @@ def export_references(
     *,
     config: Config | None = None,
 ) -> int:
-    """Write the references of all local species to one BibTeX file. Returns the count."""
+    """Write the references of all local species to one BibTeX file.
+
+    Collects the ``references`` entries of the metadata of all converted
+    isotopologues (see :func:`local_species`), removes duplicates (by BibTeX key) and
+    writes them to ``path``. An existing file is overwritten.
+
+    Parameters
+    ----------
+    path : str or os.PathLike
+        Output ``.bib`` file.
+    databases : str, list of str or None, optional
+        Database(s) to include. Default: all databases.
+    config : Config or None, optional
+        Configuration. Default: from :func:`~astrolinedata.config.load_config`.
+
+    Returns
+    -------
+    int
+        Number of references written.
+    """
     return export_bibtex(local_species(databases, config=config), path)
 
 
 def clear_cache(databases: str | list[str] | None = None, *, config: Config | None = None) -> None:
-    """Delete raw-data caches (converted files are kept)."""
+    """Delete the raw-data caches of databases.
+
+    Removes ``<cache_dir>/<database>`` with all its contents. The converted files
+    in the output directory are kept.
+
+    Parameters
+    ----------
+    databases : str, list of str or None, optional
+        Database(s) whose cache is deleted. Default: all databases.
+    config : Config or None, optional
+        Configuration. Default: from :func:`~astrolinedata.config.load_config`.
+
+    Raises
+    ------
+    ValueError
+        If a database name is unknown.
+    """
     cfg = _config(config)
     for db in _databases(databases):
         get_backend(db, cfg).clear_cache()

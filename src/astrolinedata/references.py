@@ -1,4 +1,10 @@
-"""References that must be cited when using the data."""
+"""References that must be cited when using the data.
+
+This module holds the BibTeX entries of the databases and tools
+(:data:`REFERENCES`), helpers that turn them into the ``references`` entries of
+the metadata, and :func:`export_bibtex`, which collects the references of several
+isotopologues into one ``.bib`` file.
+"""
 
 from __future__ import annotations
 
@@ -6,6 +12,9 @@ import os
 from pathlib import Path
 from typing import Iterable
 
+#: Known references by BibTeX key. Each value has the keys ``"doi"``, ``"note"`` (what the
+#: reference is for) and ``"bibtex"`` (the full BibTeX entry). The DOIs were checked against
+#: doi.org.
 REFERENCES: dict[str, dict] = {
     "Gordon2026": {
         "doi": "10.1016/j.jqsrt.2026.109807",
@@ -83,18 +92,71 @@ REFERENCES: dict[str, dict] = {
 
 
 def reference(key: str) -> dict:
+    """Return one entry of :data:`REFERENCES` as a metadata reference.
+
+    Parameters
+    ----------
+    key : str
+        BibTeX key, e.g. ``"Gordon2026"``.
+
+    Returns
+    -------
+    dict
+        The keys ``"key"``, ``"doi"``, ``"note"`` and ``"bibtex"``.
+
+    Raises
+    ------
+    KeyError
+        If ``key`` is not in :data:`REFERENCES`.
+    """
     ref = REFERENCES[key]
     return {"key": key, "doi": ref["doi"], "note": ref["note"], "bibtex": ref["bibtex"]}
 
 
 def dataset_reference(key: str, doi: str, note: str) -> dict:
-    """Minimal entry for a dataset known only by its DOI (e.g. an ExoMol line list)."""
+    """Return a minimal reference for a dataset known only by its DOI.
+
+    Used e.g. for an ExoMol line list. The BibTeX entry is a ``@misc`` entry with
+    only ``note`` and ``doi``.
+
+    Parameters
+    ----------
+    key : str
+        BibTeX key.
+    doi : str
+        DOI of the dataset.
+    note : str
+        Short description, e.g. ``"ExoMol line list EBJT (28Si-16O)"``.
+
+    Returns
+    -------
+    dict
+        The keys ``"key"``, ``"doi"``, ``"note"`` and ``"bibtex"``, as from
+        :func:`reference`.
+    """
     bibtex = f"@misc{{{key},\n  note = {{{note}}},\n  doi  = {{{doi}}},\n}}"
     return {"key": key, "doi": doi, "note": note, "bibtex": bibtex}
 
 
 def export_bibtex(metadata: Iterable[dict], path: str | os.PathLike) -> int:
-    """Write the deduplicated references of several metadata dicts to one .bib file."""
+    """Write the deduplicated references of several metadata dicts to one ``.bib`` file.
+
+    The ``references`` lists of all metadata dicts are merged; a reference whose
+    BibTeX key was already seen is skipped. An existing file is overwritten.
+
+    Parameters
+    ----------
+    metadata : iterable of dict
+        Metadata dicts (contents of ``.json`` files); dicts without ``references``
+        are allowed.
+    path : str or os.PathLike
+        Output ``.bib`` file.
+
+    Returns
+    -------
+    int
+        Number of references written.
+    """
     seen: dict[str, str] = {}
     for meta in metadata:
         for ref in meta.get("references", []):

@@ -188,6 +188,16 @@ with `has_*` flags, `mol_id`, `iso_id`) these are the quanta strings
 n_air, δ_air; blank = -1) and `line_mixing_flag(n)`. Both readers give identical results
 for the same data.
 
+## Documentation
+
+The full documentation (user guide, command-line and API reference, Fortran readers,
+design notes) is built with Sphinx from `docs/`:
+
+```bash
+pip install -r docs/requirements.txt
+sphinx-build -W -b html docs docs/_build/html
+```
+
 ## Tests
 
 ```bash

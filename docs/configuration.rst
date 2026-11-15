@@ -1,0 +1,60 @@
+Configuration
+=============
+
+Settings are read in this order, later sources overriding earlier ones:
+
+1. built-in defaults
+2. the user config file ``~/.config/astrolinedata/config.toml``
+3. ``astrolinedata.toml`` in the current working directory
+4. the file named by the environment variable ``ASTROLINEDATA_CONFIG``
+5. a file given with ``-c FILE`` (command line) or passed to
+   :func:`~astrolinedata.config.load_config`
+6. the environment variables ``ASTROLINEDATA_CACHE_DIR``, ``ASTROLINEDATA_OUTPUT_DIR``
+   and ``HITRAN_API_KEY``
+
+``astrolinedata config`` prints the effective configuration, ``astrolinedata config
+--init`` writes a template file.
+
+Configuration file
+------------------
+
+.. code-block:: toml
+
+   [paths]
+   cache_dir = "~/.cache/astrolinedata"   # raw downloads, one directory per database
+   output_dir = "~/astrolinedata"         # converted files
+
+   [partition_function]
+   tmin = 5.0         # [K]
+   tmax = 10000.0     # [K]
+   tstep = 5.0        # [K]
+
+   [hitran]
+   q_source = "hapi"  # "hapi" (TIPS_2025 via HAPI) or "qfile" (hitran.org/data/Q/q<N>.txt)
+   api_key = ""       # not needed for the current HITRAN line API
+
+   [output]
+   format = "par"     # "par" (.par/.pf/.kv), "fits" (one .fits file) or "both"
+
+   [logging]
+   verbose = false
+
+For HITRAN the partition-function grid is cut at the maximum temperature of TIPS for
+that isotopologue.
+
+From Python
+-----------
+
+Every high-level function takes an optional ``config`` argument; without it the
+configuration is loaded as described above.
+
+.. code-block:: python
+
+   import dataclasses
+   import astrolinedata as ald
+
+   cfg = ald.load_config()
+   cfg = dataclasses.replace(cfg, output_dir="/data/lines", output_format="both")  # validated
+   ald.download("CO", config=cfg)
+
+See :class:`~astrolinedata.config.Config` for all fields.

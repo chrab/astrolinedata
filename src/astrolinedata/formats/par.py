@@ -1,27 +1,39 @@
 """HITRAN 160-character ``.par`` format (HITRAN2004 and later).
 
-Field layout (1-based columns)::
+Every line holds one transition and has exactly 160 characters (without the line
+ending). The fields are (1-based columns, Fortran format; *Name* is the key used by
+:data:`PAR_FIELDS`, :func:`read_par` and :func:`format_par_line`):
 
-    1-2    M      molecule id                     I2
-    3      I      isotopologue id (1-9, 0=10, A=11, B=12, ...)  A1
-    4-15   nu     wavenumber [cm-1]               F12.6
-    16-25  S      intensity at 296 K              E10.3
-    26-35  A      Einstein A [s-1]                E10.3
-    36-40  gamma_air                              F5.4
-    41-45  gamma_self                             F5.3
-    46-55  E''    lower-state energy [cm-1]       F10.4
-    56-59  n_air  temperature exponent            F4.2
-    60-67  delta_air  pressure shift              F8.6
-    68-127 V', V'', Q', Q''  quanta               4 x A15
-    128-133 ierr  uncertainty indices             6I1
-    134-145 iref  reference indices               6I2
-    146    line-mixing flag                       A1
-    147-153 g'                                    F7.1
-    154-160 g''                                   F7.1
+=======  =======================  ======  ================================================
+Columns  Name                     Format  Content
+=======  =======================  ======  ================================================
+1-2      ``molec_id``             I2      HITRAN molecule id M
+3        ``local_iso_id``         A1      isotopologue id I: 1-9, 0 = 10, A = 11, B = 12, ...
+4-15     ``nu``                   F12.6   wavenumber [cm-1]
+16-25    ``sw``                   E10.3   intensity S at 296 K [cm-1/(molecule cm-2)]
+26-35    ``a``                    E10.3   Einstein A coefficient [s-1]
+36-40    ``gamma_air``            F5.4    air-broadened half width [cm-1/atm]
+41-45    ``gamma_self``           F5.3    self-broadened half width [cm-1/atm]
+46-55    ``elower``               F10.4   lower-state energy E'' [cm-1]
+56-59    ``n_air``                F4.2    temperature exponent of ``gamma_air``
+60-67    ``delta_air``            F8.6    air pressure shift [cm-1/atm]
+68-82    ``global_upper_quanta``  A15     upper-state global quanta V'
+83-97    ``global_lower_quanta``  A15     lower-state global quanta V''
+98-112   ``local_upper_quanta``   A15     upper-state local quanta Q'
+113-127  ``local_lower_quanta``   A15     lower-state local quanta Q''
+128-133  ``ierr``                 6I1     uncertainty codes, one digit per parameter
+134-145  ``iref``                 6I2     reference codes, two digits per parameter
+146      ``line_mixing_flag``     A1      line-mixing flag
+147-153  ``gp``                   F7.1    upper-state statistical weight g'
+154-160  ``gpp``                  F7.1    lower-state statistical weight g''
+=======  =======================  ======  ================================================
 
-HITRAN and ExoMol data are copied/converted by their own tools; the writer in
-this module is for sources without such a tool (and for tests). Missing
-broadening parameters are written as blank fields.
+The six ``ierr`` and ``iref`` codes refer to ``nu``, ``sw``, ``gamma_air``,
+``gamma_self``, ``n_air`` and ``delta_air``, in this order.
+
+HITRAN and ExoMol data are copied or converted by their own tools; the writer in
+this module (:func:`format_par_line`, :func:`write_par`) is for sources without such a
+tool (and for tests). Missing broadening parameters are written as blank fields.
 """
 
 from __future__ import annotations
@@ -34,9 +46,15 @@ from typing import Iterable, Mapping
 
 import numpy as np
 
+#: Number of characters of a ``.par`` line, without the line ending.
 PAR_LINE_LENGTH = 160
 
-# name, start, end (0-based, end exclusive)
+#: The ``.par`` fields in line order, as ``(name, start, end)`` tuples. ``start`` and
+#: ``end`` are 0-based character positions, ``end`` exclusive, so ``line[start:end]``
+#: is the raw field text. The names are the keys of :func:`read_par` and
+#: :func:`format_par_line`.
+#:
+#: :meta hide-value:
 PAR_FIELDS: list[tuple[str, int, int]] = [
     ("molec_id", 0, 2),
     ("local_iso_id", 2, 3),
@@ -60,21 +78,64 @@ PAR_FIELDS: list[tuple[str, int, int]] = [
 ]
 _SLICES = {name: (a, b) for name, a, b in PAR_FIELDS}
 
-#: fields that may be left blank (value None/NaN) when a source does not provide them
+#: Broadening fields, which may be left blank (value ``None`` or NaN) when a source does
+#: not provide them.
 BROADENING_FIELDS = ("gamma_air", "gamma_self", "n_air", "delta_air")
+#: Numeric fields that :func:`read_par` returns as float arrays (blank -> NaN).
 NUMERIC_FIELDS = ("nu", "sw", "a", "gamma_air", "gamma_self", "elower", "n_air", "delta_air", "gp", "gpp")
 _ISO_CODES = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 
 
 def iso_code(iso: int) -> str:
-    """HITRAN one-character isotopologue code: 1..9, 10 -> '0', 11 -> 'A', ..."""
+    """Return the HITRAN one-character code of an isotopologue id.
+
+    Parameters
+    ----------
+    iso : int
+        HITRAN local isotopologue id (1-35).
+
+    Returns
+    -------
+    str
+        ``'1'`` to ``'9'`` for 1-9, ``'0'`` for 10, ``'A'`` for 11, ``'B'`` for 12, ...,
+        ``'Y'`` for 35.
+
+    Raises
+    ------
+    ValueError
+        If ``iso`` is outside 1-35.
+
+    See Also
+    --------
+    iso_number : The inverse conversion.
+    """
     if not 1 <= iso <= 35:
         raise ValueError(f"isotopologue id {iso} cannot be written in the .par format")
     return "0" if iso == 10 else _ISO_CODES[iso] if iso < 10 else _ISO_CODES[iso - 1]
 
 
 def iso_number(code: str) -> int:
-    """Inverse of :func:`iso_code`."""
+    """Return the isotopologue id of a HITRAN one-character code.
+
+    Inverse of :func:`iso_code`: ``'0'`` is 10, ``'1'`` to ``'9'`` are 1-9, ``'A'`` is
+    11, ``'B'`` 12, and so on. Surrounding blanks are ignored and letters may be lower
+    case.
+
+    Parameters
+    ----------
+    code : str
+        Isotopologue code, as in column 3 of a ``.par`` line.
+
+    Returns
+    -------
+    int
+        HITRAN local isotopologue id.
+
+    Raises
+    ------
+    ValueError
+        If ``code`` is not a digit or a letter.
+    """
     code = code.strip().upper()
     if code == "0":
         return 10
@@ -84,11 +145,16 @@ def iso_number(code: str) -> int:
 
 
 def _missing(value) -> bool:
+    """True if ``value`` is None or a float NaN (written as a blank field)."""
     return value is None or (isinstance(value, float) and math.isnan(value))
 
 
 def _fixed(value: float, width: int, decimals: int, name: str) -> str:
-    """Fortran-like Fw.d. Drops the leading zero (0.0920 -> .0920) like HITRAN."""
+    """Format ``value`` like Fortran ``Fw.d``, right-justified to ``width`` characters.
+
+    The leading zero is dropped only if the number is too wide otherwise
+    (``0.0920`` -> ``.0920`` in F5.4), like HITRAN; ValueError if it still does not fit.
+    """
     s = f"{value:.{decimals}f}"
     if len(s) > width:
         if s.startswith("0."):
@@ -101,6 +167,7 @@ def _fixed(value: float, width: int, decimals: int, name: str) -> str:
 
 
 def _exp(value: float, width: int, decimals: int, name: str) -> str:
+    """Format ``value`` like Fortran ``Ew.d`` (Python ``E`` format); ValueError if too wide."""
     s = f"{value:{width}.{decimals}E}"
     if len(s) > width:
         raise ValueError(f"{name}={value!r} does not fit into E{width}.{decimals}")
@@ -108,6 +175,7 @@ def _exp(value: float, width: int, decimals: int, name: str) -> str:
 
 
 def _text(value, width: int, name: str, right: bool = True) -> str:
+    """Pad ``str(value)`` (None -> blanks) to ``width``; ValueError if it is longer."""
     s = "" if value is None else str(value)
     if len(s) > width:
         raise ValueError(f"{name}={s!r} is longer than {width} characters")
@@ -115,10 +183,39 @@ def _text(value, width: int, name: str, right: bool = True) -> str:
 
 
 def format_par_line(rec: Mapping) -> str:
-    """Format one record (mapping with the PAR_FIELDS names) as a 160-character line.
+    """Format one record as a 160-character ``.par`` line.
 
-    Required: molec_id, local_iso_id, nu, sw, a, elower, gp, gpp.
-    Optional (blank when missing): broadening fields, quanta, ierr, iref, flag.
+    Numbers are written in the Fortran formats of the module table. In the F formats
+    the leading zero is dropped when the number would not fit otherwise (``0.0546`` ->
+    ``.0546`` in F5.4), as HITRAN does. Text fields shorter than their field are
+    right-justified.
+
+    Parameters
+    ----------
+    rec : mapping
+        Field values keyed by the names of :data:`PAR_FIELDS`. Required:
+        ``molec_id``, ``local_iso_id`` (int), ``nu``, ``sw``, ``a``, ``elower``,
+        ``gp``, ``gpp`` (float). Optional, written as blanks when missing or ``None``:
+        the broadening fields ``gamma_air``, ``gamma_self``, ``n_air``, ``delta_air``
+        (NaN also counts as missing) and the text fields (the four quanta, ``ierr``,
+        ``iref``, ``line_mixing_flag``), which are given as strings of at most the
+        field width.
+
+    Returns
+    -------
+    str
+        The line, exactly :data:`PAR_LINE_LENGTH` characters, without line ending.
+
+    Raises
+    ------
+    KeyError
+        If a required field is missing.
+    ValueError
+        If a value does not fit into its field, or ``local_iso_id`` is outside 1-35.
+
+    See Also
+    --------
+    write_par : Write many records to a file.
     """
 
     def opt_fixed(name: str, width: int, decimals: int) -> str:
@@ -151,7 +248,28 @@ def format_par_line(rec: Mapping) -> str:
 
 
 def write_par(path: str | os.PathLike, records: Iterable[Mapping]) -> int:
-    """Write records to a .par file. Returns the number of lines."""
+    """Write records to a ``.par`` file.
+
+    Each record is formatted with :func:`format_par_line`; lines end with LF. An
+    existing file is overwritten.
+
+    Parameters
+    ----------
+    path : str or os.PathLike
+        Output file.
+    records : iterable of mapping
+        Records as accepted by :func:`format_par_line`.
+
+    Returns
+    -------
+    int
+        Number of lines written.
+
+    Raises
+    ------
+    KeyError, ValueError
+        If a record cannot be formatted (see :func:`format_par_line`).
+    """
     n = 0
     with open(path, "w", encoding="ascii", newline="\n") as fh:
         for rec in records:
@@ -162,7 +280,18 @@ def write_par(path: str | os.PathLike, records: Iterable[Mapping]) -> int:
 
 @dataclass
 class ParCheck:
-    """Result of :func:`check_par`."""
+    """Result of :func:`check_par`.
+
+    Attributes
+    ----------
+    n_lines : int
+        Number of lines in the file.
+    bad_lines : list of int
+        1-based numbers of the first (at most 20) lines that do not have
+        :data:`PAR_LINE_LENGTH` characters.
+    n_bad : int
+        Total number of such lines.
+    """
 
     n_lines: int = 0
     bad_lines: list[int] = field(default_factory=list)  # 1-based line numbers (first 20)
@@ -170,11 +299,26 @@ class ParCheck:
 
     @property
     def ok(self) -> bool:
+        """True if the file has at least one line and every line has 160 characters."""
         return self.n_lines > 0 and self.n_bad == 0
 
 
 def check_par(path: str | os.PathLike) -> ParCheck:
-    """Check that every line of a .par file has exactly 160 characters."""
+    """Check that every line of a ``.par`` file has exactly 160 characters.
+
+    Only the line lengths are checked (without the LF or CRLF line ending), not the
+    content of the fields. Empty lines count as bad lines.
+
+    Parameters
+    ----------
+    path : str or os.PathLike
+        The ``.par`` file.
+
+    Returns
+    -------
+    ParCheck
+        Line count and the bad lines; :attr:`ParCheck.ok` is the overall result.
+    """
     result = ParCheck()
     with open(path, encoding="ascii", errors="replace") as fh:
         for i, line in enumerate(fh, 1):
@@ -187,12 +331,44 @@ def check_par(path: str | os.PathLike) -> ParCheck:
 
 
 def _to_float(s: str) -> float:
+    """Field text -> float; a blank field gives NaN."""
     s = s.strip()
     return float(s) if s else math.nan
 
 
 def read_par(path: str | os.PathLike) -> dict[str, np.ndarray]:
-    """Read a .par file into numpy arrays (blank numeric fields become NaN)."""
+    """Read a ``.par`` file into numpy arrays, one per field.
+
+    The whole file is read into memory. Lines that are empty or contain only blanks
+    are skipped.
+
+    Parameters
+    ----------
+    path : str or os.PathLike
+        The ``.par`` file (ASCII).
+
+    Returns
+    -------
+    dict of str to numpy.ndarray
+        One array per field, keyed by the names of :data:`PAR_FIELDS` in that order:
+
+        - ``molec_id``, ``local_iso_id``: int arrays (the isotopologue code converted
+          with :func:`iso_number`);
+        - :data:`NUMERIC_FIELDS` (``nu``, ``sw``, ``a``, broadening fields, ``elower``,
+          ``gp``, ``gpp``): float64 arrays, NaN where the field is blank;
+        - the text fields (four quanta, ``ierr``, ``iref``, ``line_mixing_flag``):
+          object arrays of ``str``, the raw field text with all blanks kept.
+
+    Raises
+    ------
+    ValueError
+        If a line does not have 160 characters, or a numeric field cannot be
+        converted.
+
+    See Also
+    --------
+    astrolinedata.formats.fits.read_fits : Returns the same dict for a FITS file.
+    """
     cols: dict[str, list] = {name: [] for name, _, _ in PAR_FIELDS}
     with open(path, encoding="ascii") as fh:
         for lineno, raw in enumerate(fh, 1):
@@ -217,6 +393,24 @@ def read_par(path: str | os.PathLike) -> dict[str, np.ndarray]:
 
 
 def par_field(line: str, name: str) -> str:
-    """Raw text of one field of a .par line."""
+    """Return the raw text of one field of a ``.par`` line.
+
+    Parameters
+    ----------
+    line : str
+        A ``.par`` line.
+    name : str
+        Field name from :data:`PAR_FIELDS`.
+
+    Returns
+    -------
+    str
+        The field text with all blanks kept (``line[start:end]``).
+
+    Raises
+    ------
+    KeyError
+        If ``name`` is not a field name.
+    """
     a, b = _SLICES[name]
     return line[a:b]

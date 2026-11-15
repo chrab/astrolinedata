@@ -1,12 +1,31 @@
 """HITRAN backend.
 
+This module contains :class:`HitranBackend` and the parsers for the HITRAN web pages it
+reads (:func:`parse_iso_meta`, :func:`parse_editions`, :func:`parse_news`,
+:func:`mentions_molecule`). All cache paths below are relative to the HITRAN cache
+directory ``<cache_dir>/hitran/``.
+
+Data flow:
+
 * Catalogue: the iso-meta page https://hitran.org/docs/iso-meta/ (cached 30 days).
+  It gives the HITRAN ids, formula, AFGL code, abundance, molar mass, Q(296 K),
+  q-file link and g_i of every isotopologue. Cached as ``iso_meta.html``; if the page
+  cannot be fetched, a stale copy is used.
 * Line lists: the HITRAN line-by-line API (``/lbl/api``), which returns the native
   160-character records. They are stored unchanged (intensities include the natural
   isotopic abundance, as in HITRAN). No API key is needed for this endpoint.
+  One request per isotopologue (by global id, 0 to 10^6 cm-1), streamed with
+  ``requests`` and validated (160 characters per line, M/I prefix, byte count), with
+  up to :data:`DOWNLOAD_ATTEMPTS` attempts. Cached as ``lines/<global_id>.par`` with
+  ``lines/<global_id>.json`` (URL, date, bytes, number of lines).
 * Partition functions: HAPI ``partitionSum`` (TIPS_2025, default) or the HITRAN
   ``q<N>.txt`` files, on the configured grid cut to the native TIPS range
-  (HAPI does not extrapolate).
+  (HAPI does not extrapolate). If HAPI has no data for an isotopologue, the q file is
+  used instead. q files are cached as ``q/q<global_id>.txt`` (30 days) and
+  interpolated linearly onto the grid.
+* Conversion: the cached ``.par`` is copied unchanged to the output directory, the
+  partition function is written as ``.pf`` and the metadata is added (see
+  :meth:`HitranBackend.convert`).
 * Updates: HITRAN edition and the "Database Updates" panel on the home page.
 """
 
@@ -33,16 +52,29 @@ from ..references import reference
 from ..species import Isotopologue, html_to_text, hitran_formula_to_slug, molecule_dirname
 from .base import Backend, NotFoundError, UpdateInfo
 
+#: Current HITRAN edition; the only dataset name of the HITRAN backend.
 EDITION = "HITRAN2024"
+#: HITRAN home page, read by the update check (edition names and "Database Updates").
 HOME_URL = "https://hitran.org/"
+#: Page with the isotopologue metadata, used as the catalogue.
 ISO_META_URL = "https://hitran.org/docs/iso-meta/"
+#: HITRAN line-by-line API that returns the native 160-character records.
 LBL_URL = "https://hitran.org/lbl/api"
+#: Partition-function file of one isotopologue (``gid`` = HITRAN global id); used when
+#: the iso-meta page has no link.
 Q_URL = "https://hitran.org/data/Q/q{gid}.txt"
+#: Wavenumber range [cm-1] requested from the line API (the full line list).
 NU_MIN, NU_MAX = 0.0, 1.0e6
+#: Maximum age [days] of the cached iso-meta page and q files before they are fetched
+#: again.
 CATALOGUE_MAX_AGE_DAYS = 30.0
+#: Number of attempts for a line-list download (no retry for 403/404 answers).
 DOWNLOAD_ATTEMPTS = 3
 
-# Common names used to recognise molecules in the free-text "Database Updates" panel
+#: Common names used to recognise molecules in the free-text "Database Updates" panel
+#: (molecule formula -> lower-case names), see :func:`mentions_molecule`.
+#:
+#: :meta hide-value:
 COMMON_NAMES: dict[str, tuple[str, ...]] = {
     "H2O": ("water",), "CO2": ("carbon dioxide",), "O3": ("ozone",),
     "N2O": ("nitrous oxide",), "CO": ("carbon monoxide",), "CH4": ("methane",),
@@ -66,7 +98,10 @@ _SCI = re.compile(r"([0-9.]+)\s*[×x]\s*10\s*<sup>\s*([−+-]?\d+)\s*</sup>", re
 
 # ---------------------------------------------------------------------------- parsing
 def _parse_number(fragment: str) -> float | None:
-    """Parse '9.97317&nbsp;&times;&nbsp;10<sup>-1</sup>' or plain numbers."""
+    """Parse '9.97317&nbsp;&times;&nbsp;10<sup>-1</sup>' or plain numbers.
+
+    Returns None if the fragment is not a number.
+    """
     text = htmllib.unescape(fragment)
     m = _SCI.search(text)
     if m:
@@ -79,7 +114,33 @@ def _parse_number(fragment: str) -> float | None:
 
 
 def parse_iso_meta(text: str) -> list[Isotopologue]:
-    """Parse the HITRAN iso-meta page into isotopologue records."""
+    """Parse the HITRAN iso-meta page into isotopologue records.
+
+    Each molecule is an ``<h4>`` heading ``"<molecule id>: <molecule>"`` followed by a
+    table with one row per isotopologue. Rows with fewer than 9 cells or without
+    numeric ids are skipped.
+
+    Parameters
+    ----------
+    text : str
+        HTML of https://hitran.org/docs/iso-meta/.
+
+    Returns
+    -------
+    list of Isotopologue
+        One :class:`~astrolinedata.species.Isotopologue` per table row, in page order,
+        with ``database="hitran"``, ``dataset`` and ``version`` = :data:`EDITION`, the
+        HITRAN ids (``mol_id``, ``local_iso_id``, ``global_id``, ``afgl``), ``formula``,
+        ``mass`` [Da], ``abundance`` and ``g_i``. ``extra`` holds ``"q296"`` (Q at
+        296 K, or None) and ``"q_url"`` (URL of the q file). Values that cannot be
+        parsed are None.
+
+    Notes
+    -----
+    * Local isotopologue id 0 on the page means 10.
+    * ``iso_slug`` is derived from the HITRAN formula; if that fails, it is
+      ``<molecule>_<AFGL code>`` (or ``<molecule>_<local id>`` without AFGL code).
+    """
     heads = list(_H4.finditer(text))
     out: list[Isotopologue] = []
     for k, head in enumerate(heads):
@@ -131,7 +192,19 @@ def parse_iso_meta(text: str) -> list[Isotopologue]:
 
 
 def parse_editions(text: str) -> list[str]:
-    """All HITRAN edition names (HITRANyyyy) mentioned on a page, sorted."""
+    """Years of all HITRAN editions (``HITRANyyyy``) mentioned on a page, sorted.
+
+    Parameters
+    ----------
+    text : str
+        Page text (HTML).
+
+    Returns
+    -------
+    list of str
+        The distinct four-digit years, e.g. ``["2020", "2024"]`` (without the
+        ``HITRAN`` prefix), sorted; the last one is the newest edition.
+    """
     return sorted(set(re.findall(r"HITRAN(\d{4})", text)))
 
 
@@ -141,6 +214,19 @@ def parse_news(text: str) -> list[dict]:
     Returns dicts with ``year``, ``month``, ``title`` and ``details``. Only the
     section after the "Database Updates" heading is used (the page has a general
     news panel with the same markup); an empty list means the panel was not found.
+
+    Parameters
+    ----------
+    text : str
+        HTML of the HITRAN home page.
+
+    Returns
+    -------
+    list of dict
+        One dict per ``news-section`` entry, in page order: ``year`` and ``month``
+        (int, from the heading ``"Mon YYYY | title"``), ``title`` (str) and ``details``
+        (str, the entry text with whitespace collapsed). Entries without a heading or a
+        readable date are skipped.
     """
     head = re.search(r"<h3[^>]*>\s*Database Updates\s*</h3>", text, re.I)
     if head is None:
@@ -172,7 +258,24 @@ def parse_news(text: str) -> list[dict]:
 
 
 def mentions_molecule(text: str, molecule: str) -> bool:
-    """Best-effort check whether a free-text update entry concerns ``molecule``."""
+    """Best-effort check whether a free-text update entry concerns ``molecule``.
+
+    True if ``text`` contains the formula as a separate word (case-sensitive, not
+    preceded or followed by a letter or digit) or one of the common names of the
+    molecule in :data:`COMMON_NAMES` (case-insensitive substring).
+
+    Parameters
+    ----------
+    text : str
+        Plain text of the entry (title and details).
+    molecule : str
+        HITRAN molecule formula, e.g. ``"H2O"``.
+
+    Returns
+    -------
+    bool
+        Whether the molecule seems to be mentioned.
+    """
     if re.search(rf"(?<![A-Za-z0-9]){re.escape(molecule)}(?![A-Za-z0-9])", text):
         return True
     lower = text.lower()
@@ -181,6 +284,34 @@ def mentions_molecule(text: str, molecule: str) -> bool:
 
 # ---------------------------------------------------------------------------- backend
 class HitranBackend(Backend):
+    """Backend for the HITRAN database (current edition :data:`EDITION`).
+
+    Isotopologues are identified by molecule (formula or HITRAN molecule id) and
+    isotopologue (local id, iso slug, AFGL code or HITRAN formula). The only dataset is
+    :data:`EDITION`. See the module description for the data flow.
+
+    Parameters
+    ----------
+    config : Config
+        Configuration (:class:`~astrolinedata.config.Config`); this backend uses the
+        directories, the partition-function grid, ``hitran_q_source`` and the output
+        format.
+
+    Attributes
+    ----------
+    name : str
+        ``"hitran"``.
+    config : Config
+        The configuration passed to the constructor.
+
+    Examples
+    --------
+    >>> from astrolinedata.config import load_config
+    >>> backend = HitranBackend(load_config())  # doctest: +SKIP
+    >>> iso = backend.find("CO", "13C-16O")  # doctest: +SKIP
+    >>> backend.fetch(iso)  # doctest: +SKIP
+    """
+
     name = "hitran"
 
     def __init__(self, config):
@@ -189,6 +320,28 @@ class HitranBackend(Backend):
 
     # ------------------------------------------------------------ catalogue
     def catalogue(self, refresh: bool = False) -> list[Isotopologue]:
+        """All HITRAN isotopologues, from the iso-meta page.
+
+        The page is read from the cache if it is younger than
+        :data:`CATALOGUE_MAX_AGE_DAYS` and fetched otherwise; the parsed list is kept in
+        memory for later calls.
+
+        Parameters
+        ----------
+        refresh : bool, optional
+            Fetch the page again and parse it, even if it is cached.
+
+        Returns
+        -------
+        list of Isotopologue
+            See :func:`parse_iso_meta`.
+
+        Raises
+        ------
+        astrolinedata.net.DownloadError
+            If the page cannot be fetched and is not cached, or contains no
+            isotopologues (e.g. because the layout changed).
+        """
         if self._catalogue is None or refresh:
             text = cached_text(
                 ISO_META_URL, self.cache_dir / "iso_meta.html", CATALOGUE_MAX_AGE_DAYS, refresh
@@ -203,12 +356,58 @@ class HitranBackend(Backend):
         return self._catalogue
 
     def list_species(self, molecule: str | None = None, refresh: bool = False) -> list[Isotopologue]:
+        """Isotopologues of one molecule, or of all molecules.
+
+        Like :meth:`Backend.list_species`, but a number is taken as the HITRAN molecule
+        id (``"5"`` = CO).
+
+        Parameters
+        ----------
+        molecule : str or None, optional
+            Molecule formula or HITRAN molecule id. None lists all isotopologues.
+        refresh : bool, optional
+            Passed to :meth:`catalogue`.
+
+        Returns
+        -------
+        list of Isotopologue
+            Matching catalogue entries; empty if the molecule is unknown.
+        """
         if molecule is not None and molecule.strip().isdigit():
             mol_id = int(molecule)
             return [e for e in self.catalogue(refresh) if e.mol_id == mol_id]
         return super().list_species(molecule, refresh)
 
     def find(self, molecule, isotopologue=None, dataset=None) -> Isotopologue:
+        """Select one HITRAN isotopologue.
+
+        Parameters
+        ----------
+        molecule : str or int
+            Molecule formula (e.g. ``"CO"``) or HITRAN molecule id.
+        isotopologue : str or int or None, optional
+            A number up to 35 is the HITRAN local isotopologue id (1 = most abundant);
+            anything else is compared with the iso slug (``"13C-16O"``), the AFGL code
+            (``"36"``) and the HITRAN formula. None selects the isotopologue with the
+            lowest local id, i.e. the most abundant one.
+        dataset : str or None, optional
+            None or :data:`EDITION`; HITRAN has no other datasets.
+
+        Returns
+        -------
+        Isotopologue
+            The catalogue entry (the first one if several match).
+
+        Raises
+        ------
+        NotFoundError
+            If ``dataset`` is not :data:`EDITION`, or the molecule or isotopologue is not
+            in the catalogue (the message lists the available isotopologues).
+
+        Notes
+        -----
+        AFGL codes up to 35 are read as local ids; use the iso slug for these.
+        """
         if dataset not in (None, EDITION):
             raise NotFoundError(f"HITRAN only provides the dataset {EDITION}, not {dataset!r}")
         entries = self.list_species(str(molecule))
@@ -230,9 +429,36 @@ class HitranBackend(Backend):
 
     # ------------------------------------------------------------ download
     def _lines_path(self, iso: Isotopologue) -> Path:
+        """Cache path of the raw line list: ``<cache_dir>/lines/<global_id>.par``."""
         return self.cache_dir / "lines" / f"{iso.global_id}.par"
 
     def download(self, iso: Isotopologue, force: bool = False) -> None:
+        """Download the line list of ``iso`` from the HITRAN line API into the cache.
+
+        All lines of the isotopologue (:data:`NU_MIN` to :data:`NU_MAX`) are requested
+        with its global id and written unchanged to ``<cache_dir>/lines/<global_id>.par``
+        (via a temporary ``.part`` file). The download is checked: every line must be
+        160 characters long and start with the molecule and isotopologue id of ``iso``,
+        and the size must agree with the announced length, if any. Failed attempts are repeated
+        up to :data:`DOWNLOAD_ATTEMPTS` times. ``<global_id>.json`` next to it records the
+        URL, download date, size in bytes and number of lines. Nothing is downloaded if
+        both files exist, unless ``force`` is set. The partition function is not
+        downloaded here (see :meth:`partition_function`).
+
+        Parameters
+        ----------
+        iso : Isotopologue
+            HITRAN isotopologue (from :meth:`find`), with ``global_id``, ``mol_id`` and
+            ``local_iso_id`` set.
+        force : bool, optional
+            Download again even if the line list is cached.
+
+        Raises
+        ------
+        astrolinedata.net.DownloadError
+            If the download fails (immediately for HTTP 403/404, otherwise after the
+            last attempt), the data is invalid or incomplete, or no lines are returned.
+        """
         dest = self._lines_path(iso)
         info_path = dest.with_suffix(".json")
         if dest.is_file() and info_path.is_file() and not force:
@@ -260,7 +486,35 @@ class HitranBackend(Backend):
 
     # ------------------------------------------------------------ partition function
     def partition_function(self, iso: Isotopologue) -> tuple[list[float], list[float], dict]:
-        """Q(T) on the configured grid, cut to the native range. Returns (T, Q, info)."""
+        """Q(T) on the configured grid, cut to the native range. Returns (T, Q, info).
+
+        The source is ``config.hitran_q_source``: ``"hapi"`` uses HAPI ``partitionSum``
+        (TIPS_2025) at the grid temperatures within the native TIPS range; if HAPI has
+        no data for the isotopologue, a warning is logged and the q file is used. The q
+        file (link from the iso-meta page, cached for :data:`CATALOGUE_MAX_AGE_DAYS`) is
+        interpolated linearly onto the grid temperatures within its range.
+
+        Parameters
+        ----------
+        iso : Isotopologue
+            HITRAN isotopologue with ``mol_id``, ``local_iso_id`` and ``global_id``.
+
+        Returns
+        -------
+        temperatures : list of float
+            Grid temperatures [K] within the native range of the source (may be
+            empty if the grid lies outside it).
+        q : list of float
+            Partition function at these temperatures.
+        info : dict
+            ``source`` (str), ``native_tmin`` and ``native_tmax`` (float, [K]), plus
+            ``tool_version`` (HAPI version or None) for HAPI or ``url`` for the q file.
+
+        Raises
+        ------
+        astrolinedata.net.DownloadError
+            If the q file is needed but cannot be fetched and is not cached.
+        """
         grid = self.config.pf_grid()
         if self.config.hitran_q_source == "hapi":
             try:
@@ -270,6 +524,10 @@ class HitranBackend(Backend):
         return self._pf_qfile(iso, grid)
 
     def _pf_hapi(self, iso, grid):
+        """Q(T) from HAPI ``partitionSum`` on the part of ``grid`` in the TIPS range.
+
+        Raises :class:`NotFoundError` if TIPS_2025 has no data for the isotopologue.
+        """
         with quiet_import():
             hapi = importlib.import_module("hapi.hapi")
         key = (iso.mol_id, iso.local_iso_id)
@@ -292,6 +550,7 @@ class HitranBackend(Backend):
         return temps, q, info
 
     def _pf_qfile(self, iso, grid):
+        """Q(T) from the cached HITRAN q file, interpolated linearly onto ``grid``."""
         url = iso.extra.get("q_url") or Q_URL.format(gid=iso.global_id)
         text = cached_text(url, self.cache_dir / "q" / f"q{iso.global_id}.txt", CATALOGUE_MAX_AGE_DAYS)
         rows = [line.split() for line in text.splitlines() if line.strip()]
@@ -304,6 +563,35 @@ class HitranBackend(Backend):
 
     # ------------------------------------------------------------ convert
     def convert(self, iso: Isotopologue) -> Path:
+        """Write the common-format files of ``iso`` from the cached line list.
+
+        The cached ``.par`` is copied unchanged to the output directory and checked
+        (every line 160 characters). The partition function from
+        :meth:`partition_function` is written as ``.pf``. The metadata records, besides
+        the common fields, ``abundance_scaled = True`` (HITRAN intensities include the
+        natural abundance), the number of lines, Q(296 K) from the catalogue, the
+        line-list and partition-function sources, the download information and the
+        references. Then the configured output format is written (see
+        :meth:`Backend.convert`).
+
+        Parameters
+        ----------
+        iso : Isotopologue
+            HITRAN isotopologue whose line list has been downloaded.
+
+        Returns
+        -------
+        pathlib.Path
+            Path of the ``.json`` metadata file.
+
+        Raises
+        ------
+        FileNotFoundError
+            If the line list is not in the cache.
+        ValueError
+            If a line of the ``.par`` is not 160 characters long, or the partition
+            function has no values on the configured grid.
+        """
         raw = self._lines_path(iso)
         info_path = raw.with_suffix(".json")
         if not raw.is_file():
@@ -352,6 +640,31 @@ class HitranBackend(Backend):
 
     # ------------------------------------------------------------ updates
     def check_updates(self) -> list[UpdateInfo]:
+        """Report HITRAN changes since the local data was downloaded.
+
+        Reads the HITRAN home page (no cache) and reports:
+
+        * a newer edition: if the newest ``HITRANyyyy`` named on the page is newer than
+          the dataset of local files, one item listing these files;
+        * news: every entry of the "Database Updates" panel dated in or after the month
+          in which any local file was downloaded (download date, else creation date
+          of the metadata). ``species`` lists the local files whose molecule the entry
+          seems to mention (:func:`mentions_molecule`, best effort; may be empty);
+        * a warning item if the panel cannot be found (the layout may have changed).
+
+        Line data is never downloaded for the check.
+
+        Returns
+        -------
+        list of UpdateInfo
+            The items described above; empty if there is no local HITRAN data (then
+            the page is not fetched).
+
+        Raises
+        ------
+        astrolinedata.net.DownloadError
+            If the home page cannot be fetched.
+        """
         local = self.local_metadata()
         if not local:
             return []
@@ -456,7 +769,11 @@ def _http_download(url: str, dest: Path) -> tuple[int, int | None]:
 
 
 def _validate_lines(path: Path, iso: Isotopologue, received: int, claimed: int | None) -> int:
-    """Check a downloaded HITRAN line list; returns the number of lines."""
+    """Check a downloaded HITRAN line list; returns the number of lines.
+
+    Raises :class:`~astrolinedata.net.DownloadError` for wrong line lengths or ids, no
+    lines, or a size that does not match ``claimed``.
+    """
     expected_prefix = f"{iso.mol_id:2d}{iso_code(iso.local_iso_id)}"
     n = 0
     with open(path, encoding="ascii", errors="replace") as fh:

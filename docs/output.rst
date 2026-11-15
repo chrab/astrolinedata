@@ -1,0 +1,230 @@
+Output files
+============
+
+Directory layout
+----------------
+
+.. code-block:: text
+
+   <output_dir>/<database>/<molecule>/<isotopologue>__<dataset>.par
+                                                            .pf
+                                                            .kv
+                                                            .json
+                                                            .fits       (format "fits" or "both")
+                                                            .def.json   (ExoMol only, original)
+
+One isotopologue per file. Which files are written depends on the output format
+(``--format`` / ``output_format`` / ``[output] format``):
+
+.. list-table::
+   :header-rows: 1
+   :widths: 20 80
+
+   * - Format
+     - Files
+   * - ``par`` (default)
+     - ``.par``, ``.pf``, ``.kv``, ``.json``
+   * - ``fits``
+     - ``.fits``, ``.json``
+   * - ``both``
+     - ``.par``, ``.pf``, ``.kv``, ``.fits``, ``.json``
+
+Files of the other formats left over from an earlier download are removed, so the
+directory always matches the ``files`` list in the ``.json``.
+
+Conventions
+-----------
+
+``.par`` and ``.pf`` of one isotopologue always come from the same source, so the
+statistical weights and Q(T) use the same nuclear-spin convention.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 18 41 41
+
+   * -
+     - HITRAN
+     - ExoMol
+   * - line list
+     - native HITRAN records, unchanged
+     - converted by PyExoCross, unchanged
+   * - intensity S
+     - includes the natural abundance
+     - per molecule of the isotopologue
+   * - M/I ids
+     - HITRAN ids
+     - dummy ``99`` / ``1``
+   * - quanta fields
+     - HITRAN layout per molecule class
+     - states-file labels, e.g. ``X2SIGMA+  8`` / ``20.5  0.5-f`` (layout in the
+       ``.json``, ``line_list.quanta``)
+   * - Q(T)
+     - HAPI TIPS_2025 (or q file), grid cut at the TIPS T\ :sub:`max`
+     - PyExoCross, 5–10000 K
+
+The metadata records which intensity convention applies (``abundance_scaled``).
+Missing broadening values are blank fields in the ``.par`` file and NaN in the FITS
+file and in :func:`~astrolinedata.formats.par.read_par`.
+
+``.par``: line list
+-------------------
+
+The HITRAN 160-character format (one line per transition, sorted as delivered by the
+source):
+
+.. list-table::
+   :header-rows: 1
+   :widths: 10 22 10 58
+
+   * - Columns
+     - Field
+     - Format
+     - Content
+   * - 1–2
+     - ``molec_id``
+     - I2
+     - HITRAN molecule id M
+   * - 3
+     - ``local_iso_id``
+     - A1
+     - isotopologue id I: 1–9, 0 = 10, A = 11, B = 12, …
+   * - 4–15
+     - ``nu``
+     - F12.6
+     - wavenumber ν [cm\ :sup:`-1`]
+   * - 16–25
+     - ``sw``
+     - E10.3
+     - intensity S at 296 K [cm\ :sup:`-1`/(molecule cm\ :sup:`-2`)]
+   * - 26–35
+     - ``a``
+     - E10.3
+     - Einstein A coefficient [s\ :sup:`-1`]
+   * - 36–40
+     - ``gamma_air``
+     - F5.4
+     - air-broadened half width [cm\ :sup:`-1` atm\ :sup:`-1`]
+   * - 41–45
+     - ``gamma_self``
+     - F5.3
+     - self-broadened half width [cm\ :sup:`-1` atm\ :sup:`-1`]
+   * - 46–55
+     - ``elower``
+     - F10.4
+     - lower-state energy E″ [cm\ :sup:`-1`]
+   * - 56–59
+     - ``n_air``
+     - F4.2
+     - temperature exponent of ``gamma_air``
+   * - 60–67
+     - ``delta_air``
+     - F8.6
+     - air pressure shift [cm\ :sup:`-1` atm\ :sup:`-1`]
+   * - 68–82
+     - ``global_upper_quanta``
+     - A15
+     - upper-state global (vibronic) quanta V′
+   * - 83–97
+     - ``global_lower_quanta``
+     - A15
+     - lower-state global quanta V″
+   * - 98–112
+     - ``local_upper_quanta``
+     - A15
+     - upper-state local (rotational) quanta Q′
+   * - 113–127
+     - ``local_lower_quanta``
+     - A15
+     - lower-state local quanta Q″
+   * - 128–133
+     - ``ierr``
+     - 6I1
+     - uncertainty codes for ν, S, γ\ :sub:`air`, γ\ :sub:`self`, n\ :sub:`air`,
+       δ\ :sub:`air`
+   * - 134–145
+     - ``iref``
+     - 6I2
+     - reference codes for the same six parameters
+   * - 146
+     - ``line_mixing_flag``
+     - A1
+     - line-mixing flag
+   * - 147–153
+     - ``gp``
+     - F7.1
+     - upper-state statistical weight g′
+   * - 154–160
+     - ``gpp``
+     - F7.1
+     - lower-state statistical weight g″
+
+``.pf``: partition function
+---------------------------
+
+The first line holds the number of data lines, then one ``T [K]  Q(T)`` pair per line,
+with increasing T, for example:
+
+.. code-block:: text
+
+   1800
+        5.0         10.4200
+       10.0         20.1200
+       15.0         29.8400
+   ...
+     9000.0     110450.4700
+
+(here ²⁹Si¹⁶O from ExoMol EBJT; the number format is that of the source).
+
+``.kv`` and ``.json``: metadata
+-------------------------------
+
+The ``.json`` file holds the full metadata: database, dataset and version, download
+date and source URLs, species identifiers, mass, abundance, g\ :sub:`i`, the
+intensity convention, partition-function source and grid, conversion settings, tool
+versions, output format and file list, and the references to cite.
+
+The ``.kv`` file repeats the values a Fortran code needs as ``key = value`` lines
+(``-1`` = unknown): ``database``, ``dataset``, ``molecule``, ``isotopologue``,
+``mass``, ``abundance``, ``g_i``, ``abundance_scaled``, ``n_lines``, ``pf_tmin``,
+``pf_tmax``.
+
+``.fits``: one file per isotopologue
+------------------------------------
+
+One uncompressed FITS file with the same layout for all databases (full specification
+in the section *FITS format* of :doc:`design`):
+
+.. list-table::
+   :header-rows: 1
+   :widths: 22 78
+
+   * - HDU
+     - Content
+   * - ``PRIMARY``
+     - keywords only: ``DATABASE``, ``DATASET``, ``DBVERS``, ``MOLECULE``,
+       ``ISOTOPOL``, ``FORMULA`` (HITRAN style), ``MASS``, ``ABUNDANC``, ``G_I``,
+       ``ABUNSCAL``, ``MOLEC_ID``, ``ISO_ID``, ``NLINES``, ``TREF``,
+       ``NUMIN``/``NUMAX``, … (no value = unknown)
+   * - ``LINES``
+     - one row per line: all ``.par`` fields except M/I (constant, in the header);
+       broadening NaN = blank; quanta as integer codes into ``QN_GLOBAL`` /
+       ``QN_LOCAL``; ``ierr``/``iref`` as 6-element integer vectors (255 = blank)
+   * - ``QN_GLOBAL``, ``QN_LOCAL``
+     - the distinct quanta strings (code *i* = row *i*)
+   * - ``PARTFUNC``
+     - columns ``T`` [K] and ``Q``
+   * - ``METADATA``
+     - the full ``.json`` metadata
+
+The values are exactly those of the ``.par`` file:
+:func:`~astrolinedata.formats.fits.read_fits` translates the codes back and returns
+the same arrays as :func:`~astrolinedata.formats.par.read_par`, and
+:func:`~astrolinedata.formats.fits.fits_to_par` writes a ``.par`` file again. The
+FITS file is about half the size of the ``.par`` file.
+
+References
+----------
+
+Every ``.json`` file lists what to cite (HITRAN2024, TIPS_2025, HAPI; ExoMol 2024, the
+line-list DOI, PyExoCross). ``astrolinedata refs FILE`` /
+:func:`~astrolinedata.api.export_references` collects them into one BibTeX file.

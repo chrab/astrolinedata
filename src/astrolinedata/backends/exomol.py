@@ -8,14 +8,29 @@ PyExoCross, moves/renames the output, adds the line-count header to the .pf file
 and writes the metadata. The only PyExoCross options it chooses are the quantum
 numbers written into the four .par quanta fields (see :func:`select_quanta`).
 
+This module contains :class:`ExomolBackend`, the parsers of the ExoMol master file and
+API (:func:`parse_exomol_all`, :func:`parse_exomol_api`), :class:`DatasetInfo`, and the
+quantum-number selection (:func:`select_quanta`, :class:`QuantaSelection`).
+
+Data flow:
+
 * Catalogue: the ExoMol master file https://www.exomol.com/db/exomol.all
-  (lists the recommended dataset of each isotopologue; cached 7 days).
+  (lists the recommended dataset of each isotopologue; cached 7 days as
+  ``<cache>/exomol/exomol.all``).
 * Datasets: the ExoMol API https://exomol.com/api/?molecule=<M>&datatype=linelist
   lists all line-list datasets of a molecule with a ``recommended`` flag (the same
-  API PyExoCross uses to pick the recommended dataset; cached 7 days). Used for
-  isotopologues that are not in exomol.all and to check explicit dataset names.
-* Raw cache: ``<cache>/exomol/<molecule>/<iso_slug>/<dataset>/`` (same layout as
-  exomol.com).
+  API PyExoCross uses to pick the recommended dataset; cached 7 days as
+  ``<cache>/exomol/api/<M>.json``). Used for isotopologues that are not in exomol.all
+  and to check explicit dataset names.
+* Download: PyExoCross downloads the dataset files (``.def.json``, ``.states.bz2``,
+  ``.trans.bz2``, ...; with ``wget``) into the raw cache
+  ``<cache>/exomol/<molecule>/<iso_slug>/<dataset>/`` (same layout as exomol.com).
+* Conversion: PyExoCross converts the line list to the HITRAN ``.par`` format and
+  computes the partition function, in a temporary directory
+  ``<cache>/exomol/_work/<iso_slug>__<dataset>/``. The ``.par`` is moved to the output
+  directory, the ``.pf`` gets the line-count header, and the ``.def.json`` is copied
+  next to them. PyExoCross output goes to log files in ``<cache>/exomol/logs/``
+  (unless verbose).
 * Updates: the dataset version in the remote ``.def.json`` compared with the
   local one, plus changes of the recommended dataset in exomol.all.
 """
@@ -39,17 +54,36 @@ from ..references import dataset_reference, reference
 from ..species import Isotopologue, molecule_dirname, molecule_matches
 from .base import Backend, DatasetChoiceError, NotFoundError, UpdateInfo
 
+#: ExoMol master file: all molecules and isotopologues with their recommended dataset.
 MASTER_URL = "https://www.exomol.com/db/exomol.all"
+#: Base URL of the ExoMol data files (``<DB_URL>/<molecule>/<iso_slug>/<dataset>/``).
 DB_URL = "https://www.exomol.com/db"
+#: ExoMol API that lists all line-list datasets of a molecule.
 API_URL = "https://exomol.com/api/?molecule={molecule}&datatype=linelist"
+#: Maximum age [days] of the cached master file and API answers before they are fetched
+#: again.
 CATALOGUE_MAX_AGE_DAYS = 7.0
-#: dummy HITRAN molecule/isotopologue id written by PyExoCross (M=99, I=1)
+#: Dummy HITRAN molecule/isotopologue id passed to PyExoCross (``species_id``) and
+#: written into the M and I fields of the .par lines (M=99, I=1).
 SPECIES_ID = 991
 
 
 @dataclass(frozen=True)
 class DatasetInfo:
-    """One line-list dataset of an isotopologue, as listed by the ExoMol API."""
+    """One line-list dataset of an isotopologue, as listed by the ExoMol API.
+
+    Attributes
+    ----------
+    name : str
+        Dataset name, e.g. ``"EBJT"``.
+    description : str
+        Description from the API (whitespace collapsed); empty if none.
+    recommended : bool
+        True if the API marks the dataset as recommended.
+    has_states : bool
+        True if the dataset has a states file ``<iso_slug>__<dataset>.states.bz2``,
+        which PyExoCross needs for the conversion.
+    """
 
     name: str
     description: str = ""
@@ -62,6 +96,17 @@ def parse_exomol_api(data: dict) -> dict[str, list[DatasetInfo]]:
 
     The API keys isotopologues by formula ("(28Si)(16O)"); the iso slug is taken
     from the file URLs (``exomol.com/db/<molecule>/<slug>/<dataset>/<file>``).
+
+    Parameters
+    ----------
+    data : dict
+        Decoded JSON answer of :data:`API_URL`.
+
+    Returns
+    -------
+    dict of str to list of DatasetInfo
+        Datasets per iso slug, in the order of the answer. Datasets without a file
+        URL that gives the slug are left out.
     """
     out: dict[str, list[DatasetInfo]] = {}
     for iso_info in data.values():
@@ -90,6 +135,21 @@ def parse_exomol_api(data: dict) -> dict[str, list[DatasetInfo]]:
 
 
 def format_dataset_options(options: list[DatasetInfo]) -> str:
+    """Format datasets as an indented list for messages, one dataset per line.
+
+    Each line holds the name and the description, marked ``(recommended)`` or with a
+    note if there is no states file (PyExoCross cannot convert the dataset).
+
+    Parameters
+    ----------
+    options : list of DatasetInfo
+        Datasets to list.
+
+    Returns
+    -------
+    str
+        The lines joined with newlines (no trailing newline).
+    """
     width = max((len(d.name) for d in options), default=0)
     rows = []
     for d in options:
@@ -100,7 +160,30 @@ def format_dataset_options(options: list[DatasetInfo]) -> str:
 
 
 def parse_exomol_all(text: str) -> tuple[str | None, list[Isotopologue]]:
-    """Parse the ExoMol master file. Returns (master version, isotopologues)."""
+    """Parse the ExoMol master file. Returns (master version, isotopologues).
+
+    Parameters
+    ----------
+    text : str
+        Content of ``exomol.all`` (one value per line, followed by a ``#`` comment that
+        names it).
+
+    Returns
+    -------
+    master_version : str or None
+        Version of the master file (value of its second line).
+    isotopologues : list of Isotopologue
+        One :class:`~astrolinedata.species.Isotopologue` per isotopologue entry, with
+        ``database="exomol"``, ``molecule`` (the molecule formula), ``iso_slug``, the
+        recommended ``dataset``, its ``version`` and the isotopologue ``formula``.
+        ``extra`` holds ``"names"`` (molecule names), ``"inchikey"`` and
+        ``"recommended": True``.
+
+    Raises
+    ------
+    ValueError
+        If the file does not have the expected structure.
+    """
     rows = []
     for line in text.splitlines():
         value, _, comment = line.partition("#")
@@ -141,7 +224,7 @@ def parse_exomol_all(text: str) -> tuple[str | None, list[Isotopologue]]:
     return master_version, out
 
 
-#: width of each of the four .par quanta fields
+#: Width (characters) of each of the four .par quanta fields (V', V'', Q', Q'').
 QUANTA_WIDTH = 15
 # optional states-file fields between J and the quantum numbers (lower case)
 _OPTIONAL_STATE_FIELDS = {"unc", "uncertainty", "tau", "lifetime", "gfactor", "gfac", "lande"}
@@ -161,6 +244,21 @@ class QuantaSelection:
     ``global_`` goes into V' and V'' (vibronic), ``local`` into Q' and Q'' (rotational).
     Each field is the concatenation of the formatted values (``widths``), right-justified
     in 15 characters. ``dropped`` lists the labels that did not fit.
+
+    Created by :func:`select_quanta`.
+
+    Attributes
+    ----------
+    global_ : tuple of str
+        Labels written into the global quanta fields V' and V'', in order.
+    local : tuple of str
+        Labels written into the local quanta fields Q' and Q'', in order (``"J"``
+        first, if present).
+    formats : dict of str to str
+        C format (e.g. ``"%3d"``, ``"%7.1f"``) per label, as passed to PyExoCross. Holds
+        formats of all labels written and may contain more (e.g. the dropped ones).
+    dropped : tuple of str
+        Labels that did not fit into the 15 characters and are not written.
     """
 
     global_: tuple[str, ...]
@@ -169,9 +267,37 @@ class QuantaSelection:
     dropped: tuple[str, ...]
 
     def width(self, label: str) -> int:
+        """Field width of one label, from its format.
+
+        Parameters
+        ----------
+        label : str
+            A key of :attr:`formats`.
+
+        Returns
+        -------
+        int
+            The width of the C format (``"%7.1f"`` -> 7).
+
+        Raises
+        ------
+        KeyError
+            If ``label`` is not in :attr:`formats`.
+        ValueError
+            If the format has no width.
+        """
         return _format_width(self.formats[label])
 
     def pyexocross_options(self) -> dict:
+        """Keyword arguments for ``pyexocross.conversion()``.
+
+        Returns
+        -------
+        dict
+            ``global_qn_label_list`` and ``global_qn_format_list`` if :attr:`global_` is
+            not empty, ``local_qn_label_list`` and ``local_qn_format_list`` if
+            :attr:`local` is not empty (lists of labels and of their C formats).
+        """
         options = {}
         if self.global_:
             options["global_qn_label_list"] = list(self.global_)
@@ -182,6 +308,17 @@ class QuantaSelection:
         return options
 
     def as_metadata(self) -> dict:
+        """Layout of the quanta fields for the metadata (``line_list.quanta``).
+
+        Returns
+        -------
+        dict
+            ``"global"`` and ``"local"``: lists of ``{"label", "format", "width"}``
+            dicts in field order; ``"not_written"``: the dropped labels; ``"layout"``: a
+            short description of how the values are combined. With this, the fields
+            can be split into the single quantum numbers again.
+        """
+
         def entry(q):
             return {"label": q, "format": self.formats[q], "width": self.width(q)}
 
@@ -194,6 +331,7 @@ class QuantaSelection:
 
 
 def _format_width(fmt: str) -> int:
+    """Width of a C format (``"%-7.1f"`` -> 7); ValueError if it has none."""
     m = re.match(r"%-?(\d+)", fmt)
     if m is None:
         raise ValueError(f"quantum-number format without width: {fmt!r}")
@@ -231,6 +369,45 @@ def select_quanta(definition: dict) -> QuantaSelection:
     integers (they are half-integers for an odd number of electrons), and a combined
     format such as ``%7d/%7.1f`` (J, integer or half-integer) becomes the float one,
     which PyExoCross can use and which loses nothing.
+
+    Parameters
+    ----------
+    definition : dict
+        Content of the dataset's ``.def.json`` file. Uses
+        ``dataset.states.states_file_fields`` (names and ``cfmt``/``ffmt`` formats)
+        and ``dataset.states.num_quanta``.
+
+    Returns
+    -------
+    QuantaSelection
+        The labels for the global and local fields, their formats and the labels that
+        did not fit.
+
+    Raises
+    ------
+    ValueError
+        If a selected format has no width.
+
+    Notes
+    -----
+    * Fields are identified by position, not by name (``gtot`` is the degeneracy in
+      some files, ``Gtot`` a symmetry label in others).
+    * Fields without a usable format (no ``cfmt``, ``ffmt`` not of the I/F/A/E/ES
+      type) are skipped. If ``num_quanta`` is given, only the first ``num_quanta``
+      of the remaining quantum numbers after J are used.
+    * Global labels are the electronic-state labels (``state``, ``ElecState``, ...),
+      then labels of the form ``v``, ``v1``, ``l``, ``l2``, ``Gvib``, each group in file
+      order (case-insensitive). The local order after J is ``K``, ``Ka``, ``Kc``,
+      ``N``, ``Omega``, ``taui``, ``gtot``, ``Grot``, ``Gamma_rot``, ``+/-``, ``e/f``,
+      ``f`` (case-insensitive); other labels follow in file order.
+
+    Examples
+    --------
+    Results for two ExoMol datasets (values left-padded in 15 characters):
+
+    * MgH/XAB: global ``X2SIGMA+  8`` (state, v), local ``20.5  0.5-f`` (J, Omega,
+      parity, e/f); Lambda and Sigma do not fit.
+    * SiO/EBJT: global ``23`` (v), local ``1.0`` (J).
     """
     fields = definition.get("dataset", {}).get("states", {}).get("states_file_fields", [])
     num_quanta = definition.get("dataset", {}).get("states", {}).get("num_quanta")
@@ -286,6 +463,7 @@ def select_quanta(definition: dict) -> QuantaSelection:
 
 
 def _pyexocross():
+    """Import and return the ``pyexocross`` module; ImportError with a hint if missing."""
     # Import with the real sys.stdout: PyExoCross stores the stream it sees at import
     # time (pyexocross.base.log._ORIGINAL_STDOUT) and uses it for every later call.
     try:
@@ -300,6 +478,7 @@ def _pyexocross():
 
 
 def _pyexocross_version() -> str | None:
+    """Installed PyExoCross version, or None."""
     try:
         return pkg_version("pyexocross")
     except PackageNotFoundError:
@@ -307,6 +486,37 @@ def _pyexocross_version() -> str | None:
 
 
 class ExomolBackend(Backend):
+    """Backend for the ExoMol database, using PyExoCross for download and conversion.
+
+    Isotopologues are identified by molecule formula (or molecule name, e.g.
+    ``"water"``), iso slug (``"28Si-16O"``) and dataset (``"EBJT"``). See the module
+    description for the data flow. Download and conversion need PyExoCross
+    (``pip install "astrolinedata[exomol]"``) and ``wget``.
+
+    Parameters
+    ----------
+    config : Config
+        Configuration (:class:`~astrolinedata.config.Config`); this backend uses the
+        directories, the partition-function grid (``pf_tstep``, ``pf_tmax``), the
+        output format and ``verbose``.
+
+    Attributes
+    ----------
+    name : str
+        ``"exomol"``.
+    config : Config
+        The configuration passed to the constructor.
+    master_version : str or None
+        Version of the exomol.all file, set when :meth:`catalogue` reads it.
+
+    Examples
+    --------
+    >>> from astrolinedata.config import load_config
+    >>> backend = ExomolBackend(load_config())  # doctest: +SKIP
+    >>> iso = backend.find("SiO", "28Si-16O", dataset="EBJT")  # doctest: +SKIP
+    >>> backend.fetch(iso)  # doctest: +SKIP
+    """
+
     name = "exomol"
 
     def __init__(self, config):
@@ -316,6 +526,30 @@ class ExomolBackend(Backend):
 
     # ------------------------------------------------------------ catalogue
     def catalogue(self, refresh: bool = False) -> list[Isotopologue]:
+        """Isotopologues with a recommended dataset, from the ExoMol master file.
+
+        exomol.all is read from the cache if it is younger than
+        :data:`CATALOGUE_MAX_AGE_DAYS` and fetched otherwise; the parsed list is kept in
+        memory and :attr:`master_version` is set. Isotopologues without a recommended
+        dataset are not in this list (see :meth:`list_species` and :meth:`datasets`).
+
+        Parameters
+        ----------
+        refresh : bool, optional
+            Fetch exomol.all again and parse it, even if it is cached.
+
+        Returns
+        -------
+        list of Isotopologue
+            See :func:`parse_exomol_all`.
+
+        Raises
+        ------
+        astrolinedata.net.DownloadError
+            If the file cannot be fetched and is not cached, or lists no isotopologues.
+        ValueError
+            If the file does not have the expected structure.
+        """
         if self._catalogue is None or refresh:
             text = cached_text(MASTER_URL, self.cache_dir / "exomol.all", CATALOGUE_MAX_AGE_DAYS, refresh)
             self.master_version, entries = parse_exomol_all(text)
@@ -325,7 +559,10 @@ class ExomolBackend(Backend):
         return self._catalogue
 
     def _master_species(self, molecule: str | None = None, refresh: bool = False) -> list[Isotopologue]:
-        """Entries of exomol.all (only isotopologues with a recommended dataset)."""
+        """Entries of exomol.all (only isotopologues with a recommended dataset).
+
+        Like :meth:`Backend.list_species`, but a molecule name (``"water"``) is also accepted.
+        """
         hits = super().list_species(molecule, refresh)
         if molecule is not None and not hits:  # also accept molecule names ("water")
             q = molecule.strip().casefold()
@@ -333,11 +570,31 @@ class ExomolBackend(Backend):
         return hits
 
     def list_species(self, molecule: str | None = None, refresh: bool = False) -> list[Isotopologue]:
-        """Isotopologues from exomol.all; for one molecule also those without a
-        recommended dataset (one entry per dataset, from the ExoMol API).
+        """Isotopologues from exomol.all, for one molecule also those only in the API.
 
+        For one molecule, the isotopologues without a recommended dataset in
+        exomol.all are added from the ExoMol API (one entry per dataset).
         Recommended entries get ``extra["other_datasets"]``; API-only entries have
-        ``extra["recommended"] = False``. Without network only exomol.all is used.
+        ``extra["recommended"]`` as given by the API (normally False). Without network
+        only exomol.all is used.
+
+        Parameters
+        ----------
+        molecule : str or None, optional
+            Molecule formula or name (e.g. ``"H2O"`` or ``"water"``). None lists all
+            entries of exomol.all (no API call).
+        refresh : bool, optional
+            Fetch exomol.all and the API answer again, even if they are cached.
+
+        Returns
+        -------
+        list of Isotopologue
+            For one molecule: the exomol.all entries, each with
+            ``extra["other_datasets"]`` (names of the other datasets of that
+            isotopologue), followed by one entry per dataset of the isotopologues that
+            are only known to the API (with ``extra["recommended"]`` from the API and
+            ``extra["description"]``). If the API cannot be reached, only the
+            exomol.all entries (with a warning). Empty if the molecule is unknown.
         """
         hits = self._master_species(molecule, refresh)
         if molecule is None or not hits:
@@ -371,13 +628,39 @@ class ExomolBackend(Backend):
         return out
 
     def _entries(self, molecule) -> list[Isotopologue]:
+        """exomol.all entries of a molecule; :class:`NotFoundError` if there are none."""
         entries = self._master_species(str(molecule))
         if not entries:
             raise NotFoundError(f"molecule {molecule!r} not found in ExoMol (see `astrolinedata list exomol`)")
         return entries
 
     def datasets(self, molecule: str, refresh: bool = False) -> dict[str, list[DatasetInfo]]:
-        """All line-list datasets of a molecule per iso slug (ExoMol API, cached)."""
+        """All line-list datasets of a molecule per iso slug (ExoMol API, cached).
+
+        The API answer is cached as ``<cache_dir>/api/<molecule>.json`` for
+        :data:`CATALOGUE_MAX_AGE_DAYS`; if it cannot be fetched, a stale cached copy is
+        used.
+
+        Parameters
+        ----------
+        molecule : str
+            Molecule formula or name; it must be in exomol.all.
+        refresh : bool, optional
+            Fetch the API answer again, even if it is cached.
+
+        Returns
+        -------
+        dict of str to list of DatasetInfo
+            See :func:`parse_exomol_api`.
+
+        Raises
+        ------
+        NotFoundError
+            If the molecule is not in exomol.all.
+        astrolinedata.net.DownloadError
+            If the API cannot be reached (and nothing is cached) or its answer cannot be
+            parsed.
+        """
         formula = self._entries(molecule)[0].molecule
         name = molecule_dirname(formula)
         text = cached_text(
@@ -396,6 +679,36 @@ class ExomolBackend(Backend):
         recommended dataset either, the only available one is used; with several,
         :class:`DatasetChoiceError` lists them. An explicit ``dataset`` is checked
         against the API (skipped with a warning when the API cannot be reached).
+
+        Parameters
+        ----------
+        molecule : str
+            Molecule formula or name; it must be in exomol.all.
+        isotopologue : str or None, optional
+            Iso slug, e.g. ``"29Si-16O"`` (an exact match is preferred, otherwise case
+            is ignored). None selects the first isotopologue of the molecule in
+            exomol.all.
+        dataset : str or None, optional
+            Dataset name (case is ignored when checked against the API). None selects
+            the recommended dataset as described above.
+
+        Returns
+        -------
+        Isotopologue
+            The exomol.all entry if it matches the request, otherwise a new record with
+            the chosen dataset; ``extra["recommended"]`` tells whether the dataset is
+            the recommended one. For datasets not in exomol.all, ``version`` is None
+            until :meth:`convert` reads it from the ``.def.json``.
+
+        Raises
+        ------
+        NotFoundError
+            If the molecule is not in exomol.all, the isotopologue has no line list in
+            the API, the dataset does not exist, or the API is needed for the default
+            dataset but cannot be reached.
+        DatasetChoiceError
+            If no dataset is given, the API marks none as recommended and not exactly
+            one dataset has a states file.
         """
         entries = self._entries(molecule)
         formula = entries[0].molecule
@@ -468,9 +781,11 @@ class ExomolBackend(Backend):
 
     # ------------------------------------------------------------ download
     def _raw_dir(self, iso: Isotopologue) -> Path:
+        """Raw cache directory ``<cache_dir>/<molecule>/<iso_slug>/<dataset>``."""
         return self.cache_dir / iso.molecule / iso.iso_slug / iso.dataset
 
     def _have_raw(self, iso: Isotopologue) -> bool:
+        """True if the ``.def.json``, ``.states.bz2`` and a ``.trans.bz2`` file are cached."""
         raw = self._raw_dir(iso)
         return (
             (raw / f"{iso.name}.def.json").is_file()
@@ -479,6 +794,29 @@ class ExomolBackend(Backend):
         )
 
     def download(self, iso: Isotopologue, force: bool = False) -> None:
+        """Download the raw ExoMol data of ``iso`` with PyExoCross into the cache.
+
+        PyExoCross (``pyexocross.download``, which uses ``wget``) fetches the dataset
+        files into ``<cache_dir>/<molecule>/<iso_slug>/<dataset>/``; its output goes to a
+        log file in ``<cache_dir>/logs/`` unless ``config.verbose`` is set. Afterwards
+        ``astrolinedata_download.json`` in that directory records the download date and
+        URL. Nothing is downloaded if the ``.def.json``, ``.states.bz2`` and at least one
+        ``.trans.bz2`` file are already cached, unless ``force`` is set.
+
+        Parameters
+        ----------
+        iso : Isotopologue
+            ExoMol isotopologue and dataset (from :meth:`find`).
+        force : bool, optional
+            Download again even if the data is cached.
+
+        Raises
+        ------
+        ImportError
+            If PyExoCross is not installed (only checked when a download is needed).
+        astrolinedata.net.DownloadError
+            If PyExoCross fails or the files above are missing afterwards.
+        """
         raw = self._raw_dir(iso)
         if self._have_raw(iso) and not force:
             logger.info("ExoMol %s: using cached data %s", iso.name, raw)
@@ -504,6 +842,47 @@ class ExomolBackend(Backend):
 
     # ------------------------------------------------------------ convert
     def convert(self, iso: Isotopologue) -> Path:
+        """Convert the cached ExoMol data of ``iso`` with PyExoCross.
+
+        PyExoCross runs in ``<cache_dir>/_work/<iso_slug>__<dataset>/`` (removed
+        afterwards): ``pyexocross.conversion`` writes the HITRAN ``.par`` with the
+        quantum numbers chosen by :func:`select_quanta` and M/I = :data:`SPECIES_ID`,
+        and ``pyexocross.partition_functions`` computes Q(T) from the states file on the
+        grid ``pf_tstep, 2*pf_tstep, ..., pf_tmax`` [K]. The ``.par`` is moved to the
+        output directory unchanged, the ``.pf`` is written with the line-count header,
+        and the ``.def.json`` is copied next to them. Lines that are not 160 characters
+        long are kept with a warning. Then the metadata (``abundance_scaled = False``,
+        dataset version, mass and formula from the ``.def.json``, quanta layout,
+        broadening defaults, references, ...) and the configured output format are
+        written (see :meth:`Backend.convert`).
+
+        Parameters
+        ----------
+        iso : Isotopologue
+            ExoMol isotopologue whose data has been downloaded.
+
+        Returns
+        -------
+        pathlib.Path
+            Path of the ``.json`` metadata file.
+
+        Raises
+        ------
+        FileNotFoundError
+            If the raw data is not in the cache.
+        ValueError
+            If ``config.pf_tstep`` or ``config.pf_tmax`` is not an integer (PyExoCross
+            needs integers).
+        ImportError
+            If PyExoCross is not installed.
+        RuntimeError
+            If PyExoCross fails or does not write the ``.par`` or ``.pf`` file.
+
+        Notes
+        -----
+        PyExoCross starts the temperature grid at ``pf_tstep``; a different
+        ``config.pf_tmin`` is ignored with a warning.
+        """
         if not self._have_raw(iso):
             raise FileNotFoundError(f"no cached ExoMol data for {iso.name}; download first")
         raw = self._raw_dir(iso)
@@ -615,6 +994,23 @@ class ExomolBackend(Backend):
 
     # ------------------------------------------------------------ updates
     def check_updates(self) -> list[UpdateInfo]:
+        """Report ExoMol changes since the local data was downloaded.
+
+        For every converted isotopologue, the remote ``.def.json`` is fetched (one
+        request per file, no cache) and its dataset version compared with the local
+        ``database_version``. exomol.all is fetched (no cache) to find isotopologues for
+        which ExoMol now recommends a different dataset than the local one. Line data
+        is not downloaded.
+
+        Returns
+        -------
+        list of UpdateInfo
+            One item per new dataset version (``local_version``, ``remote_version``
+            and ``date`` = remote version), per changed recommendation
+            (``remote_version`` = version of the recommended dataset), and per check
+            that failed (exomol.all or a ``.def.json`` not readable). Empty if there is
+            no local ExoMol data (then nothing is fetched).
+        """
         local = self.local_metadata()
         if not local:
             return []

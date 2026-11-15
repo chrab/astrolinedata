@@ -1,5 +1,8 @@
 """Configuration: directories, partition-function grid and database options.
 
+This module contains the :class:`Config` dataclass and :func:`load_config`, which
+builds the effective configuration from TOML files and environment variables.
+
 Settings are read in this order, later sources overriding earlier ones:
 
 1. built-in defaults
@@ -10,7 +13,7 @@ Settings are read in this order, later sources overriding earlier ones:
 6. the environment variables ``ASTROLINEDATA_CACHE_DIR``,
    ``ASTROLINEDATA_OUTPUT_DIR`` and ``HITRAN_API_KEY``
 
-Example file::
+Unknown sections or keys in a file are an error. Example file::
 
     [paths]
     cache_dir = "~/.cache/astrolinedata"
@@ -39,16 +42,26 @@ import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
+#: Environment variable with the path of an additional config file.
 ENV_CONFIG = "ASTROLINEDATA_CONFIG"
+#: Environment variable that overrides ``[paths] cache_dir``.
 ENV_CACHE_DIR = "ASTROLINEDATA_CACHE_DIR"
+#: Environment variable that overrides ``[paths] output_dir``.
 ENV_OUTPUT_DIR = "ASTROLINEDATA_OUTPUT_DIR"
+#: Environment variable that overrides ``[hitran] api_key``.
 ENV_HITRAN_API_KEY = "HITRAN_API_KEY"
 
+#: User config file (``~`` is expanded when it is read).
 USER_CONFIG_PATH = Path("~/.config/astrolinedata/config.toml")
+#: Name of the project config file, read from the current working directory.
 PROJECT_CONFIG_NAME = "astrolinedata.toml"
 
+#: Allowed values of ``[hitran] q_source``: ``"hapi"`` (TIPS_2025 via HAPI) or ``"qfile"``
+#: (the HITRAN ``q<N>.txt`` files).
 Q_SOURCES = ("hapi", "qfile")
-#: "par" = .par + .pf + .kv, "fits" = one .fits file, "both" = all of them (always + .json)
+#: Allowed values of ``[output] format``: ``"par"`` = ``.par`` + ``.pf`` + ``.kv``,
+#: ``"fits"`` = one ``.fits`` file, ``"both"`` = all of them. The ``.json`` metadata file is
+#: always written.
 OUTPUT_FORMATS = ("par", "fits", "both")
 
 # TOML section/key -> Config attribute
@@ -67,7 +80,49 @@ _KEYS = {
 
 @dataclass
 class Config:
-    """Effective configuration of astrolinedata."""
+    """Effective configuration of astrolinedata.
+
+    Usually created with :func:`load_config`. The directories are expanded (``~``)
+    and all values are checked with :meth:`validate` when the object is created.
+    The TOML file setting of each attribute is given in brackets.
+
+    Attributes
+    ----------
+    cache_dir : pathlib.Path
+        Directory of the raw downloads, one subdirectory per database
+        (``[paths] cache_dir``). Default: ``~/.cache/astrolinedata``.
+    output_dir : pathlib.Path
+        Directory of the converted files, one subdirectory per database
+        (``[paths] output_dir``). Default: ``~/astrolinedata``.
+    pf_tmin : float
+        First temperature of the partition-function grid [K]
+        (``[partition_function] tmin``). Default: 5.
+    pf_tmax : float
+        Upper limit of the partition-function grid [K] (``[partition_function] tmax``).
+        Default: 10000.
+    pf_tstep : float
+        Step of the partition-function grid [K] (``[partition_function] tstep``).
+        Default: 5.
+    hitran_q_source : str
+        Source of the HITRAN partition functions, one of :data:`Q_SOURCES`
+        (``[hitran] q_source``). Default: ``"hapi"``.
+    hitran_api_key : str or None
+        HITRAN API key (``[hitran] api_key``); not needed by the current HITRAN line
+        API. Default: None.
+    output_format : str
+        Output format, one of :data:`OUTPUT_FORMATS` (``[output] format``).
+        Default: ``"par"``.
+    verbose : bool
+        Show debug messages and third-party output instead of writing the latter
+        to log files (``[logging] verbose``). Default: False.
+    sources : list of str
+        Config files that were read, in order.
+
+    Raises
+    ------
+    ValueError
+        If a value is invalid (see :meth:`validate`).
+    """
 
     cache_dir: Path = Path("~/.cache/astrolinedata")
     output_dir: Path = Path("~/astrolinedata")
@@ -78,15 +133,25 @@ class Config:
     hitran_api_key: str | None = None
     output_format: str = "par"
     verbose: bool = False
-    #: config files that were read, in order
+    # config files that were read, in order (documented in the class docstring)
     sources: list[str] = field(default_factory=list)
 
     def __post_init__(self) -> None:
+        """Expand the directories and validate the values."""
         self.cache_dir = Path(self.cache_dir).expanduser()
         self.output_dir = Path(self.output_dir).expanduser()
         self.validate()
 
     def validate(self) -> None:
+        """Check the values.
+
+        Raises
+        ------
+        ValueError
+            If ``hitran_q_source`` is not in :data:`Q_SOURCES`, ``output_format`` is not
+            in :data:`OUTPUT_FORMATS`, or the partition-function grid does not satisfy
+            ``0 < pf_tmin <= pf_tmax`` and ``pf_tstep > 0``.
+        """
         if self.hitran_q_source not in Q_SOURCES:
             raise ValueError(
                 f"hitran.q_source must be one of {Q_SOURCES}, not {self.hitran_q_source!r}"
@@ -102,20 +167,58 @@ class Config:
             )
 
     def cache_for(self, database: str) -> Path:
-        """Raw-data cache directory of one database."""
+        """Return the raw-data cache directory of one database.
+
+        Parameters
+        ----------
+        database : str
+            Database name (converted to lower case).
+
+        Returns
+        -------
+        pathlib.Path
+            ``cache_dir / database``. The directory is not created.
+        """
         return self.cache_dir / database.lower()
 
     def output_for(self, database: str) -> Path:
-        """Directory of the converted (common-format) files of one database."""
+        """Return the directory of the converted (common-format) files of one database.
+
+        Parameters
+        ----------
+        database : str
+            Database name (converted to lower case).
+
+        Returns
+        -------
+        pathlib.Path
+            ``output_dir / database``. The directory is not created.
+        """
         return self.output_dir / database.lower()
 
     def pf_grid(self) -> list[float]:
-        """Temperature grid for partition functions: tmin, tmin+tstep, ..., <= tmax."""
+        """Return the temperature grid for the partition functions.
+
+        Returns
+        -------
+        list of float
+            Temperatures [K] ``pf_tmin, pf_tmin + pf_tstep, ...`` up to and including
+            ``pf_tmax`` (the last point is the largest one not above ``pf_tmax``).
+        """
         n = int((self.pf_tmax - self.pf_tmin) / self.pf_tstep + 1e-9)
         return [self.pf_tmin + i * self.pf_tstep for i in range(n + 1)]
 
     def to_toml(self) -> str:
-        """Configuration as TOML text (API key masked)."""
+        """Return the configuration as TOML text.
+
+        The HITRAN API key is written as ``"***"`` if set, otherwise as ``""``. The
+        ``sources`` attribute is not included.
+
+        Returns
+        -------
+        str
+            TOML text in the format read by :func:`load_config`.
+        """
         key = "***" if self.hitran_api_key else ""
         return (
             "[paths]\n"
@@ -136,6 +239,7 @@ class Config:
 
 
 def _apply_file(values: dict, path: Path) -> None:
+    """Read one TOML config file into ``values`` (Config attribute -> value)."""
     with open(path, "rb") as fh:
         data = tomllib.load(fh)
     for section, entries in data.items():
@@ -149,7 +253,32 @@ def _apply_file(values: dict, path: Path) -> None:
 
 
 def load_config(path: str | os.PathLike | None = None) -> Config:
-    """Build the effective configuration (see module docstring for the order)."""
+    """Build the effective configuration.
+
+    Reads the config files and environment variables in the order given in the
+    module docstring (:mod:`astrolinedata.config`); later sources override earlier
+    ones. Missing default files are skipped.
+
+    Parameters
+    ----------
+    path : str, os.PathLike or None, optional
+        Additional config file, read after all other files (before the environment
+        variables). Default: none.
+
+    Returns
+    -------
+    Config
+        The effective configuration; ``sources`` lists the files that were read.
+
+    Raises
+    ------
+    FileNotFoundError
+        If ``path`` or the file named by ``ASTROLINEDATA_CONFIG`` does not exist.
+    ValueError
+        If a file contains an unknown section or key, or a value is invalid.
+    tomllib.TOMLDecodeError
+        If a file is not valid TOML (a subclass of :class:`ValueError`).
+    """
     values: dict = {}
     sources: list[str] = []
 

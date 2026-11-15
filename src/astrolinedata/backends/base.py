@@ -1,4 +1,16 @@
-"""Common interface of all database backends."""
+"""Common interface of all database backends.
+
+This module defines the abstract base class :class:`Backend`, which every database
+backend (HITRAN, ExoMol, ...) implements, the exceptions :class:`NotFoundError` and
+:class:`DatasetChoiceError`, the update-report record :class:`UpdateInfo` and the
+mapping :data:`FORMAT_FILES` from output format to the files written.
+
+Directory layout (see :class:`~astrolinedata.config.Config`):
+
+* raw downloads: ``<cache_dir>/<database>/`` (:attr:`Backend.cache_dir`), disposable;
+* converted files: ``<output_dir>/<database>/<molecule>/<iso_slug>__<dataset>.<ext>``
+  (:attr:`Backend.output_dir`, :meth:`Backend.output_paths`).
+"""
 
 from __future__ import annotations
 
@@ -21,10 +33,17 @@ from ..species import (
 
 
 class NotFoundError(LookupError):
-    """Molecule, isotopologue or dataset not found in a database."""
+    """Molecule, isotopologue or dataset not found in a database.
+
+    Raised by :meth:`Backend.find` and the backends' lookup methods. The message names
+    what was not found and, where possible, what is available.
+    """
 
 
-#: output files per format (the .json metadata is always written)
+#: Data files written per output format (``Config.output_format``: ``"par"``, ``"fits"``
+#: or ``"both"``), as file extensions. The ``.json`` metadata is always written in
+#: addition. ``par``: line list, partition function and ``key = value`` metadata;
+#: ``fits``: one FITS file per isotopologue.
 FORMAT_FILES = {"par": ("par", "pf", "kv"), "fits": ("fits",), "both": ("par", "pf", "kv", "fits")}
 _DATA_FILES = ("par", "pf", "kv", "fits")
 
@@ -32,7 +51,21 @@ _DATA_FILES = ("par", "pf", "kv", "fits")
 class DatasetChoiceError(NotFoundError):
     """Several datasets exist and none is recommended: the user has to choose one.
 
-    ``options`` holds the available datasets (objects with ``name`` and ``description``).
+    Raised by :meth:`Backend.find` when no dataset was given and the database has no
+    default for the isotopologue. It is a subclass of :class:`NotFoundError`.
+
+    Parameters
+    ----------
+    message : str
+        Error message, usually including a formatted list of the datasets.
+    options : list
+        The available datasets, objects with ``name`` and ``description`` attributes
+        (for ExoMol: :class:`~astrolinedata.backends.exomol.DatasetInfo`).
+
+    Attributes
+    ----------
+    options : list
+        The available datasets, as passed to the constructor.
     """
 
     def __init__(self, message: str, options: list):
@@ -42,7 +75,32 @@ class DatasetChoiceError(NotFoundError):
 
 @dataclass
 class UpdateInfo:
-    """One item of an update report."""
+    """One item of an update report.
+
+    Returned by :meth:`Backend.check_updates`. An item reports either a remote change
+    (new edition, new dataset version, news entry, different recommended dataset) or a
+    problem during the check (e.g. a page that could not be read); in the latter case
+    ``title`` says so and ``details`` holds the error.
+
+    Attributes
+    ----------
+    database : str
+        Name of the database (``"hitran"``, ``"exomol"``).
+    title : str
+        One-line description of the change.
+    date : str or None
+        Date of the change as given by the database, e.g. ``"2026-09"`` (HITRAN news
+        entry) or the remote dataset version ``"20261107"`` (ExoMol); None if unknown.
+    details : str
+        Longer description (e.g. the text of a HITRAN news entry); empty if none.
+    species : list of str
+        Local files affected, as ``<iso_slug>__<dataset>`` names. May be empty, e.g. for
+        a HITRAN news entry that could not be matched to a local molecule.
+    local_version : str or None
+        Version of the local data, if known.
+    remote_version : str or None
+        Version of the remote data, if known.
+    """
 
     database: str
     title: str
@@ -62,6 +120,59 @@ class Backend(ABC):
 
     A backend's ``convert()`` writes the ``.par`` and ``.pf`` files and the metadata,
     then calls :meth:`_write_outputs`, which writes the configured format.
+
+    Parameters
+    ----------
+    config : Config
+        Configuration (:class:`~astrolinedata.config.Config`): directories, partition
+        function grid, output format, verbosity.
+
+    Attributes
+    ----------
+    name : str
+        Database name in lower case (class attribute, e.g. ``"hitran"``). It names the
+        cache and output directories, is the key in
+        :data:`~astrolinedata.backends.BACKENDS` and must equal the ``database`` field
+        of the metadata written by :meth:`convert` (:meth:`local_metadata` filters on
+        it).
+    config : Config
+        The configuration passed to the constructor.
+
+    Notes
+    -----
+    To add a database, subclass :class:`Backend`, set :attr:`name`, register the class
+    in :data:`~astrolinedata.backends.BACKENDS` and implement the abstract methods:
+
+    * :meth:`catalogue`: all isotopologues of the database as
+      :class:`~astrolinedata.species.Isotopologue` records (``database`` = :attr:`name`,
+      ``iso_slug`` in ExoMol style as the shared identifier, ``dataset``, and whatever
+      else is known). :meth:`molecules`, :meth:`list_species` and :meth:`search` are
+      built on it and may be overridden.
+    * :meth:`find`: resolve a user request (molecule, isotopologue, dataset) to one
+      record, with sensible defaults; raise :class:`NotFoundError` or
+      :class:`DatasetChoiceError`.
+    * :meth:`download`: fetch the raw data into :attr:`cache_dir`; do nothing if it is
+      already there, unless ``force``; raise :class:`~astrolinedata.net.DownloadError`
+      on failure.
+    * :meth:`convert`: from the cached raw data, write the 160-character ``.par`` line
+      list and the ``.pf`` partition function (count header, then ``T [K]  Q(T)``) to
+      the paths from :meth:`output_paths`, build the metadata (start from
+      :func:`~astrolinedata.metadata.base_metadata`), then call :meth:`_write_outputs`
+      with the temperatures and Q values and return its result (the ``.json`` path).
+      The ``.par`` and ``.pf`` must come from the same source (same g_i convention).
+    * :meth:`check_updates`: compare the remote database with the local metadata
+      (:meth:`local_metadata`) and return :class:`UpdateInfo` items.
+
+    :meth:`fetch` (download, then convert) is what the high-level API calls.
+
+    Files written per isotopologue, by output format (``config.output_format``):
+
+    * ``par`` (default): ``.par``, ``.pf``, ``.kv``, ``.json``
+    * ``fits``: ``.fits``, ``.json``
+    * ``both``: ``.par``, ``.pf``, ``.kv``, ``.fits``, ``.json``
+
+    Backends may write extra files next to them and list them in ``meta["files"]``
+    (ExoMol: the ``.def.json``).
     """
 
     name: str = ""
@@ -72,19 +183,62 @@ class Backend(ABC):
     # ------------------------------------------------------------------ paths
     @property
     def cache_dir(self) -> Path:
+        """Raw-data cache directory of this database, ``config.cache_for(name)``.
+
+        Returns
+        -------
+        pathlib.Path
+            The directory (not created here).
+        """
         return self.config.cache_for(self.name)
 
     @property
     def output_dir(self) -> Path:
+        """Directory of the converted files of this database, ``config.output_for(name)``.
+
+        Returns
+        -------
+        pathlib.Path
+            The directory (not created here).
+        """
         return self.config.output_for(self.name)
 
     def log_path(self, tag: str) -> Path | None:
-        """Log file for captured third-party output (None in verbose mode)."""
+        """Log file for captured third-party output (None in verbose mode).
+
+        Parameters
+        ----------
+        tag : str
+            Short label that becomes part of the file name, e.g. ``"download_<name>"``.
+
+        Returns
+        -------
+        pathlib.Path or None
+            A new path ``<cache_dir>/logs/<YYYYmmdd-HHMMSS>_<tag>.log`` (the file and
+            directory are not created here), or None if ``config.verbose`` is set, so
+            that third-party output goes to the terminal.
+        """
         if self.config.verbose:
             return None
         return new_log_path(self.cache_dir / "logs", tag)
 
     def output_paths(self, iso: Isotopologue) -> dict[str, Path]:
+        """Paths of all possible output files of one isotopologue.
+
+        Parameters
+        ----------
+        iso : Isotopologue
+            The isotopologue (:class:`~astrolinedata.species.Isotopologue`).
+
+        Returns
+        -------
+        dict of str to pathlib.Path
+            Path per extension (``"par"``, ``"pf"``, ``"json"``, ``"kv"``, ``"fits"``):
+            ``<output_dir>/<molecule_dir>/<iso_slug>__<dataset>.<ext>``, where
+            ``molecule_dir`` is the molecule with charges written as ``_p``/``_m``.
+            Nothing is created; which files are written depends on the output format
+            (:data:`FORMAT_FILES`).
+        """
         stem = self.output_dir / iso.molecule_dir / iso.name
         return {ext: stem.with_name(f"{iso.name}.{ext}") for ext in ("par", "pf", "json", "kv", "fits")}
 
@@ -97,10 +251,12 @@ class Backend(ABC):
     ) -> Path:
         """Write the configured output format from the .par/.pf files just written.
 
-        ``meta["files"]`` may hold extra files of the backend (e.g. ExoMol ``def``);
-        the data files are added here. Files of other formats left over from an
-        earlier conversion are removed, so the directory matches the metadata.
-        Returns the .json path.
+        Sets ``meta["output_format"]`` and ``meta["files"]`` (backend entries already in
+        ``meta["files"]``, e.g. ExoMol ``def``, are kept), writes the ``.fits``
+        (adding ``meta["fits_format_version"]``) and/or ``.kv`` file, deletes the data
+        files not in the format (the intermediate ``.par``/``.pf`` for ``fits``, and
+        leftovers of an earlier conversion), then writes the ``.json`` and returns its
+        path.
         """
         fmt = self.config.output_format
         keep = FORMAT_FILES[fmt]
@@ -125,15 +281,67 @@ class Backend(ABC):
     # -------------------------------------------------------------- catalogue
     @abstractmethod
     def catalogue(self, refresh: bool = False) -> list[Isotopologue]:
-        """All isotopologues available in the database."""
+        """All isotopologues available in the database.
+
+        Implementations read the database's species list (usually a cached remote
+        page or file, so the first call may need network access) and keep the result
+        in memory.
+
+        Parameters
+        ----------
+        refresh : bool, optional
+            Fetch the remote list again instead of using the cached copy.
+
+        Returns
+        -------
+        list of Isotopologue
+            One :class:`~astrolinedata.species.Isotopologue` per isotopologue (and
+            dataset), in the order of the database.
+
+        Raises
+        ------
+        astrolinedata.net.DownloadError
+            If the list cannot be fetched and no cached copy exists, or contains no
+            entries.
+        """
 
     def molecules(self, refresh: bool = False) -> list[str]:
+        """Names of all molecules in the database.
+
+        Parameters
+        ----------
+        refresh : bool, optional
+            Passed to :meth:`catalogue`.
+
+        Returns
+        -------
+        list of str
+            The distinct ``molecule`` values of :meth:`catalogue`, in catalogue order.
+        """
         seen: dict[str, None] = {}
         for iso in self.catalogue(refresh):
             seen.setdefault(iso.molecule, None)
         return list(seen)
 
     def list_species(self, molecule: str | None = None, refresh: bool = False) -> list[Isotopologue]:
+        """Isotopologues of one molecule, or of all molecules.
+
+        The molecule is matched exactly against the catalogue formula, ignoring the
+        charge notation (``NO+`` matches ``NO_p``); if nothing matches, the match is
+        repeated ignoring case.
+
+        Parameters
+        ----------
+        molecule : str or None, optional
+            Molecule formula as used by the database. None lists all isotopologues.
+        refresh : bool, optional
+            Passed to :meth:`catalogue`.
+
+        Returns
+        -------
+        list of Isotopologue
+            Matching catalogue entries; empty if the molecule is unknown.
+        """
         entries = self.catalogue(refresh)
         if molecule is None:
             return entries
@@ -143,7 +351,22 @@ class Backend(ABC):
         return hits
 
     def search(self, query: str) -> list[Isotopologue]:
-        """Isotopologues matching a molecule (formula/name) or an iso slug (``29Si-16O``)."""
+        """Isotopologues matching a molecule (formula/name) or an iso slug (``29Si-16O``).
+
+        The query is first passed to :meth:`list_species`. If that finds nothing and
+        the query is an iso slug, the molecules with the same element composition are
+        searched for isotopologues with that slug (ignoring case).
+
+        Parameters
+        ----------
+        query : str
+            Molecule (e.g. ``"SiO"``) or iso slug (e.g. ``"29Si-16O"``).
+
+        Returns
+        -------
+        list of Isotopologue
+            Matching entries; empty if nothing matches.
+        """
         hits = self.list_species(query)
         if hits:
             return hits
@@ -161,19 +384,102 @@ class Backend(ABC):
     def find(
         self, molecule: str, isotopologue: str | int | None = None, dataset: str | None = None
     ) -> Isotopologue:
-        """Resolve one isotopologue (default: the main isotopologue / recommended dataset)."""
+        """Resolve one isotopologue (default: the main isotopologue / recommended dataset).
+
+        Parameters
+        ----------
+        molecule : str
+            Molecule as known to the database.
+        isotopologue : str or int or None, optional
+            Isotopologue, e.g. an iso slug (``"13C-16O"``) or a database-specific id.
+            None selects the backend's default (e.g. the main isotopologue).
+        dataset : str or None, optional
+            Dataset / line-list name. None selects the backend's default (e.g. the
+            recommended dataset).
+
+        Returns
+        -------
+        Isotopologue
+            The selected :class:`~astrolinedata.species.Isotopologue`, ready for
+            :meth:`download`, :meth:`convert` or :meth:`fetch`.
+
+        Raises
+        ------
+        NotFoundError
+            If the molecule, isotopologue or dataset is not in the database.
+        DatasetChoiceError
+            If no dataset was given and the backend cannot choose one.
+        """
 
     # -------------------------------------------------------------- data flow
     @abstractmethod
     def download(self, iso: Isotopologue, force: bool = False) -> None:
-        """Download the raw data of ``iso`` into the cache."""
+        """Download the raw data of ``iso`` into the cache.
+
+        Implementations store the raw data below :attr:`cache_dir` and do nothing if
+        it is already cached, unless ``force`` is set.
+
+        Parameters
+        ----------
+        iso : Isotopologue
+            Isotopologue from :meth:`find`.
+        force : bool, optional
+            Download again even if the data is cached.
+
+        Raises
+        ------
+        astrolinedata.net.DownloadError
+            If the download fails or is incomplete.
+        """
 
     @abstractmethod
     def convert(self, iso: Isotopologue) -> Path:
-        """Convert cached raw data to the common format. Returns the .json path."""
+        """Convert cached raw data to the common format. Returns the .json path.
+
+        Implementations write the ``.par`` and ``.pf`` files to :meth:`output_paths`,
+        build the metadata and call :meth:`_write_outputs`, which writes the files of
+        the configured output format (:data:`FORMAT_FILES`) and the ``.json``.
+
+        Parameters
+        ----------
+        iso : Isotopologue
+            Isotopologue whose raw data has been downloaded with :meth:`download`.
+
+        Returns
+        -------
+        pathlib.Path
+            Path of the ``.json`` metadata file.
+
+        Raises
+        ------
+        FileNotFoundError
+            If the raw data is not in the cache.
+        """
 
     def fetch(self, iso: Isotopologue, force: bool = False) -> Path:
-        """Download (if needed) and convert. Returns the .json metadata path."""
+        """Download (if needed) and convert. Returns the .json metadata path.
+
+        Calls :meth:`download` and then :meth:`convert`. If the output format includes
+        FITS, the availability of astropy is checked first, so that a missing
+        dependency does not fail only after a long download.
+
+        Parameters
+        ----------
+        iso : Isotopologue
+            Isotopologue from :meth:`find`.
+        force : bool, optional
+            Download again even if the raw data is cached.
+
+        Returns
+        -------
+        pathlib.Path
+            Path of the ``.json`` metadata file.
+
+        Raises
+        ------
+        ImportError
+            If FITS output is configured and astropy is not installed.
+        """
         if "fits" in FORMAT_FILES[self.config.output_format]:
             from ..formats.fits import _require_astropy
 
@@ -183,7 +489,18 @@ class Backend(ABC):
 
     # ---------------------------------------------------------------- library
     def local_metadata(self) -> list[tuple[Path, dict]]:
-        """Metadata of all converted isotopologues of this database."""
+        """Metadata of all converted isotopologues of this database.
+
+        Reads every ``<output_dir>/*/*.json`` file (except ``*.def.json``) whose
+        ``database`` field equals :attr:`name`. Files that cannot be read are skipped
+        with a warning.
+
+        Returns
+        -------
+        list of tuple (pathlib.Path, dict)
+            ``(path, metadata)`` pairs sorted by path; empty if the output directory
+            does not exist.
+        """
         out = []
         if not self.output_dir.is_dir():
             return out
@@ -201,10 +518,23 @@ class Backend(ABC):
 
     @abstractmethod
     def check_updates(self) -> list[UpdateInfo]:
-        """Report remote changes since the local data was downloaded."""
+        """Report remote changes since the local data was downloaded.
+
+        Implementations compare the remote database (network access) with the local
+        metadata from :meth:`local_metadata`. The backends of this package return an
+        empty list without contacting the server when there is no local data.
+
+        Returns
+        -------
+        list of UpdateInfo
+            One :class:`UpdateInfo` per change found (or per problem during the check).
+        """
 
     def clear_cache(self) -> None:
-        """Delete the raw-data cache of this database (converted files are kept)."""
+        """Delete the raw-data cache of this database (converted files are kept).
+
+        Removes :attr:`cache_dir` with all its contents, if it exists.
+        """
         if self.cache_dir.is_dir():
             shutil.rmtree(self.cache_dir)
             logger.info("removed cache %s", self.cache_dir)
