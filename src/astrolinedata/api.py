@@ -209,7 +209,8 @@ def resolve(
         file) or ``"hfs"`` (EMAA transition type). Default: the recommended dataset
         (ExoMol), the current HITRAN edition, or the only NLTE dataset.
     spin_isomer : str or None, optional
-        NLTE data only: ``"ortho"``, ``"para"``, ``"meta"``, ``"A"`` or ``"E"``.
+        NLTE data only: ``"ortho"``, ``"para"``, ``"meta"``, ``"A"``, ``"E"``, or
+        ``"none"`` for datasets without spin isomer.
     config : Config or None, optional
         Configuration. Default: from :func:`~astrolinedata.config.load_config`.
 
@@ -378,8 +379,8 @@ def download(
         ``12C-1H3__AYYJ__0-2000__Smin1e-29.par``. Default: no cutoff.
     spin_isomer : str or None, optional
         NLTE data only: ``"ortho"``, ``"para"``, ``"meta"``, ``"A"`` or ``"E"`` (or
-        ``o``, ``p``, ...). The isomer can also be given as prefix of the iso slug,
-        ``"ortho-1H2-16O"``.
+        ``o``, ``p``, ...), or ``"none"`` for datasets without spin isomer. The isomer
+        can also be given as prefix of the iso slug, ``"ortho-1H2-16O"``.
     config : Config or None, optional
         Configuration. Default: from :func:`~astrolinedata.config.load_config`.
 

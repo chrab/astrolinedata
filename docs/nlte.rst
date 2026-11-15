@@ -50,7 +50,8 @@ Downloading
 
 **Spin isomers.** Ortho/para (and A/E, meta) forms are separate datasets. Choose one
 with ``--isomer ortho`` (``o``, ``para``, ``p``, ``A``, ``E``, ``meta``), or as prefix
-of the isotopologue: ``ortho-1H2-16O``. ``--all-isos`` includes all spin isomers.
+of the isotopologue: ``ortho-1H2-16O``; ``--isomer none`` selects the datasets without
+spin isomer. ``--all-isos`` includes all spin isomers.
 
 **Molecules.** Isotopologues are listed under their parent molecule, as for
 HITRAN/ExoMol: HDO under H2O, DCO+ under HCO+, H2D+ and D2H+ under H3+. LAMDA page

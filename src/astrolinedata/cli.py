@@ -314,8 +314,9 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--all-isos", action="store_true",
                    help="all isotopologues of the molecule (NLTE data: also all spin isomers)")
     s.add_argument(
-        "--isomer", choices=["ortho", "para", "meta", "A", "E", "o", "p", "m"],
-        help="spin isomer of NLTE data (lamda, emaa); also as prefix of the isotopologue: ortho-1H2-16O",
+        "--isomer", choices=["ortho", "para", "meta", "A", "E", "o", "p", "m", "none"],
+        help="spin isomer of NLTE data (lamda, emaa), none: datasets without spin isomer; also as prefix "
+             "of the isotopologue: ortho-1H2-16O",
     )
     s.add_argument("--force", action="store_true", help="download again even if cached")
     s.add_argument(

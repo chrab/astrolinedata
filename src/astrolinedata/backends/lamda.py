@@ -50,7 +50,15 @@ from ..metadata import now_iso
 from ..net import TIMEOUT, USER_AGENT, DownloadError, cached_text, get_text
 from ..species import Isotopologue, molecule_matches, molecule_matches_casefold
 from .base import DatasetChoiceError, NotFoundError, NuRange, UpdateInfo
-from .nlte import DatasetOption, NlteBackend, format_options, is_main_slug, split_spin_isomer
+from .nlte import (
+    DatasetOption,
+    NlteBackend,
+    format_options,
+    is_main_slug,
+    isomer_matches,
+    parse_spin_isomer,
+    split_spin_isomer,
+)
 
 #: LAMDA home page (index of the molecule pages).
 BASE_URL = "https://home.strw.leidenuniv.nl/~moldata/"
@@ -291,7 +299,8 @@ class LamdaBackend(NlteBackend):
             File name with or without ``.dat`` (``"oh2o@daniel"``); also files no
             longer linked from their page. Default: the only file that matches.
         spin_isomer : str or None, optional
-            ``"ortho"``, ``"para"``, ``"meta"``, ``"A"``, ``"E"`` (or ``o``, ``p``, ...).
+            ``"ortho"``, ``"para"``, ``"meta"``, ``"A"``, ``"E"`` (or ``o``, ``p``, ...),
+            or ``"none"``: only datasets without spin isomer. Default: any.
 
         Returns
         -------
@@ -301,14 +310,12 @@ class LamdaBackend(NlteBackend):
         Raises
         ------
         NotFoundError
-            If nothing matches.
+            If nothing matches or the spin isomer is unknown.
         DatasetChoiceError
             If several files match and no dataset is given; the options list them.
         """
         slug, prefix_isomer = split_spin_isomer(isotopologue)
-        isomer = prefix_isomer or (None if spin_isomer is None else split_spin_isomer(spin_isomer)[1])
-        if spin_isomer is not None and isomer is None:
-            raise NotFoundError(f"unknown spin isomer {spin_isomer!r} (ortho, para, meta, A, E)")
+        isomer = prefix_isomer or parse_spin_isomer(spin_isomer)
         entries = self.list_species(molecule)
         if dataset is not None:
             key = str(dataset).strip()
@@ -318,7 +325,7 @@ class LamdaBackend(NlteBackend):
                                or molecule_matches_casefold(molecule, e.extra.get("page", "")))]
             hits = [e for e in pool if e.dataset.casefold() == key.casefold()]
             hits = [e for e in hits if (slug is None or e.iso_slug.casefold() == slug.casefold())
-                    and (isomer is None or e.spin_isomer == isomer)]
+                    and isomer_matches(e.spin_isomer, isomer)]
             if not hits:
                 raise NotFoundError(
                     f"LAMDA has no datafile {dataset!r} for {molecule}"
@@ -343,9 +350,9 @@ class LamdaBackend(NlteBackend):
                     f"LAMDA has no {slug} for {molecule}. Datafiles:\n{format_options(self._options(entries))}"
                 )
         if isomer is not None:
-            cands = [e for e in cands if e.spin_isomer == isomer]
+            cands = [e for e in cands if isomer_matches(e.spin_isomer, isomer)]
             if not cands:
-                raise NotFoundError(f"LAMDA has no {isomer} {slug or molecule} datafile")
+                raise NotFoundError(f"LAMDA has no {isomer or 'non-isomer'} {slug or molecule} datafile")
         if len(cands) == 1:
             return cands[0]
         options = self._options(cands)

@@ -266,6 +266,27 @@ def test_download_unmapped_files(seeded_cache, served, caplog):
     assert sorted(p.name for p in only) == ["OH__oh@new.json", "OH__oh@new2.json"]
 
 
+def test_all_isos_file_without_isomer(seeded_cache, served, monkeypatch):
+    """--all-isos: a file without spin isomer next to ortho/para files of the same slug."""
+    import astrolinedata as ald
+
+    table = lamda_mod.load_lamda_table() + [{"file": "h2o.dat", "page": "H2O", "molecule": "H2O",
+                                             "iso_slug": "1H2-16O", "spin_isomer": None}]
+    monkeypatch.setattr(lamda_mod, "load_lamda_table", lambda: table)
+    web = seeded_cache.cache_for("lamda") / "web"
+    page = (web / "H2O.html").read_text()
+    (web / "H2O.html").write_text(page.replace("</BODY>", '<A HREF="/~moldata/datafiles/h2o.dat">H2O</A></BODY>'))
+    for f in ("h2o.dat", "hdo.dat"):
+        served["files"][f] = DATA / "lamda" / "s-h.dat"
+    paths = ald.download("H2O", database="lamda", all_isotopologues=True, config=seeded_cache)
+    assert sorted(p.name for p in paths) == ["1H-2H-16O__hdo.json", "1H2-16O__h2o.json"]
+    be = get_backend("lamda", seeded_cache)
+    assert be.find("H2O", spin_isomer="none").dataset == "h2o"
+    assert [e.dataset for e in be.select("H2O", dataset="all", spin_isomer="none")] == ["h2o"]
+    with pytest.raises(NotFoundError, match="unknown spin isomer 'x'.*none"):
+        be.find("H2O", spin_isomer="x")
+
+
 def test_download_option_errors(seeded_cache):
     import astrolinedata as ald
 

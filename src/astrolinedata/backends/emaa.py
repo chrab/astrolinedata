@@ -43,7 +43,15 @@ from ..net import TIMEOUT, USER_AGENT, DownloadError, cached_text, get_text
 from ..references import dataset_reference, reference
 from ..species import DEFAULT_MASS_NUMBER, Isotopologue, molecule_matches, molecule_matches_casefold
 from .base import DatasetChoiceError, NotFoundError, NuRange, UpdateInfo
-from .nlte import SPIN_ISOMERS, DatasetOption, NlteBackend, data_references, format_options, split_spin_isomer
+from .nlte import (
+    DatasetOption,
+    NlteBackend,
+    data_references,
+    format_options,
+    isomer_matches,
+    parse_spin_isomer,
+    split_spin_isomer,
+)
 
 #: EMAA home page.
 BASE_URL = "https://emaa.osug.fr"
@@ -418,7 +426,7 @@ class EmaaBackend(NlteBackend):
             return []
         out = []
         for e in self.catalogue():
-            if e.iso_slug.casefold() == slug.casefold() and (isomer is None or e.spin_isomer == isomer):
+            if e.iso_slug.casefold() == slug.casefold() and isomer_matches(e.spin_isomer, isomer):
                 try:
                     out += [d for d in self._datasets(e) if not d.extra["archived"]]
                 except DownloadError as exc:
@@ -449,7 +457,8 @@ class EmaaBackend(NlteBackend):
             (``"Hyperfine Structure"``), archived version (``"rot-2021-12-21"``) or EMAA
             id. Default: the only current type.
         spin_isomer : str or None, optional
-            ``"ortho"``, ``"para"``, ``"meta"``, ``"A"``, ``"E"`` (or ``o``, ``p``, ...).
+            ``"ortho"``, ``"para"``, ``"meta"``, ``"A"``, ``"E"`` (or ``o``, ``p``, ...),
+            or ``"none"``: only datasets without spin isomer. Default: any.
 
         Returns
         -------
@@ -460,14 +469,12 @@ class EmaaBackend(NlteBackend):
         Raises
         ------
         NotFoundError
-            If nothing matches.
+            If nothing matches or the spin isomer is unknown.
         DatasetChoiceError
             If several spin isomers or several transition types match.
         """
         slug, prefix_isomer = split_spin_isomer(isotopologue)
-        isomer = prefix_isomer or (None if spin_isomer is None else SPIN_ISOMERS.get(str(spin_isomer).casefold()))
-        if spin_isomer is not None and isomer is None:
-            raise NotFoundError(f"unknown spin isomer {spin_isomer!r} (ortho, para, meta, A, E)")
+        isomer = prefix_isomer or parse_spin_isomer(spin_isomer)
         species = self._species(molecule)
         if not species:
             raise NotFoundError(f"EMAA has no molecule {molecule!r}; molecules: {', '.join(self.molecules())}")
@@ -475,8 +482,7 @@ class EmaaBackend(NlteBackend):
             mains = [e for e in species if e.extra["main"]]
             slug = (mains or species)[0].iso_slug
         cands = [e for e in species if e.iso_slug.casefold() == slug.casefold()]
-        if isomer is not None:
-            cands = [e for e in cands if e.spin_isomer == isomer]
+        cands = [e for e in cands if isomer_matches(e.spin_isomer, isomer)]
         if not cands:
             avail = ", ".join(f"{e.spin_isomer}-{e.iso_slug}" if e.spin_isomer else e.iso_slug for e in species)
             raise NotFoundError(f"EMAA has no {isomer + '-' if isomer else ''}{slug} for {molecule} (has: {avail})")

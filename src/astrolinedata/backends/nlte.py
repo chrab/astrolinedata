@@ -31,9 +31,10 @@ from ..references import dataset_reference, reference
 from ..species import DEFAULT_MASS_NUMBER, Isotopologue
 from .base import Backend, DatasetChoiceError, NotFoundError, NuRange
 
-#: Short spellings of spin isomers -> the names used in :attr:`Isotopologue.spin_isomer`.
+#: Short spellings of spin isomers -> the names used in :attr:`Isotopologue.spin_isomer`;
+#: ``"none"`` -> ``""``: datasets without spin isomer.
 SPIN_ISOMERS = {"ortho": "ortho", "o": "ortho", "para": "para", "p": "para", "meta": "meta", "m": "meta",
-                "a": "A", "e": "E"}
+                "a": "A", "e": "E", "none": ""}
 
 
 @dataclass
@@ -63,9 +64,45 @@ def split_spin_isomer(isotopologue: str | None) -> tuple[str | None, str | None]
     text = str(isotopologue).strip()
     head, sep, rest = text.partition("-")
     isomer = SPIN_ISOMERS.get(head.casefold())
-    if isomer is not None and (sep == "" or rest[:1].isdigit()):
+    if isomer and (sep == "" or rest[:1].isdigit()):
         return (rest or None), isomer
     return text, None
+
+
+def parse_spin_isomer(spin_isomer: str | None) -> str | None:
+    """The spin isomer of a request in the form of :attr:`Isotopologue.spin_isomer`.
+
+    Parameters
+    ----------
+    spin_isomer : str or None
+        ``"ortho"``, ``"para"``, ``"meta"``, ``"A"``, ``"E"``, a short form (``o``,
+        ``p``, ``m``) or ``"none"`` (datasets without spin isomer); case is ignored.
+
+    Returns
+    -------
+    str or None
+        ``"ortho"``, ``"para"``, ``"meta"``, ``"A"``, ``"E"``, ``""`` for ``"none"``,
+        or None (any spin isomer) if ``spin_isomer`` is None.
+
+    Raises
+    ------
+    NotFoundError
+        If the spin isomer is unknown.
+    """
+    if spin_isomer is None:
+        return None
+    isomer = SPIN_ISOMERS.get(str(spin_isomer).strip().casefold())
+    if isomer is None:
+        raise NotFoundError(f"unknown spin isomer {spin_isomer!r} (ortho, para, meta, A, E, none)")
+    return isomer
+
+
+def isomer_matches(entry_isomer: str | None, isomer: str | None) -> bool:
+    """Whether a dataset's spin isomer fits a request from :func:`parse_spin_isomer`.
+
+    None (any) matches all datasets, ``""`` those without spin isomer.
+    """
+    return isomer is None or (entry_isomer or "") == isomer
 
 
 def is_main_slug(slug: str) -> bool:
@@ -156,9 +193,7 @@ class NlteBackend(Backend):
         if not all_isotopologues and not want_all:
             return [self.find(molecule, isotopologue, dataset, spin_isomer=spin_isomer)]
         slug, prefix = split_spin_isomer(isotopologue)
-        isomer = prefix or (None if spin_isomer is None else SPIN_ISOMERS.get(str(spin_isomer).casefold()))
-        if spin_isomer is not None and isomer is None:
-            raise NotFoundError(f"unknown spin isomer {spin_isomer!r} (ortho, para, meta, A, E)")
+        isomer = prefix or parse_spin_isomer(spin_isomer)
         listed = self.list_species(molecule)
         if not listed:
             self.find(molecule)  # raises a helpful NotFoundError
@@ -166,7 +201,7 @@ class NlteBackend(Backend):
         entries = [e for e in listed if e.iso_slug]
         # datasets not assigned to an isotopologue (LAMDA files missing from the table):
         # each is its own dataset; they are all the molecule has if nothing is assigned
-        unmapped = [e for e in listed if not e.iso_slug and (isomer is None or e.spin_isomer == isomer)]
+        unmapped = [e for e in listed if not e.iso_slug and isomer_matches(e.spin_isomer, isomer)]
         if not entries and slug is None:
             all_isotopologues = True
         elif unmapped and not all_isotopologues:
@@ -180,18 +215,19 @@ class NlteBackend(Backend):
                 mains = [e for e in entries if is_main_slug(e.iso_slug)]
                 slug = (mains or entries)[0].iso_slug
             entries = [e for e in entries if e.iso_slug.casefold() == slug.casefold()]
-        if isomer is not None:
-            entries = [e for e in entries if e.spin_isomer == isomer]
+        entries = [e for e in entries if isomer_matches(e.spin_isomer, isomer)]
         if dataset is not None and not want_all:
             unmapped = [e for e in unmapped if e.dataset.casefold() == str(dataset).strip().casefold()]
         if not entries and not unmapped:
-            raise NotFoundError(f"{self.name}: no {isomer + '-' if isomer else ''}{slug or ''} datasets for {molecule}")
+            raise NotFoundError(f"{self.name}: no {isomer + '-' if isomer else ''}{slug or ''} datasets for {molecule}"
+                                + (" without spin isomer" if isomer == "" else ""))
         if want_all:
             return entries + unmapped
         out, skipped = [], []
         for slug_, isomer_ in dict.fromkeys((e.iso_slug, e.spin_isomer) for e in entries):
             try:
-                out.append(self.find(molecule, slug_, dataset, spin_isomer=isomer_))
+                # "none", not None: find() takes None as any isomer
+                out.append(self.find(molecule, slug_, dataset, spin_isomer=isomer_ or "none"))
             except (DatasetChoiceError, NotFoundError) as exc:
                 logger.warning("skipping %s%s: %s", f"{isomer_}-" if isomer_ else "", slug_, str(exc).splitlines()[0])
                 skipped.append(exc)
