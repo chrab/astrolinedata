@@ -161,6 +161,17 @@ source):
      - F7.1
      - lower-state statistical weight g″
 
+Notes on the fields (details and sources in :doc:`sources`):
+
+- The quanta fields follow HITRAN's layouts per molecule class for HITRAN data. For
+  diatomic and linear molecules the upper local field holds **no J′**: it follows from
+  the branch (O/P/Q/R/S) and J″ in the lower local field. ExoMol data has the quanta
+  chosen by the conversion (recorded in the ``.json``, ``line_list.quanta``).
+- ``ierr`` of ExoMol data is PyExoCross's mapping of the state uncertainty (position
+  codes up to 9), not HITRAN's uncertainty codes.
+- S is per molecule at 296 K; HITRAN includes the natural abundance, ExoMol does not
+  (``abundance_scaled`` in the metadata).
+
 ``.pf``: partition function
 ---------------------------
 

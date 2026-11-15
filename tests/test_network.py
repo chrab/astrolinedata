@@ -53,7 +53,7 @@ def test_exomol_intensity_cutoff_close_to_hitran(config):
     (hit_path,) = ald.download("CH3", "12C-1H3", "hitran", config=config)
     hit = read_par(hit_path.with_suffix(".par"))
     smin = float(hit["sw"].min())
-    assert 1e-29 < smin < 1e-27  # HITRAN's cutoff for CH3
+    assert smin == pytest.approx(1e-28 * 0.9884, rel=1e-3)  # HITRAN's CH3 cutoff x abundance
 
     (exo_path,) = ald.download(
         "CH3", "12C-1H3", "exomol", numax=200, smin=smin, allow_large=True, config=config

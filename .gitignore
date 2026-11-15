@@ -21,3 +21,6 @@ tests/fortran/build/
 
 # documentation build
 docs/_build/
+
+# papers and manuals (copyrighted, local only; see docs/sources.md)
+refs/

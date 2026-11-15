@@ -5,6 +5,16 @@ Guidance for Claude Code when working on the `astrolinedata` package.
 The design document is `docs/design.md`. Read it before
 structural changes. User documentation is in `README.md`.
 
+Formats and conventions of HITRAN, ExoMol, HAPI and PyExoCross (field layouts, units,
+abundance scaling, g and Q conventions, quanta notation, file names) are summarised with
+page references in `docs/sources.md`. Read it before changing parsing or conversion
+code. The papers and manuals themselves are in `refs/` (not in git); full-text copies
+for grep are in `refs/text/*.txt`. Search those instead of reading the PDFs (the
+HITRAN2024 paper has 72 pages). Regenerate a text copy with
+`osascript -l JavaScript refs/pdftext.js "$PWD/refs/<name>.pdf" > refs/text/<name>.txt`
+(macOS PDFKit; poppler/pypdf are not installed). The PyExoCross manual is online only:
+https://pyexocross.readthedocs.io/en/latest/
+
 ## Environment and commands
 
 Always use the `LINEDATA` conda env (Python 3.12 only, because of PyExoCross).
@@ -14,6 +24,7 @@ conda activate LINEDATA
 poetry install --only-root        # editable install; deps are already in the conda env
 pytest                            # offline tests (~30 s, includes a real PyExoCross run)
 pytest --network                  # also hits hitran.org and exomol.com
+pytest --network --large          # plus the CH3 HITRAN/ExoMol comparison (~350 MB, 9 GB RAM)
 sphinx-build -W -b html docs docs/_build/html   # documentation (warnings are errors)
 astrolinedata --help
 ```

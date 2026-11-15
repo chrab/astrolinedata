@@ -382,7 +382,9 @@ selection: CH3/AYYJ has 2.06e9 transitions in 10 files (18 GB download, ~330 GB 
     296 K but strong in hot gas (CH3, 0-200 cm⁻¹: at 1500 K ~100 000 ExoMol lines are
     needed for 99% of the intensity, but only ~1400 have S(296 K) >= 1e-28). A cutoff
     at a chosen temperature would be our own code (not implemented).
-  - With HITRAN's lowest S as cutoff the ExoMol list is close to HITRAN's (CH3/AYYJ
+  - With HITRAN's lowest S as cutoff the ExoMol list is close to HITRAN's. HITRAN sets
+    its cutoff per molecule or band (CH3: 1e-28 before abundance scaling, see
+    `docs/sources.md`); the light diatomics have none (CH3/AYYJ
     0-200 cm⁻¹ with smin = 9.884e-29: 1420 ExoMol vs 1140 HITRAN lines, total S within
     10%, see the network test).
 - Not implemented yet:

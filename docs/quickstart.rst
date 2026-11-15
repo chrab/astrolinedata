@@ -135,8 +135,8 @@ intensities do not.
 
 A cutoff at 296 K drops lines that are weak at room temperature but strong in hot gas
 (lines from highly excited states). For CH\ :sub:`3` AYYJ in 0–200 cm\ :sup:`-1`,
-1420 lines have S(296 K) >= 9.9e-29 (HITRAN's weakest CH\ :sub:`3` line; HITRAN has
-1140 lines there), but at 1500 K about 100 000 lines carry 99 % of the intensity.
+1420 lines have S(296 K) >= 9.9e-29 (HITRAN's CH\ :sub:`3` cutoff of 1e-28 times the
+abundance; HITRAN has 1140 lines there), but at 1500 K about 100 000 lines carry 99 % of the intensity.
 Choose the cutoff with the temperatures of your model in mind.
 
 Isotopologues are named in ExoMol style for all databases: ``1H2-16O``, ``12C-16O2``,

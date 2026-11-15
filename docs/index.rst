@@ -49,6 +49,7 @@ formats are included.
 
    api/index
    design
+   sources
 
 .. toctree::
    :maxdepth: 1
