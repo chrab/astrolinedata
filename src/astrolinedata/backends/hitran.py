@@ -51,7 +51,15 @@ from ..metadata import base_metadata, now_iso
 from ..net import TIMEOUT, USER_AGENT, DownloadError, cached_text, get_text
 from ..references import reference
 from ..species import Isotopologue, html_to_text, hitran_formula_to_slug, molecule_dirname
-from .base import Backend, NotFoundError, NuRange, UpdateInfo, describe_selection, nu_range_metadata
+from .base import (
+    Backend,
+    NotFoundError,
+    NuRange,
+    UpdateInfo,
+    describe_selection,
+    nu_range_metadata,
+    tabulated_pf_on_grid,
+)
 
 #: Current HITRAN edition; the only dataset name of the HITRAN backend.
 EDITION = "HITRAN2024"
@@ -571,8 +579,7 @@ class HitranBackend(Backend):
         if data.shape[0] < 2:
             raise ValueError(f"the HITRAN q file {url} has fewer than two T, Q rows")
         tmin, tmax = float(data[0, 0]), float(data[-1, 0])
-        temps = [t for t in grid if tmin <= t <= tmax]
-        q = [float(v) for v in np.interp(temps, data[:, 0], data[:, 1])]
+        temps, q = tabulated_pf_on_grid(data[:, 0], data[:, 1], grid)
         info = {"source": "HITRAN q-file", "url": url, "native_tmin": tmin, "native_tmax": tmax}
         return temps, q, info
 

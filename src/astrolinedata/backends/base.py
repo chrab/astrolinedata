@@ -21,6 +21,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Sequence
 
+import numpy as np
+
 from ..config import Config
 from ..log import logger, new_log_path
 from ..metadata import read_metadata, write_kv, write_metadata
@@ -141,6 +143,33 @@ def describe_selection(nu_range: NuRange | None = None, smin: float | None = Non
     if smin is not None:
         parts.append(f"with S(296 K) >= {smin:.4g}")
     return " ".join(parts)
+
+
+def tabulated_pf_on_grid(
+    t_native: Sequence[float], q_native: Sequence[float], grid: Sequence[float]
+) -> tuple[list[float], list[float]]:
+    """Interpolate a tabulated Q(T) linearly onto the grid temperatures in its range.
+
+    Used for the HITRAN q files and the ExoMol ``.pf`` files (both in 1 K steps as a
+    rule, so grid temperatures on whole kelvins get the tabulated values unchanged).
+    Nothing is extrapolated: grid points outside ``[t_native[0], t_native[-1]]`` are
+    left out.
+
+    Parameters
+    ----------
+    t_native, q_native : sequence of float
+        Tabulated temperatures [K] (increasing) and partition function.
+    grid : sequence of float
+        Requested temperatures [K] (``Config.pf_grid()``).
+
+    Returns
+    -------
+    temperatures, q : list of float
+        The grid temperatures within the tabulated range and Q at them (may be empty).
+    """
+    t_native = np.asarray(t_native, dtype=float)
+    temps = [float(t) for t in grid if t_native[0] <= t <= t_native[-1]]
+    return temps, [float(v) for v in np.interp(temps, t_native, np.asarray(q_native, dtype=float))]
 
 
 #: Data files written per output format (``Config.output_format``: ``"par"``, ``"fits"``

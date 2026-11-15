@@ -47,8 +47,9 @@ download, about 330 GB as ``.par``). Before downloading, the number of transitio
 read from the dataset's ``.def.json``; above ``max_transitions`` the download stops with
 the expected size. ``--allow-large`` (Python: ``allow_large=True``) downloads it anyway.
 
-For HITRAN the partition-function grid is cut at the maximum temperature of TIPS for
-that isotopologue.
+The partition-function grid is cut to the temperature range of the source: for HITRAN
+the range of TIPS for that isotopologue, for ExoMol the range of the dataset's ``.pf``
+file (e.g. 1–2000 K for CH\ :sub:`3` AYYJ). Nothing is extrapolated.
 
 From Python
 -----------

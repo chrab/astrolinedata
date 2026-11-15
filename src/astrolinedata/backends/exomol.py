@@ -2,10 +2,11 @@
 
 ExoMol data is downloaded and converted with PyExoCross, the ExoMol conversion
 tool, and its output is used as is (intensities without abundance scaling,
-partition functions computed from the states file, broadening defaults and
-quantum-number fields as PyExoCross writes them). This module only calls
-PyExoCross, moves/renames the output, adds the line-count header to the .pf file
-and writes the metadata. The only PyExoCross options it chooses are the quantum
+broadening defaults and quantum-number fields as PyExoCross writes them). The
+partition function is the dataset's own ``.pf`` file, as ExoMol recommends (Tennyson
+et al. 2024, §2.8); PyExoCross computes the intensities with it too. This module only
+calls PyExoCross, moves/renames the output, puts Q(T) from the ``.pf`` file on the
+configured temperature grid and writes the metadata. The only PyExoCross options it chooses are the quantum
 numbers written into the four .par quanta fields (see :func:`select_quanta`).
 
 This module contains :class:`ExomolBackend`, the parsers of the ExoMol master file and
@@ -25,11 +26,11 @@ Data flow:
 * Download: PyExoCross downloads the dataset files (``.def.json``, ``.states.bz2``,
   ``.trans.bz2``, ...; with ``wget``) into the raw cache
   ``<cache>/exomol/<molecule>/<iso_slug>/<dataset>/`` (same layout as exomol.com).
-* Conversion: PyExoCross converts the line list to the HITRAN ``.par`` format and
-  computes the partition function, in a temporary directory
-  ``<cache>/exomol/_work/<iso_slug>__<dataset>/``. The ``.par`` is moved to the output
-  directory, the ``.pf`` gets the line-count header, and the ``.def.json`` is copied
-  next to them. PyExoCross output goes to log files in ``<cache>/exomol/logs/``
+* Conversion: PyExoCross converts the line list to the HITRAN ``.par`` format in a
+  temporary directory ``<cache>/exomol/_work/<iso_slug>__<dataset>/``. The ``.par`` is
+  moved to the output directory, the dataset's ``.pf`` is interpolated onto the
+  configured grid and written with the line-count header, and the ``.def.json`` is
+  copied next to them. PyExoCross output goes to log files in ``<cache>/exomol/logs/``
   (unless verbose).
 * Updates: the dataset version in the remote ``.def.json`` compared with the
   local one, plus changes of the recommended dataset in exomol.all.
@@ -46,8 +47,10 @@ from dataclasses import dataclass, replace
 from importlib.metadata import PackageNotFoundError, version as pkg_version
 from pathlib import Path
 
+import numpy as np
+
 from ..formats.par import check_par
-from ..formats.pf import add_count_header, read_pf
+from ..formats.pf import read_pf, write_pf
 from ..log import captured_output, logger
 from ..metadata import base_metadata, now_iso
 from ..net import DownloadError, cached_text, content_length, get_json, get_text
@@ -64,6 +67,7 @@ from .base import (
     nu_range_metadata,
     nu_range_suffix,
     selection_suffix,
+    tabulated_pf_on_grid,
 )
 
 #: ExoMol master file: all molecules and isotopologues with their recommended dataset.
@@ -526,6 +530,36 @@ def _pyexocross_version() -> str | None:
         return None
 
 
+def read_exomol_pf(path: Path) -> tuple[np.ndarray, np.ndarray]:
+    """Read an ExoMol ``.pf`` file: ``T Q(T) [W(T)]`` per line, no header.
+
+    Format of Tennyson et al. 2016, Table 23 (T in 1 K steps as a rule; a third
+    column, the cooling function, is ignored).
+
+    Parameters
+    ----------
+    path : pathlib.Path
+        The ``<iso_slug>__<dataset>.pf`` file of the raw cache.
+
+    Returns
+    -------
+    T, Q : numpy.ndarray
+        Temperatures [K] (increasing) and partition function.
+
+    Raises
+    ------
+    ValueError
+        If the file cannot be read, has fewer than two rows or T does not increase.
+    """
+    try:
+        data = np.loadtxt(path, usecols=(0, 1), ndmin=2)
+    except ValueError as exc:
+        raise ValueError(f"cannot read the ExoMol partition function {path}: {exc}") from exc
+    if data.shape[0] < 2 or np.any(np.diff(data[:, 0]) <= 0):
+        raise ValueError(f"{path}: needs at least two rows with increasing T")
+    return data[:, 0], data[:, 1]
+
+
 def trans_files(raw: Path, name: str) -> list[Path]:
     """Transition files of the current version of dataset ``name`` in ``raw``.
 
@@ -563,7 +597,7 @@ class ExomolBackend(Backend):
     ----------
     config : Config
         Configuration (:class:`~astrolinedata.config.Config`); this backend uses the
-        directories, the partition-function grid (``pf_tstep``, ``pf_tmax``), the
+        directories, the partition-function grid (``pf_tmin``, ``pf_tmax``, ``pf_tstep``), the
         output format and ``verbose``.
 
     Attributes
@@ -853,7 +887,7 @@ class ExomolBackend(Backend):
     def _raw_problem(self, iso: Isotopologue, nu_range: NuRange | None = None) -> str | None:
         """Why the cached raw data of ``iso`` is incomplete, or None if it is complete.
 
-        Complete means: ``.def.json`` and ``.states.bz2`` exist, and
+        Complete means: ``.def.json``, ``.states.bz2`` and ``.pf`` exist, and
 
         * without ``nu_range``: as many transition files of the current version
           (``<name>.trans.bz2`` or ``<name>__<lo>-<hi>.trans.bz2``) as the ``.def.json``
@@ -865,8 +899,9 @@ class ExomolBackend(Backend):
         def_path = raw / f"{iso.name}.def.json"
         if not def_path.is_file():
             return f"{def_path.name} missing"
-        if not (raw / f"{iso.name}.states.bz2").is_file():
-            return f"{iso.name}.states.bz2 missing"
+        for ext in ("states.bz2", "pf"):
+            if not (raw / f"{iso.name}.{ext}").is_file():
+                return f"{iso.name}.{ext} missing"
         files = trans_files(raw, iso.name)
         try:
             transitions = json.loads(def_path.read_text(encoding="utf-8"))["dataset"]["transitions"]
@@ -1036,11 +1071,12 @@ class ExomolBackend(Backend):
 
         PyExoCross runs in ``<cache_dir>/_work/<iso_slug>__<dataset>/`` (removed
         afterwards): ``pyexocross.conversion`` writes the HITRAN ``.par`` with the
-        quantum numbers chosen by :func:`select_quanta` and M/I = :data:`SPECIES_ID`,
-        and ``pyexocross.partition_functions`` computes Q(T) from the states file on the
-        grid ``pf_tstep, 2*pf_tstep, ..., pf_tmax`` [K]. The ``.par`` is moved to the
-        output directory unchanged, the ``.pf`` is written with the line-count header,
-        and the ``.def.json`` is copied next to them. Lines that are not 160 characters
+        quantum numbers chosen by :func:`select_quanta` and M/I = :data:`SPECIES_ID`.
+        The ``.par`` is moved to the output directory unchanged. The partition function
+        is the dataset's ``.pf`` file (:func:`read_exomol_pf`), interpolated linearly
+        onto the part of ``config.pf_grid()`` within its range (no extrapolation), as
+        ExoMol recommends; PyExoCross takes Q(296 K) for the intensities from the same
+        file. The ``.def.json`` is copied next to the output. Lines that are not 160 characters
         long are kept with a warning. Then the metadata (``abundance_scaled = False``,
         dataset version, mass and formula from the ``.def.json``, quanta layout,
         broadening defaults, references, ...) and the configured output format are
@@ -1071,17 +1107,12 @@ class ExomolBackend(Backend):
         FileNotFoundError
             If the raw data is not in the cache.
         ValueError
-            If ``config.pf_tstep`` or ``config.pf_tmax`` is not an integer (PyExoCross
-            needs integers), or no line is selected.
+            If the ``.pf`` file cannot be read or has no values on the configured
+            grid, or no line is selected.
         ImportError
             If PyExoCross is not installed.
         RuntimeError
-            If PyExoCross fails or does not write the ``.par`` or ``.pf`` file.
-
-        Notes
-        -----
-        PyExoCross starts the temperature grid at ``pf_tstep``; a different
-        ``config.pf_tmin`` is ignored with a warning.
+            If PyExoCross fails or does not write the ``.par`` file.
         """
         problem = self._raw_problem(iso, nu_range)
         if problem is not None:
@@ -1091,11 +1122,14 @@ class ExomolBackend(Backend):
         dl_path = raw / "astrolinedata_download.json"
         dl = json.loads(dl_path.read_text(encoding="utf-8")) if dl_path.is_file() else {}
 
-        tstep, tmax = self.config.pf_tstep, self.config.pf_tmax
-        if not float(tstep).is_integer() or not float(tmax).is_integer():
-            raise ValueError("PyExoCross needs integer partition_function.tstep and tmax")
-        if self.config.pf_tmin != tstep:
-            logger.warning("PyExoCross starts the temperature grid at tstep=%g K; tmin is ignored", tstep)
+        pf_file = raw / f"{iso.name}.pf"
+        t_native, q_native = read_exomol_pf(pf_file)
+        temps, q = tabulated_pf_on_grid(t_native, q_native, self.config.pf_grid())
+        if not temps:
+            raise ValueError(
+                f"{pf_file.name} covers {t_native[0]:g}-{t_native[-1]:g} K: no point of the "
+                "configured partition-function grid lies in it"
+            )
 
         work = self.cache_dir / "_work" / (iso.name + selection_suffix(nu_range, smin))
         if work.exists():
@@ -1127,20 +1161,20 @@ class ExomolBackend(Backend):
             with captured_output(log), warnings.catch_warnings():
                 warnings.simplefilter("ignore")
                 px.conversion(conversion_format="HITRAN", **common, **qn_options, **range_options)
-                px.partition_functions(ntemp=int(tstep), tmax=int(tmax), **common)
         except Exception as exc:
             raise RuntimeError(f"PyExoCross conversion failed for {iso.name}: {exc} (log: {log})") from exc
 
         src_par = work / "conversion" / "ExoMol2HITRAN" / f"{iso.name}.par"
-        src_pf = work / "partition" / f"{iso.name}.pf"
-        for src in (src_par, src_pf):
-            if not src.is_file():
-                raise RuntimeError(f"PyExoCross did not write {src} (log: {log})")
+        if not src_par.is_file():
+            raise RuntimeError(f"PyExoCross did not write {src_par} (log: {log})")
 
         paths = self.output_paths(iso, nu_range, smin)
         paths["par"].parent.mkdir(parents=True, exist_ok=True)
         shutil.move(src_par, paths["par"])
-        add_count_header(src_pf, paths["pf"])
+        # ExoMol's own format (F15.4, Tennyson et al. 2016, Table 23): the file's values
+        # are kept exactly; the FITS file gets the same numbers as the .pf
+        write_pf(paths["pf"], temps, q, fmt="{:8.1f} {:15.4f}")
+        temps, q = read_pf(paths["pf"])
         def_copy = paths["par"].with_name(f"{iso.name}.def.json")
         shutil.copyfile(raw / f"{iso.name}.def.json", def_copy)
         shutil.rmtree(work)
@@ -1155,8 +1189,6 @@ class ExomolBackend(Backend):
                 "%s: %d of %d lines are not 160 characters long (kept as written by PyExoCross)",
                 paths["par"], check.n_bad, check.n_lines,
             )
-        temps, q = read_pf(paths["pf"])
-
         dataset_info = definition.get("dataset", {})
         iso_info = definition.get("isotopologue", {})
         iso = replace(
@@ -1185,15 +1217,15 @@ class ExomolBackend(Backend):
                     "n_transitions_exomol": dataset_info.get("transitions", {}).get("number_of_transitions"),
                 },
                 "partition_function": {
-                    "source": "PyExoCross (computed from the ExoMol states file)",
-                    "tool_version": _pyexocross_version(),
+                    "source": "ExoMol .pf file of the dataset (interpolated linearly onto the grid)",
+                    "file": pf_file.name,
+                    "url": f"{DB_URL}/{iso.molecule}/{iso.iso_slug}/{iso.dataset}/{pf_file.name}",
                     "tmin": float(temps[0]),
                     "tmax": float(temps[-1]),
-                    "tstep": tstep,
+                    "tstep": self.config.pf_tstep,
                     "n": len(temps),
-                    "native_tmax": definition.get("partition_function", {}).get(
-                        "max_partition_function_temperature"
-                    ),
+                    "native_tmin": float(t_native[0]),
+                    "native_tmax": float(t_native[-1]),
                     "dataset_max_temperature": dataset_info.get("max_temperature"),
                 },
                 "download": {"date": dl.get("date"), "url": dl.get("url")},

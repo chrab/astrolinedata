@@ -265,10 +265,9 @@ Used for: the ExoMol download and the ExoMol → HITRAN conversion, and Q(T).
 
 ## Open points found while writing these notes
 
-- **ExoMol Q(T) source.**
-  - The `.pf` we write is PyExoCross's sum over the states file.
-  - ExoMol recommends the dataset's own `.pf` file. PyExoCross uses that file for S(296 K),
-    so the `.par` intensities and our `.pf` can rest on different Q.
+- **ExoMol Q(T) source (resolved 2026-11-15).** The code now uses the dataset's own `.pf`
+  file, as recommended; the earlier sum over the states file agreed within 1e-4 for
+  eight datasets (see `docs/design.md`, Partition functions).
 - **ExoMol broadening units.** cm⁻¹/bar (2016) vs atm (2024). PyExoCross copies the
   values unchanged into the HITRAN fields (cm⁻¹/atm), a difference of up to 1.3 %. It also
   uses fixed defaults (0.07 and 0.5) when no `.broad` file exists, not the `.def.json`

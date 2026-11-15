@@ -36,9 +36,10 @@ Status: draft, all design decisions made.
 ## Guiding rule for ExoMol
 
 **ExoMol data is converted with the ExoMol conversion tool (PyExoCross).** Whatever it does
-(intensities, abundance handling, partition functions, broadening defaults) is what we use
-for now. Our code only wraps it: it calls PyExoCross, moves and renames the output, adds
-the line-count header to the `.pf` and writes the metadata. It does not reimplement or
+(intensities, abundance handling, broadening defaults) is what we use for now. Our code
+only wraps it: it calls PyExoCross, moves and renames the output, writes the `.pf` from the
+dataset's own `.pf` file (see [Partition functions](#partition-functions)) and writes the
+metadata. It does not reimplement or
 correct the conversion. The only PyExoCross options we choose are which quantum numbers
 go into the `.par` quanta fields, and in which format (see
 [ExoMol quantum numbers](#exomol-quantum-numbers)).
@@ -109,7 +110,15 @@ Examples (leading blanks omitted): MgH/XAB global `X2SIGMA+  8` (state, v), loca
   one database with a `.pf` from another. Both files have the same name except for the
   extension. g_i is recorded in the metadata.
 - **Temperature grid:**
-  - ExoMol: 5–10000 K in 5 K steps, computed by PyExoCross.
+  - ExoMol: the `.pf` file of the dataset, as ExoMol recommends (Tennyson et al. 2024,
+    §2.8), interpolated linearly onto the grid (whole kelvins: the file values
+    unchanged) and cut at the file's T range (e.g. CH3/AYYJ 1–2000 K, SiO/SiOUVenIR
+    1–10000 K); written with the file's F15.4. PyExoCross computes the intensities in
+    the `.par` with Q(296 K) from the same file, so `.par` and `.pf` are consistent.
+    Summing the states file with PyExoCross instead (until 2026-11 the code did that)
+    gives the same values within 1e-5 for SiO, MgH, CS, HCN, OH, CH3 and within 1e-4
+    for NH3/CoYuTe and PH3/SAlTY (checked 2026-11-15), but extrapolated beyond the
+    dataset's temperature range.
   - HITRAN: the same grid, computed with HAPI. HAPI (TIPS_2025) does not extrapolate: it
     covers 1 K to an isotopologue-specific T_max (e.g. 5000 K for H2O, 9000 K for CO,
     6000 K for HF) and raises an error above. The grid therefore stops at T_max. The
@@ -129,7 +138,7 @@ Examples (leading blanks omitted): MgH/XAB global `X2SIGMA+  8` (state, v), loca
 | `both` | all of the above |
 
 The backends always produce the `.par` and `.pf` first (HITRAN records and PyExoCross
-output, unchanged). The FITS writer converts them afterwards, then the files not
+`.par` unchanged). The FITS writer converts them afterwards, then the files not
 requested are deleted. Files of another format left over from an earlier conversion are
 removed, so the directory always matches the `files` entry of the `.json`. The `.json`
 is always written: the library listing and the update check read it.

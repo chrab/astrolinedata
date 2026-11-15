@@ -146,6 +146,8 @@ def test_raw_cache_completeness(seeded_cache, monkeypatch):
     definition["dataset"]["transitions"]["number_of_transition_files"] = 3
     (raw / f"{iso.name}.def.json").write_text(json.dumps(definition))
     (raw / f"{iso.name}.states.bz2").write_bytes(b"")
+    assert be._raw_problem(iso) == f"{iso.name}.pf missing"  # PyExoCross needs it for S(296 K)
+    (raw / f"{iso.name}.pf").write_bytes(b"")
     for name in (f"{iso.name}__00000-01000.trans.bz2", f"{iso.name}_v2.trans.bz2"):  # v2: old version
         (raw / name).write_bytes(b"")
     assert be._raw_problem(iso) == "1 of 3 transition files"
@@ -232,6 +234,7 @@ def test_segments_for_a_wavenumber_range(seeded_cache, monkeypatch):
             raw.mkdir(parents=True, exist_ok=True)
             (raw / f"{iso.name}.def.json").write_text(json.dumps(definition))
             (raw / f"{iso.name}.states.bz2").write_bytes(b"")
+            (raw / f"{iso.name}.pf").write_bytes(b"")
             for url in seg_urls:  # as PyExoCross: the segments fully inside wn_range
                 a, b = map(int, url.split("__")[-1].split(".")[0].split("-"))
                 if a >= lo and b <= hi:
@@ -317,8 +320,14 @@ def test_convert_mgh_with_pyexocross(seeded_cache):
     assert meta["line_list"]["species_id"] == 991
     assert meta["files"]["def"] == "24Mg-1H__XAB.def.json"
     assert check_par(meta_path.with_suffix(".par")).ok
+    # Q(T) is the dataset's .pf file (1-5000 K) on the 5 K grid, not extrapolated
     t, q = read_pf(meta_path.with_suffix(".pf"))
-    assert t[0] == 5.0 and t[-1] == 10000.0 and len(t) == 2000
+    assert t[0] == 5.0 and t[-1] == 5000.0 and len(t) == 1000
+    raw_t, raw_q = exomol_mod.read_exomol_pf(be._raw_dir(iso) / "24Mg-1H__XAB.pf")
+    assert np.allclose(q, raw_q[4::5], rtol=1e-6)
+    pf_meta = meta["partition_function"]
+    assert pf_meta["source"].startswith("ExoMol .pf file") and pf_meta["file"] == "24Mg-1H__XAB.pf"
+    assert (pf_meta["native_tmin"], pf_meta["native_tmax"]) == (1.0, 5000.0)
     assert {r["key"] for r in meta["references"]} >= {"Tennyson2024", "Zhang2024"}
     assert not (be.cache_dir / "_work" / iso.name).exists()
     assert meta["formula_hitran"] == "24MgH"
@@ -352,7 +361,7 @@ def test_convert_mgh_with_pyexocross(seeded_cache):
         assert (h["DATABASE"], h["DATASET"], h["ISOTOPOL"], h["FORMULA"]) == ("exomol", "XAB", "24Mg-1H", "24MgH")
         assert (h["MOLEC_ID"], h["ISO_ID"], h["NLINES"]) == (99, 1, meta["n_lines"])
         assert h["ABUNSCAL"] is False and h["GLOBALID"] is None
-        assert data.pf_header["PFSOURCE"].startswith("PyExoCross")
+        assert data.pf_header["PFSOURCE"].startswith("ExoMol .pf file")
 
 
 @pytest.mark.skipif(not HAVE_PYEXOCROSS, reason="PyExoCross not installed")
