@@ -281,6 +281,13 @@ The update check relies on this metadata (see [Updates](#updates)).
       a blank field gives -1
     - `line_mixing_flag(n)`: one character
   - partition function: T and Q(T) arrays, with an interpolation routine
+- Layout: one array per field ("structure of arrays"), not an array of a per-line type.
+  Same memory (216 bytes per line either way), but loops over all lines that use a few
+  fields are 1.5–7 times faster (measured with gfortran -O3: only the used fields go
+  through the cache, and the loops vectorize); CFITSIO reads a column straight into its
+  array; ProDiMo also stores one array per field. For per-line work the module has
+  helpers: `ald_get_line` (one line as type `ald_line`), `ald_select_lines` (filter by
+  mask, reorder or pick by index, all fields kept in step) and `ald_sort_index`.
 - Empty broadening fields: with a fixed-format read (e.g. `F5.4`), Fortran silently turns
   a blank field into `0.0`, which cannot be told apart from a real zero (δ_air = 0 and
   n_air = 0 are legitimate values). The reader therefore reads each line into a

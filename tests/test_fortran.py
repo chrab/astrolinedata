@@ -174,3 +174,66 @@ def test_fortran_fits_reader_matches_python(tmp_path, cfitsio_libdir):
                [f"-L{libdir}", "-lcfitsio", f"-Wl,-rpath,{libdir}"])
     _check_output(out)
     assert out["iso1"] == "1"
+
+
+HELPER_DRIVER = """
+program test_helpers
+  use astrolinedata_reader
+  implicit none
+  type(ald_species) :: sp
+  type(ald_linelist) :: sel
+  type(ald_line) :: line
+  type(ald_line), allocatable :: all_lines(:)
+  integer :: ierr, i
+  character(len=256) :: msg
+  call ald_read_species('species', sp, ierr, msg)
+  if (ierr /= 0) stop 1
+
+  line = ald_get_line(sp%lines, 2)
+  print '(A,ES17.9)', 'line2_nu=', line%nu
+  print '(3A)', 'line2_ll=[', line%local_lower_quanta, ']'
+  print '(A,4L1,1X,A)', 'line2_has=', line%has_gamma_air, line%has_gamma_self, line%has_n_air, &
+                                      line%has_delta_air, line%line_mixing_flag
+  line = ald_get_line(sp%lines, 1)
+  print '(A,6(1X,I0))', 'line1_ierr=', line%ierr
+  all_lines = ald_get_line(sp%lines, [(i, i = 1, sp%lines%n)])
+  print '(A,I0,1X,L1)', 'all=', size(all_lines), all(all_lines%nu == sp%lines%nu)
+
+  sel = ald_select_lines(sp%lines, sp%lines%nu > 2000.0_ald_dp)
+  print '(A,I0,1X,ES17.9,1X,I0)', 'mask=', sel%n, sel%nu(1), sel%iso_id(1)
+  print '(3A)', 'mask_ll=[', sel%local_lower_quanta(1), ']'
+  sel = ald_select_lines(sp%lines, ald_sort_index(-sp%lines%nu))
+  print '(A,2ES17.9,1X,A)', 'sorted=', sel%nu, sel%line_mixing_flag(1)
+  print '(A,6(1X,I0))', 'sorted_ierr2=', sel%ierr(:, 2)
+  sel = ald_select_lines(sp%lines, sp%lines%nu < 0.0_ald_dp)
+  print '(A,I0)', 'none=', sel%n
+
+  print '(A,6(1X,I0))', 'sort=', ald_sort_index([3.0_ald_dp, 1.0_ald_dp, 2.0_ald_dp, 1.0_ald_dp, &
+                                                 5.0_ald_dp, 0.0_ald_dp])
+  print '(A,I0)', 'sort_empty=', size(ald_sort_index([real(ald_dp) ::]))
+end program test_helpers
+"""
+
+
+@pytest.mark.fortran
+def test_fortran_line_helpers(tmp_path):
+    """ald_get_line, ald_select_lines (mask and index) and ald_sort_index."""
+    _write_species(tmp_path)
+    write_fortran_module(tmp_path, fits=False)
+    (tmp_path / "driver.f90").write_text(HELPER_DRIVER)
+    out = _run(tmp_path, [MODULE_FILE, "driver.f90"])
+    assert float(out["line2_nu"]) == pytest.approx(2143.271)
+    assert out["line2_ll"] == "[" + "P 12".rjust(15) + "]"
+    assert out["line2_has"] == "TTTT W"
+    assert out["line1_ierr"] == "4 6 5 5 5 5"
+    assert out["all"] == "2 T"
+    n, nu, iso = out["mask"].split()
+    assert (n, iso) == ("1", "1") and float(nu) == pytest.approx(2143.271)
+    assert out["mask_ll"] == out["line2_ll"]
+    nu1, nu2, flag = out["sorted"].split()
+    assert float(nu1) == pytest.approx(2143.271) and float(nu2) == pytest.approx(1000.5)
+    assert flag == "W"  # the flag moved with its line
+    assert out["sorted_ierr2"] == "4 6 5 5 5 5"
+    assert out["none"] == "0"
+    assert out["sort"] == "6 2 4 3 1 5"  # stable: the two 1.0 keep their order
+    assert out["sort_empty"] == "0"

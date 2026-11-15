@@ -186,7 +186,9 @@ with `has_*` flags, `mol_id`, `iso_id`) these are the quanta strings
 `global_upper_quanta`, `global_lower_quanta`, `local_upper_quanta`, `local_lower_quanta`
 (raw 15-character fields), `ierr(6,n)` / `iref(6,n)` (codes for ν, S, γ_air, γ_self,
 n_air, δ_air; blank = -1) and `line_mixing_flag(n)`. Both readers give identical results
-for the same data.
+for the same data. Helpers for whole lines: `ald_get_line(lines, i)` (one line as type
+`ald_line`), `ald_select_lines(lines, mask_or_index)` (filter, sort or pick lines with all
+fields kept in step) and `ald_sort_index(values)`.
 
 ## Documentation
 

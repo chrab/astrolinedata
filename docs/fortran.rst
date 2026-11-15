@@ -140,6 +140,9 @@ uses). All arrays have ``n`` elements, ``ierr``/``iref`` have ``(ald_ncodes, n)`
 
 ``ald_partfunc``: ``n``, ``T(n)`` [K] (increasing) and ``Q(n)``.
 
+``ald_line``: one line, with the same component names as ``ald_linelist`` but scalars
+(``ierr(6)``, ``iref(6)``), see :ref:`fortran-whole-lines`.
+
 Routines
 --------
 
@@ -171,6 +174,52 @@ success, otherwise ``errmsg`` (optional) holds the reason.
        (optional) is ``.false.``; no extrapolation
    * - ``ald_allocate_lines(lines, n)``
      - allocate all arrays of a line list (for codes that fill one themselves)
+   * - ``ald_get_line(lines, i)``
+     - line ``i`` as one ``ald_line`` (see below)
+   * - ``ald_select_lines(lines, idx)``, ``ald_select_lines(lines, mask)``
+     - new ``ald_linelist`` with the selected lines (see below)
+   * - ``ald_sort_index(values)``
+     - permutation that sorts ``values`` in increasing order (stable)
 
 For the same data, the text and the FITS reader give identical contents of
 ``ald_species``.
+
+.. _fortran-whole-lines:
+
+Working with whole lines
+------------------------
+
+``ald_linelist`` stores one array per field. This is the fast layout for loops over
+all lines: a loop that uses ν, A, E″ and g′ reads only those four arrays, and the
+compiler can vectorize it. One element per line (an array of a line type, 216 bytes per
+line) needs the same memory, but such loops become 1.5 to 7 times slower, because every
+field of every line passes through the cache. The helpers below give the convenience of
+whole lines on top of the array layout; they keep all fields of a line together, so the
+arrays cannot get out of step.
+
+.. code-block:: fortran
+
+   type(ald_line) :: line
+   type(ald_line), allocatable :: all_lines(:)
+   type(ald_linelist) :: sel
+
+   line = ald_get_line(sp%lines, i)                ! one line: line%nu, line%A, ...
+
+   ! filter: lines in a wavenumber window, original order kept
+   sel = ald_select_lines(sp%lines, sp%lines%nu > 2000.0_ald_dp .and. &
+                                    sp%lines%nu < 2300.0_ald_dp)
+
+   ! sort by wavenumber (or by any other array, e.g. a computed line strength)
+   sel = ald_select_lines(sp%lines, ald_sort_index(sp%lines%nu))
+
+   ! pick lines by index (any order, repeats allowed)
+   sel = ald_select_lines(sp%lines, [5, 1, 3])
+
+   ! everything as an array of lines, if a code really wants that layout
+   all_lines = ald_get_line(sp%lines, [(i, i = 1, sp%lines%n)])
+
+``ald_get_line`` is elemental. Indices must lie in ``1 … lines%n`` (as for any array
+index; compile with bounds checking to catch mistakes). ``ald_sort_index`` is a stable
+merge sort (equal values keep their order); sorting 300 000 lines and selecting from
+them takes about 0.1 s.
+

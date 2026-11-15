@@ -19,6 +19,12 @@
 !>   if (ierr /= 0) stop trim(msg)
 !>   q = ald_pf_interp(sp%pf, 1500.0_ald_dp)
 !>
+!> The line list stores one array per field (fast loops over all lines). Helpers
+!> for working with whole lines:
+!>   line = ald_get_line(sp%lines, i)                              ! one line (type ald_line)
+!>   sel  = ald_select_lines(sp%lines, sp%lines%nu < 3000.0_ald_dp)  ! filter by mask
+!>   sel  = ald_select_lines(sp%lines, ald_sort_index(sp%lines%nu))  ! sort (or pick by index)
+!>
 !> Fortran 2008. Distributed with astrolinedata (MIT license).
 module astrolinedata_reader
   use, intrinsic :: iso_fortran_env, only: real64
@@ -57,6 +63,19 @@ module astrolinedata_reader
     logical, allocatable :: has_gamma_air(:), has_gamma_self(:), has_n_air(:), has_delta_air(:)
   end type ald_linelist
 
+  !> One line with the same fields as ald_linelist (see ald_get_line)
+  type, public :: ald_line
+    integer :: mol_id = -1, iso_id = -1
+    real(ald_dp) :: nu = 0, S = 0, A = 0, gamma_air = 0, gamma_self = 0, elower = 0
+    real(ald_dp) :: n_air = 0, delta_air = 0, gup = 0, glow = 0
+    logical :: has_gamma_air = .false., has_gamma_self = .false.
+    logical :: has_n_air = .false., has_delta_air = .false.
+    character(len=ald_quanta_len) :: global_upper_quanta = '', global_lower_quanta = ''
+    character(len=ald_quanta_len) :: local_upper_quanta = '', local_lower_quanta = ''
+    integer :: ierr(ald_ncodes) = -1, iref(ald_ncodes) = -1
+    character(len=1) :: line_mixing_flag = ' '
+  end type ald_line
+
   !> Partition function Q(T)
   type, public :: ald_partfunc
     integer :: n = 0
@@ -79,7 +98,12 @@ module astrolinedata_reader
   end type ald_species
 
   public :: ald_read_par, ald_read_pf, ald_read_kv, ald_read_species, ald_pf_interp
-  public :: ald_allocate_lines
+  public :: ald_allocate_lines, ald_get_line, ald_select_lines, ald_sort_index
+
+  !> New line list with the lines selected by an index array or a mask
+  interface ald_select_lines
+    module procedure select_by_index, select_by_mask
+  end interface ald_select_lines
 
 contains
 
@@ -136,6 +160,120 @@ contains
              lines%local_upper_quanta(n), lines%local_lower_quanta(n), &
              lines%ierr(ald_ncodes, n), lines%iref(ald_ncodes, n), lines%line_mixing_flag(n))
   end subroutine ald_allocate_lines
+
+  !> Line i of a line list as one ald_line (1 <= i <= lines%n). Elemental: an index
+  !> array gives an array of lines, e.g. ald_get_line(lines, [(i, i = 1, lines%n)]).
+  elemental function ald_get_line(lines, i) result(line)
+    type(ald_linelist), intent(in) :: lines
+    integer, intent(in) :: i
+    type(ald_line) :: line
+    line%mol_id = lines%mol_id(i)
+    line%iso_id = lines%iso_id(i)
+    line%nu = lines%nu(i)
+    line%S = lines%S(i)
+    line%A = lines%A(i)
+    line%gamma_air = lines%gamma_air(i)
+    line%gamma_self = lines%gamma_self(i)
+    line%elower = lines%elower(i)
+    line%n_air = lines%n_air(i)
+    line%delta_air = lines%delta_air(i)
+    line%gup = lines%gup(i)
+    line%glow = lines%glow(i)
+    line%has_gamma_air = lines%has_gamma_air(i)
+    line%has_gamma_self = lines%has_gamma_self(i)
+    line%has_n_air = lines%has_n_air(i)
+    line%has_delta_air = lines%has_delta_air(i)
+    line%global_upper_quanta = lines%global_upper_quanta(i)
+    line%global_lower_quanta = lines%global_lower_quanta(i)
+    line%local_upper_quanta = lines%local_upper_quanta(i)
+    line%local_lower_quanta = lines%local_lower_quanta(i)
+    line%ierr = lines%ierr(:, i)
+    line%iref = lines%iref(:, i)
+    line%line_mixing_flag = lines%line_mixing_flag(i)
+  end function ald_get_line
+
+  !> Lines idx(1), idx(2), ... of a line list, in that order, every field kept in step.
+  !> Use it to sort (with ald_sort_index), reorder or pick lines; all indices must be
+  !> in 1..lines%n (repeats are allowed).
+  function select_by_index(lines, idx) result(sel)
+    type(ald_linelist), intent(in) :: lines
+    integer, intent(in) :: idx(:)
+    type(ald_linelist) :: sel
+    call ald_allocate_lines(sel, size(idx))
+    if (size(idx) == 0) return
+    sel%mol_id = lines%mol_id(idx)
+    sel%iso_id = lines%iso_id(idx)
+    sel%nu = lines%nu(idx)
+    sel%S = lines%S(idx)
+    sel%A = lines%A(idx)
+    sel%gamma_air = lines%gamma_air(idx)
+    sel%gamma_self = lines%gamma_self(idx)
+    sel%elower = lines%elower(idx)
+    sel%n_air = lines%n_air(idx)
+    sel%delta_air = lines%delta_air(idx)
+    sel%gup = lines%gup(idx)
+    sel%glow = lines%glow(idx)
+    sel%has_gamma_air = lines%has_gamma_air(idx)
+    sel%has_gamma_self = lines%has_gamma_self(idx)
+    sel%has_n_air = lines%has_n_air(idx)
+    sel%has_delta_air = lines%has_delta_air(idx)
+    sel%global_upper_quanta = lines%global_upper_quanta(idx)
+    sel%global_lower_quanta = lines%global_lower_quanta(idx)
+    sel%local_upper_quanta = lines%local_upper_quanta(idx)
+    sel%local_lower_quanta = lines%local_lower_quanta(idx)
+    sel%ierr = lines%ierr(:, idx)
+    sel%iref = lines%iref(:, idx)
+    sel%line_mixing_flag = lines%line_mixing_flag(idx)
+  end function select_by_index
+
+  !> The lines where mask is .true. (size(mask) = lines%n), in their original order.
+  function select_by_mask(lines, mask) result(sel)
+    type(ald_linelist), intent(in) :: lines
+    logical, intent(in) :: mask(:)
+    type(ald_linelist) :: sel
+    integer :: i
+    sel = select_by_index(lines, pack([(i, i = 1, size(mask))], mask))
+  end function select_by_mask
+
+  !> Permutation that sorts values in increasing order (stable merge sort):
+  !> values(idx) is sorted. Example: ald_select_lines(lines, ald_sort_index(lines%nu)).
+  function ald_sort_index(values) result(idx)
+    real(ald_dp), intent(in) :: values(:)
+    integer, allocatable :: idx(:)
+    integer, allocatable :: tmp(:)
+    integer :: n, width, lo, mid, hi, i, j, k
+    n = size(values)
+    allocate(idx(n), tmp(n))
+    idx = [(i, i = 1, n)]
+    width = 1
+    do while (width < n)
+      lo = 1
+      do while (lo <= n)
+        mid = min(lo + width - 1, n)
+        hi = min(lo + 2 * width - 1, n)
+        i = lo
+        j = mid + 1
+        do k = lo, hi
+          if (j > hi) then
+            tmp(k) = idx(i)
+            i = i + 1
+          else if (i > mid) then
+            tmp(k) = idx(j)
+            j = j + 1
+          else if (values(idx(j)) < values(idx(i))) then
+            tmp(k) = idx(j)
+            j = j + 1
+          else
+            tmp(k) = idx(i)
+            i = i + 1
+          end if
+        end do
+        lo = hi + 1
+      end do
+      idx = tmp
+      width = 2 * width
+    end do
+  end function ald_sort_index
 
   !> Read ald_ncodes integer codes of the given width; blank -> -1.
   subroutine read_codes(field, width, codes, ios)
