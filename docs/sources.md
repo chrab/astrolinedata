@@ -294,6 +294,15 @@ with partner IDs reused for RADEX: 2 = p-H2O, 3 = o-H2O, 5 = CO (besides p-H2, o
 In EMAA files only the partner name identifies the partner. Database paper: Faure,
 Bacmann & Jacquot 2025, A&A 700, A266, doi:10.1051/0004-6361/202554403 (not local).
 
+- References in the file (EMAA's convention, adopted for all our NLTE output): dataset
+  DOI on line 2 (`-- EMAA_DATASET_DOI: 10.17178/EMAA_<species>_<type>_<id>`), the
+  spectroscopy reference on the NLEV line (`- ROTATION - Ref: ...`), the collision
+  reference on each partner line (`-- Ref: ...`).
+- Citation policy (<https://emaa.osug.fr/citation-policy>): original papers, dataset
+  DOIs, Faure et al. 2025 and doi:10.17178/EMAA.
+- No documented API; the pages use `/API/details/getColliders/<id>` (JSON) and a form
+  POST for the download. Details in `docs/design_nlte.md` §1.3.
+
 ## Open points found while writing these notes
 
 - **ExoMol Q(T) source (resolved 2026-11-15).** The code now uses the dataset's own `.pf`

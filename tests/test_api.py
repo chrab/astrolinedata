@@ -56,7 +56,7 @@ def test_search(seeded_cache):
     assert (hit.molecule, hit.dataset, hit.extra["recommended"]) == ("SiO", "EBJT", False)
     (co,) = ald.search("13C-16O", "hitran", config=seeded_cache)["hitran"]
     assert co.local_iso_id == 2
-    assert ald.search("99Si-16O", config=seeded_cache) == {"hitran": [], "exomol": [], "lamda": []}
+    assert ald.search("99Si-16O", config=seeded_cache) == {"hitran": [], "exomol": [], "lamda": [], "emaa": []}
 
 
 def _fake_fetch(monkeypatch):
@@ -104,3 +104,13 @@ def test_export_references_without_local_data(seeded_cache, tmp_path, monkeypatc
     monkeypatch.setenv("ASTROLINEDATA_OUTPUT_DIR", str(seeded_cache.output_dir))
     assert main(["refs", str(out)]) == 1
     assert "not written" in capsys.readouterr().out and not out.exists()
+
+
+def test_offline_tests_cannot_reach_the_network():
+    """conftest refuses real requests outside --network tests (leaks would go unnoticed)."""
+    import requests
+
+    from conftest import NetworkAccessError
+
+    with pytest.raises(NetworkAccessError, match="network access in an offline test"):
+        requests.get("https://hitran.org", timeout=1)

@@ -10,6 +10,8 @@ Each supported database is one subclass of :class:`~astrolinedata.backends.base.
 * :class:`~astrolinedata.backends.lamda.LamdaBackend` (``"lamda"``): NLTE data (levels,
   Einstein A, collision rates) from the Leiden Atomic and Molecular Database, based on
   :class:`~astrolinedata.backends.nlte.NlteBackend`.
+* :class:`~astrolinedata.backends.emaa.EmaaBackend` (``"emaa"``): NLTE data from EMAA
+  (Excitation of Molecules and Atoms for Astrophysics), same base class.
 
 This package re-exports the backend classes, the exceptions and
 :class:`~astrolinedata.backends.base.UpdateInfo`, and provides :data:`BACKENDS` and
@@ -20,6 +22,7 @@ from __future__ import annotations
 
 from ..config import Config
 from .base import Backend, DatasetChoiceError, NotFoundError, TooLargeError, UpdateInfo
+from .emaa import EmaaBackend
 from .exomol import ExomolBackend
 from .hitran import HitranBackend
 from .lamda import LamdaBackend
@@ -30,6 +33,7 @@ BACKENDS: dict[str, type[Backend]] = {
     "hitran": HitranBackend,
     "exomol": ExomolBackend,
     "lamda": LamdaBackend,
+    "emaa": EmaaBackend,
 }
 
 
@@ -40,7 +44,7 @@ def get_backend(database: str, config: Config) -> Backend:
     ----------
     database : str
         Database name, a key of :data:`BACKENDS` (``"hitran"``, ``"exomol"``,
-        ``"lamda"``); case is ignored.
+        ``"lamda"``, ``"emaa"``); case is ignored.
     config : Config
         Configuration passed to the backend (:class:`~astrolinedata.config.Config`).
 
@@ -67,4 +71,4 @@ def get_backend(database: str, config: Config) -> Backend:
     return cls(config)
 
 
-__all__ = ["BACKENDS", "Backend", "DatasetChoiceError", "ExomolBackend", "HitranBackend", "LamdaBackend", "NotFoundError", "TooLargeError", "UpdateInfo", "get_backend"]
+__all__ = ["BACKENDS", "Backend", "DatasetChoiceError", "EmaaBackend", "ExomolBackend", "HitranBackend", "LamdaBackend", "NotFoundError", "TooLargeError", "UpdateInfo", "get_backend"]

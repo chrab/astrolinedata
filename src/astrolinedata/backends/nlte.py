@@ -20,6 +20,7 @@ stays in the download cache. There is no FITS output for NLTE data. Design:
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, replace
 from pathlib import Path
 
@@ -200,5 +201,7 @@ def data_references(iso: Isotopologue, data: LamdaData) -> list[dict]:
     out = []
     for i, (doi, whats) in enumerate(by_doi.items(), 1):
         note = f"{iso.database} {iso.name}: {', '.join(dict.fromkeys(whats))}"
-        out.append(dataset_reference(f"{iso.database}_{iso.name}_{i}", doi, note))
+        # EMAA dataset DOIs (10.17178/EMAA_CO_Rotation_3d0e1a5c) name themselves
+        key = doi.split("/", 1)[1] if doi.startswith("10.17178/EMAA_") else f"{iso.database}_{iso.name}_{i}"
+        out.append(dataset_reference(re.sub(r"[^A-Za-z0-9_.:+-]", "_", key), doi, note))
     return out

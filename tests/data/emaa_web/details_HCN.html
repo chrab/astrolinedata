@@ -1,0 +1,553 @@
+<!DOCTYPE html>
+<html>
+    <head>
+        <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <title>Welcome to EMAA</title>
+        <link rel="stylesheet" href="https://emaa.osug.fr/static/css/main.css"/>
+        <script type="text/javascript">
+        <!-- 
+        document.addEventListener('DOMContentLoaded', (event) => { 
+            const icons = document.getElementById("icons");
+            const nav = document.querySelector("nav");
+            console.log("initializing"); 
+            icons.addEventListener("click", () => {
+            nav.classList.toggle("active");
+            });
+        })
+        -->
+        </script>
+        
+<script src="https://emaa.osug.fr/static/ext-js/polyfill.min.js"></script>
+<script id="MathJax-script" async src="https://emaa.osug.fr/static/ext-js/mathjax/tex-mml-chtml.js"></script>
+<script type="text/javascript">
+<!--
+    window.MathJax = {
+      tex: {
+        // inlineMath: [['$', '$'], ['\\(', '\\)']],
+        packages: {'[+]': ['mhchem']}
+      },
+      loader: {load: ['[tex]/mhchem']},
+    };
+-->
+</script>
+<script type="text/javascript">
+<!--
+/*var archive_button = document.getElementsByClassName('dropdown_button');
+function hide(event){ 
+    var archive_list = document.getElementsByClassName('dropdown_content');
+    archive_list.classList.remove('hide');
+}
+archive_button.onclick = hide(event)*/
+
+const NUP_TO_EUP = 1.4387768775039336
+const EMAA_DOI_PFX = "10.17178";
+
+/* check or uncheck formation(s) when a destruction is changed */
+function checkFormations(event) {
+    var dest_boxes = document.getElementById('destructors-list').querySelectorAll("input[type='checkbox']");
+    var count = 0;
+    for(const b of dest_boxes) {
+        count += (b.checked?1:0);
+    }
+    var form_boxes = document.getElementById('formations-list').querySelectorAll("input[type='checkbox']");
+    for(const b of form_boxes) {
+        b.checked = count!=0;
+    }
+}
+
+/* update options when transition type is selected */
+
+function checkCollisions(event) {
+    var all = document.getElementById("allCheckbox");
+    var coll_boxes = document.getElementById('colliders').querySelectorAll("input[type='checkbox']");
+    var count = 0;
+    var total = 0;
+    for(const b of coll_boxes) {
+        if (b.name=='colliders'){
+            total += 1;
+            count += (b.checked?1:0);
+            console.log(b, b.checked);
+            // unselect the all box if one of the items is un-checked
+            if (b.checked==false) all.checked=false;
+        }
+    }
+    console.log("collisions count :"+count);
+    // check the all box if all items are checked
+    if ((count==total)&&(all!==null)) all.checked=true;
+    else if (all===null) console.log('ERROR: all is null');
+    var submit_btn = document.querySelectorAll("button[name='action']");
+    /*var img_btn = document.querySelectorAll("img.btn");*/
+    for(var b of submit_btn) {
+        b.disabled = (count==0);
+
+        /*if (b.disabled){
+        img_btn.style.opacity = "30%";
+        }*/
+    }
+    // if (submit_btn.length != 1) {
+    //     console.log("too many buttons", submit_btn);
+    // } else {
+    //     submit_btn[0].disabled = (count==0);
+    // } 
+}
+
+function selectAll(event){
+    var all = document.getElementById("allCheckbox");
+    var colliders = document.getElementsByClassName('checkbox');
+    if(all.checked){
+        for (var i = 0; i < colliders.length; i++){
+            colliders[i].checked = this.checked;
+            
+        }
+    } else if(all.checked === false){
+        //console.log("all unchecked")
+        for (var i = 0; i < colliders.length; i++){
+            colliders[i].checked = false ;
+        }
+    }
+    checkCollisions(event);
+}
+
+function updateOptions(data) {
+    console.log(data);
+    e_levels = data.e_levels;
+    colliders = data.colliders;
+    var colliders_div = document.getElementById('colliders');
+    colliders_div.replaceChildren();
+    //to check all boxes
+    var d_all= document.createElement('div')
+    d_all.classList.add('collider');
+        var element = document.createElement('div');
+        element.classList.add('element');
+        element.setAttribute('id','selectAll')
+        var all = document.createElement('input');
+        all.setAttribute('type', 'checkbox');
+        /*all.setAttribute('name', 'colliders');*/
+        all.setAttribute('value', 'all');
+        all.setAttribute('id', 'allCheckbox');
+        all.addEventListener('change', selectAll);
+        
+        element.appendChild(all);
+    
+        var allLabel = document.createElement('label');
+        allLabel.setAttribute('for', 'allCheckbox');
+        allLabel.appendChild(new Text('all'));
+        element.appendChild(allLabel);
+        d_all.appendChild(element);
+        colliders_div.appendChild(d_all);
+
+    for(const c of colliders) {
+        //console.log(c);
+        var d = document.createElement('div');
+        d.classList.add('collider');
+        var element = document.createElement('div');
+        element.classList.add('element');
+        var cb = document.createElement('input');
+        cb.classList.add('checkbox');
+        cb.setAttribute('type', 'checkbox');
+        cb.setAttribute('name', 'colliders');
+        cb.setAttribute('value', c.code);
+        cb.setAttribute('id', c.code);
+        cb.addEventListener('change', checkCollisions);
+        element.appendChild(cb);
+        var sp = document.createElement('label');
+        sp.setAttribute('for', c.code);
+        sp.appendChild(new Text(c.chem));
+        element.appendChild(sp);
+        d.appendChild(element);
+        /* voila, ça devrait être ça */
+        n_up = Math.max(...c.e_up);
+        console.log("c.e_up = "+c.e_up);
+        console.log("n_up   = "+n_up);
+        i_up = e_levels[0].indexOf(n_up);
+        console.log("e_levels[0] = "+e_levels[0]);
+        console.log("i_up = "+i_up)
+        if (i_up == -1) {
+            console.log('collider', c);
+            console.log('unable to find element max(c.e_up) = \''+n_up+'\' in '+e_levels[0]);
+        } else {
+            e_up = e_levels[1][i_up];
+            e_up_k = (e_up*NUP_TO_EUP).toFixed(1)+" K";
+            var phys_data = document.createElement('div');
+            phys_data.classList.add('phys-data');
+            phys_data.appendChild(new Text(' Eup_max='+e_up_k+', T=['+Math.min(...c.temps)+' - '+Math.max(...c.temps)+' K] '));
+            d.appendChild(phys_data);
+        }
+        var links = document.createElement('div');
+        links.classList.add('links');
+      
+        var br = document.createElement('br');
+        var bibtex = document.createElement('a');
+        bibtex.setAttribute('href', c.bibtex);
+        bibtex.setAttribute('target', '_blank');
+        bibtex.classList.add('link')
+        bibtex.appendChild(new Text('BibTeX'));
+        links.appendChild(bibtex);
+        links.appendChild(br);
+        d.appendChild(links);
+        colliders_div.appendChild(d);
+        
+        var references = document.createElement('p');
+        var ref = document.createElement('a');
+        ref.setAttribute('href', c.doi);
+        ref.setAttribute('target', '_blank');
+        references.classList.add('reference');
+        /*ref.classList.add('link');*/
+        colliders_div.appendChild(references);
+        references.appendChild(ref);
+        ref.appendChild(new Text(c.ref));
+    }
+
+    if ((data.destructors !== undefined)&(data.destructors.length > 0)) {
+        var destructions = document.getElementById('destructors-list');
+        destructions.replaceChildren();
+        var d = document.createElement('div');
+        d.classList.add('header');
+        d.appendChild(new Text('Destructions'));
+        destructions.append(d);
+        for (const e of data.destructors) {
+            var d = document.createElement('div');
+            d.classList.add('destruction');
+            var element = document.createElement('div');
+            element.classList.add('element');
+            var cb = document.createElement('input');
+            cb.setAttribute('type', 'checkbox');
+            cb.setAttribute('name', 'destructors');
+            cb.setAttribute('value', e.code);
+            cb.setAttribute('id', e.code);
+            cb.addEventListener('change', checkFormations);
+            element.appendChild(cb);
+            var sp = document.createElement('label');
+            sp.setAttribute('for', e.code);
+            sp.appendChild(new Text(e.chem));
+            element.appendChild(sp);
+            d.appendChild(element);
+
+            var links = document.createElement('div');
+            links.classList.add('links');
+
+            var br = document.createElement('br');
+            var bibtex = document.createElement('a');
+            bibtex.setAttribute('href', e.bibtex);
+            bibtex.setAttribute('target', '_blank');
+            bibtex.classList.add('link')
+            bibtex.appendChild(new Text('BibTeX'));
+            links.appendChild(bibtex);
+            links.appendChild(br);
+            d.appendChild(links);
+            colliders_div.appendChild(d);
+
+            var references = document.createElement('p');
+            var ref = document.createElement('a');
+            ref.setAttribute('href', e.doi);
+            ref.setAttribute('target', '_blank');
+            references.classList.add('reference');
+            /*ref.classList.add('link');*/
+            colliders_div.appendChild(references);
+            references.appendChild(ref);
+            ref.appendChild(new Text(e.ref));
+        }
+    }
+
+    if ((data.formations !== undefined)&(data.formations.length > 0)) {
+        formations_div = document.getElementById('formations-list');
+        formations_div.replaceChildren()
+        var d = document.createElement('div');
+        d.classList.add('header');
+        d.appendChild(new Text('Formations'));
+        formations_div.append(d);
+        for (const e of data.formations) {
+            var d = document.createElement('div');
+            d.classList.add('formation');
+            var element = document.createElement('div');
+            element.classList.add('element');
+            var cb = document.createElement('input');
+            cb.setAttribute('type', 'checkbox');
+            cb.setAttribute('name', 'formations');
+            cb.setAttribute('value', e.code);
+            cb.setAttribute('id', e.code);
+            element.appendChild(cb);
+            var sp = document.createElement('label');
+            sp.setAttribute('for', e.code);
+            sp.appendChild(new Text(e.chem));
+            element.appendChild(sp);
+            d.appendChild(element);
+            
+            var links = document.createElement('div');
+            links.classList.add('links');
+
+           /* var doi = document.createElement('a');
+            doi.setAttribute('href', e.doi);
+            doi.setAttribute('target', '_blank');
+            doi.classList.add('link');
+            doi.appendChild(new Text('doi'));
+            links.appendChild(doi);
+            links.appendChild(new Text(' '))*/
+
+            var bibtex = document.createElement('a');
+            bibtex.setAttribute('href', e.bibtex);
+            bibtex.setAttribute('target', '_blank');
+            bibtex.classList.add('link')
+            bibtex.appendChild(new Text('BibTeX'));
+            links.appendChild(bibtex);
+            d.appendChild(links);
+            formations_div.appendChild(d)
+
+          
+            var references = document.createElement('p');
+            var ref = document.createElement('a');
+            ref.setAttribute('href', e.doi);
+            ref.setAttribute('target', '_blank');
+            references.classList.add('reference');
+            /*ref.classList.add('link');*/
+            colliders_div.appendChild(references);
+            references.appendChild(ref);
+            ref.appendChild(new Text(e.ref));
+        }
+    }
+
+    MathJax.typeset();
+}
+
+function selectTransitionType(event) {
+    console.log('selectFileUpload', event);
+    var doi_id = event.target.getAttribute('data-doi-id');
+    console.log(doi_id);
+    var doi_link = document.getElementById('doi-link');
+    doi_link.innerHTML = doi_id;
+    var url = 'https://doi.org/'+EMAA_DOI_PFX+'/'+doi_id;
+    doi_link.setAttribute('href', url);
+    var target = document.getElementsByName('target-search');
+    if (target.length != 1) return;
+    target = target[0];
+
+    var xhr = new XMLHttpRequest();
+    var url = '/API/details/getColliders/'+event.target.value;
+    console.log(url);
+
+    xhr.open('GET', url);
+    xhr.onload = function() {
+        if (xhr.status === 200) {
+            data = JSON.parse(xhr.responseText);
+            if (data.colliders) {
+                updateOptions(data)
+            }
+        } else console.log("xhr failed, returned", xhr.status)
+    };
+    xhr.send();
+}
+
+function toggleFilters(event) {
+    console.log("toggle filters", event.target.value);
+    if (event.target.value=='filter') 
+        filters.classList.remove('hidden-filters');
+    else
+        filters.classList.add('hidden-filters');
+}
+
+document.addEventListener('DOMContentLoaded', (event) => { 
+    console.log("initialize");
+
+    var hidden_stuff = document.getElementsByClassName('hidden');
+    for (const hs of hidden_stuff) hs.classList.remove('hidden');
+
+    var archives_button = document.getElementById('archives-button');
+    if (archives_button!==null) {
+        archives_button.addEventListener('click', (e) => {
+            var archives = document.getElementById("archives");
+            archives.classList.toggle('hide');
+            archives_button.classList.toggle('active'); 
+        });
+    }
+/*comment read more*/
+    var more_button = document.getElementById('read-more');
+    if (more_button!==null) {
+        more_button.addEventListener('click',(e)=>{
+        var comment_text = document.querySelector('.comment-text');
+            if (comment_text.classList.contains('more')){
+                comment_text.classList.remove('more');
+                more_button.innerHTML = 'read more<span class="material-icons">expand_more</span>';
+                }
+            else {
+                comment_text.classList.add('more');
+                more_button.innerHTML = 'read less<span class="material-icons">expand_less</span>';
+            }
+        });
+    }
+
+    var tr_type_rbs = document.getElementsByName('file-import');
+    for (const rb of tr_type_rbs) {
+        if (rb.checked===true) {
+            selectTransitionType({target: rb});
+        }
+        rb.addEventListener('change', selectTransitionType);
+    }
+
+    var send_modes = document.getElementsByName('send-mode');
+    for(const a of send_modes) 
+        a.addEventListener('change', toggleFilters);
+
+    checkCollisions(null);
+});
+-->
+</script>
+
+        
+<link rel="stylesheet" href="https://emaa.osug.fr/static/css/main.css"/>
+<link rel="stylesheet" href="https://emaa.osug.fr/static/css/details.css"/>
+
+ 
+    </head>
+    
+    <body>
+        <header>
+            <nav id="hdr-menu" class="">
+                 <div id="icons"></div>
+                <div id="logo">
+                    <a id="white_logo" href="https://emaa.osug.fr/"><img src="https://emaa.osug.fr/static/images/EMAA_blanc.png"></a>
+                </div>
+                <ul id="menu-link" class="show">
+                    <li ><a href="https://emaa.osug.fr/">Home</a></li>
+                    <li ><a href="https://emaa.osug.fr/species-list">List of targets</a></li>
+                    <li><a href="https://emaa.osug.fr/documentation">Documentation</a></li>
+                    <li><a href="https://emaa.osug.fr/citation-policy">Citation Policy</a></li>
+                    <li><a href="https://emaa.osug.fr/contact">Contact</a></li>
+                </ul>
+            </nav>
+             
+        </header>
+
+        <div id="container">
+            <main id="content">
+
+<a  href="https://emaa.osug.fr/species-list" class="material-icons back-arrow" title="back to list of tagrets">arrow_circle_left</a>
+<h1>Data for \(\ce{HCN}\) — <i>Hydrogen Cyanide</i></h1><hr/>
+<form method="POST">
+<input type="hidden" name="target-search" value="HCN"/>
+<div class="block" id="transition-types">
+    <h2>Please choose among the available transition type</h2>
+    
+        
+    <div class="trans-block">
+        <div class="trans">
+        <input class="file-import" type="radio" name="file-import" 
+            data-doi-id="EMAA_HCN_Hyperfine-hot_e3039704" id="EMAA_HCN_Hyperfine-hot_e3039704"
+         value="e3039704"/>    
+        <label for="EMAA_HCN_Hyperfine-hot_e3039704">Hyperfine-hot
+        &nbsp;(2025-08-04)</label>
+        <div class="links">
+        <a class="link" target="_blank" 
+            href="https://emaa.osug.fr/details-bibtex/171">BibTeX</a></div>
+        </div>
+        <p class="reference"><a 
+            href="https://emaa.osug.fr/details-doi/171
+            ">CDMS (May 2007) Müller et al. J. Mol. Struct. 742 215 (2005)</a></p>
+    </div>
+
+    
+        
+    <div class="trans-block">
+        <div class="trans">
+        <input class="file-import" type="radio" name="file-import" 
+            data-doi-id="EMAA_HCN_Rotation_47887cb9" id="EMAA_HCN_Rotation_47887cb9"
+         value="47887cb9"/>    
+        <label for="EMAA_HCN_Rotation_47887cb9">Rotation
+        &nbsp;(2021-09-18)</label>
+        <div class="links">
+        <a class="link" target="_blank" 
+            href="https://emaa.osug.fr/details-bibtex/171">BibTeX</a></div>
+        </div>
+        <p class="reference"><a 
+            href="https://emaa.osug.fr/details-doi/171
+            ">CDMS (May 2007) Müller et al. J. Mol. Struct. 742 215 (2005)</a></p>
+    </div>
+
+    
+        
+    <div class="trans-block">
+        <div class="trans">
+        <input class="file-import" type="radio" name="file-import" 
+            data-doi-id="EMAA_HCN_Hyperfine_73e9d7ef" id="EMAA_HCN_Hyperfine_73e9d7ef"
+         value="73e9d7ef"/>    
+        <label for="EMAA_HCN_Hyperfine_73e9d7ef">Hyperfine Structure
+        &nbsp;(2021-09-18)</label>
+        <div class="links">
+        <a class="link" target="_blank" 
+            href="https://emaa.osug.fr/details-bibtex/171">BibTeX</a></div>
+        </div>
+        <p class="reference"><a 
+            href="https://emaa.osug.fr/details-doi/171
+            ">CDMS (May 2007) Müller et al. J. Mol. Struct. 742 215 (2005)</a></p>
+    </div>
+
+    
+    
+    <noscript>
+        <button>next &gt;</button>
+    </noscript>
+</div>
+<div class="hidden">
+    <div class="block" id="colliders-list">
+        <h2>Please select collision partners</h2>
+        <div id="colliders">
+            <p>Please select one of the transition types above</p>
+        </div>
+    </div>
+    <div id="destructors-list" class="block"></div>
+    <div id="formations-list" class="block"></div>
+    <div class="block" id="mode-select">
+    <div>   <input type="radio" name="send-mode" value="all" checked="true"/> send all available data </div> 
+        
+    </div>
+    <div class="filters hidden-filters" id="filters">
+        <div id="levels-filter"></div>
+        <div id="temps-filter"></div>
+    </div>
+    
+    <h2>Comments</h2>
+    <div class="comment-box">
+        <div class="comment-text">
+    
+            <h4>Hyperfine-hot&nbsp;(2025-08-04)</h4>
+            <p>The 'Hyperfine-hot' dataset for para- and ortho-H<SUB>2</SUB> was computed with the scaled-infinite order sudden (s-IOS) approximation so that for low-temperature applications (<i>T</i>&#8804;30 K), the dataset from Magalhaes et al. (2018) (computed with the nearly exact recoupling method) is recommended. The s-IOS approximation was also employed for electrons.</p>
+    
+            <h4>Rotation&nbsp;(2021-09-18)</h4>
+            <p> In the case of collisions with water, the p-H<sub>2</sub>O and o-H<sub>2</sub>O projectiles are assumed to be thermalized at the kinetic temperature.</p>
+    
+        </div>
+        <div id="read-more"> read more<span class="material-icons">expand_more</span></div>
+    </div>
+    
+    <div class="btn-submit">
+        <button name="action" value="download">download file in radex format<span class="material-icons">file_download</span></button>
+        <button name="action" value="display" formtarget="_blank">display file in radex format<span class="material-icons">preview</span></button>
+    </div>
+    <div class="btn-submit">
+        <div>DOI link: <a id="doi-link" href=""></a></div>
+    </div>
+
+    <p id="citation">Please acknowledge the use of EMAA Database by citing the above original articles (BibTeX 
+    format available), and adding the following sentence in your publication:<br/>
+    This research has made use of spectroscopic and collisional data from the EMAA database 
+    (<a href="/">https://emaa.osug.fr</a> and <a href="https://doi.org/10.17178/EMAA">https://doi.org/10.17178/EMAA</a>). 
+</div>
+</form>
+
+
+</main>
+        </div>
+
+        <footer id="footer">
+                <div id="credits">
+                <div id="link-credits">
+                    <a href="https://emaa.osug.fr/credits">Credits / Acknowledgements</a>
+                    <a href="https://emaa.osug.fr/contact">Contact</a>
+                    <p>© OSUG - 2026<p>
+                    </div>
+                </div>
+            
+        </footer>
+    </body>
+</html>
+

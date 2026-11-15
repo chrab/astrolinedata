@@ -28,3 +28,8 @@ LAMDA
 -----
 
 .. automodule:: astrolinedata.backends.lamda
+
+EMAA
+----
+
+.. automodule:: astrolinedata.backends.emaa

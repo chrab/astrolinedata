@@ -56,8 +56,12 @@ def _iso_row(iso: Isotopologue) -> str:
         )
     if iso.database in ("lamda", "emaa"):  # NLTE data: spin isomer, variant, notes
         slug = f"{iso.spin_isomer}-{iso.iso_slug}" if iso.spin_isomer else (iso.iso_slug or "(not mapped)")
-        note = "; ".join(x for x in (iso.extra.get("variant"), iso.extra.get("label") and
-                                     f"LAMDA: {iso.extra['label']}") if x)
+        if iso.database == "emaa":
+            note = (f"{iso.extra['type']} ({iso.version})" if iso.extra.get("type")
+                    else "") + f"; EMAA: {iso.extra.get('species')}"
+        else:
+            note = "; ".join(x for x in (iso.extra.get("variant"), iso.extra.get("label") and
+                                         f"LAMDA: {iso.extra['label']}") if x)
         return f"{iso.molecule:10s} {slug:24s} {iso.dataset:16s} {note}"
     if iso.extra.get("recommended", True):
         note = "recommended"

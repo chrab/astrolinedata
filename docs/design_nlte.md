@@ -1,8 +1,9 @@
 # NLTE data: LAMDA and EMAA (proposal)
 
 Status: **proposal**, 2026-11-15, with the decisions of 2026-11-15 worked in (section 3).
-Implemented: step 1 (`formats/lamda.py`: reader, writer, comparison) and step 2
-(`backends/nlte.py`, `backends/lamda.py`, the table `backends/lamda_species.json`). Section 1 records what was found on the two websites and
+Implemented: step 1 (`formats/lamda.py`: reader, writer, comparison), step 2
+(`backends/nlte.py`, `backends/lamda.py`, the table `backends/lamda_species.json`) and
+step 3 (`backends/emaa.py`). Section 1 records what was found on the two websites and
 in the files, section 2 the design, section 3 the decisions.
 
 ## 1. Findings

@@ -22,7 +22,7 @@ Always use the `LINEDATA` conda env (Python 3.12 only, because of PyExoCross).
 ```bash
 conda activate LINEDATA
 poetry install --only-root        # editable install; deps are already in the conda env
-pytest                            # offline tests (~30 s, includes a real PyExoCross run)
+pytest                            # offline tests (~45 s, includes a real PyExoCross run; real HTTP requests fail)
 pytest --network                  # also hits hitran.org and exomol.com
 pytest --network --large          # plus the CH3 HITRAN/ExoMol comparison (~350 MB, 9 GB RAM)
 sphinx-build -W -b html docs docs/_build/html   # documentation (warnings are errors)
@@ -57,6 +57,9 @@ src/astrolinedata/
   backends/nlte.py  common base of the NLTE backends (.dat/.json/.kv output, metadata)
   backends/lamda.py LAMDA: catalogue = curated table backends/lamda_species.json + molecule
                     pages; versions = HTTP Last-Modified; updates incl. database.history
+  backends/emaa.py  EMAA: species names parsed (ortho-H2[18O]); datasets = transition types
+                    (rot, hfs, ...; archived: rot-<date>); undocumented JSON/POST interface;
+                    BibTeX via Crossref (keys get a DOI hash); updates incl. /whatsnew
   formats/lamda.py  LAMDA/RADEX files (NLTE: levels, A, collision rates): positional reader,
                     writer (EMAA-style "-- Ref:"), compare_lamda; design in docs/design_nlte.md
   metadata.py       .json and Fortran-friendly .kv files

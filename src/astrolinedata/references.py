@@ -133,6 +133,16 @@ REFERENCES: dict[str, dict] = {
   doi     = {10.1051/0004-6361/202554403},
 }""",
     },
+    "EMAA": {
+        "doi": "10.17178/EMAA",
+        "note": "EMAA database (dataset DOI requested by EMAA's citation policy)",
+        "bibtex": """@misc{EMAA,
+  title        = {{EMAA: Excitation of Molecules and Atoms for Astrophysics}},
+  howpublished = {\\url{https://emaa.osug.fr}},
+  note         = {Observatoire des Sciences de l'Univers de Grenoble (OSUG)},
+  doi          = {10.17178/EMAA},
+}""",
+    },
 }
 
 

@@ -34,6 +34,28 @@ def pytest_collection_modifyitems(config, items):
             item.add_marker(skip_fc)
 
 
+class NetworkAccessError(AssertionError):
+    """Raised for a real HTTP request in a test that is not marked ``network``."""
+
+
+@pytest.fixture(autouse=True)
+def _no_network(request, monkeypatch):
+    """Fail on any real HTTP request (requests) outside ``network`` tests.
+
+    The code catches network errors and falls back to cached data or warnings, so a
+    request that leaks into an offline test would otherwise go unnoticed. Tests that
+    serve pages themselves patch the functions above ``requests`` and are unaffected.
+    """
+    if request.node.get_closest_marker("network"):
+        return
+    import requests
+
+    def refuse(self, method, url, *args, **kwargs):
+        raise NetworkAccessError(f"network access in an offline test: {method} {url}")
+
+    monkeypatch.setattr(requests.Session, "request", refuse)
+
+
 @pytest.fixture(autouse=True)
 def _isolated_environment(monkeypatch, tmp_path):
     """Never read the user's config or write into the user's directories."""
@@ -89,6 +111,16 @@ def seeded_cache(config):
     for page in (DATA / "lamda_web").glob("*.html"):
         shutil.copy(page, lamda_web / page.name)
         os.utime(lamda_web / page.name)
+    emaa = config.cache_for("emaa")
+    (emaa / "details").mkdir(parents=True)
+    (emaa / "api").mkdir()
+    shutil.copy(DATA / "emaa_web" / "species-list.html", emaa / "species-list.html")
+    for species in ("CO", "HCN"):
+        shutil.copy(DATA / "emaa_web" / f"details_{species}.html", emaa / "details" / f"{species}.html")
+    for answer in (DATA / "emaa_web").glob("colliders_*.json"):
+        shutil.copy(answer, emaa / "api" / answer.name.removeprefix("colliders_"))
+    for p in emaa.rglob("*"):
+        os.utime(p)
     shutil.copy(DATA / "hitran_iso_meta.html", hitran / "iso_meta.html")
     shutil.copy(DATA / "exomol.all", exomol / "exomol.all")
     (exomol / "api").mkdir()
