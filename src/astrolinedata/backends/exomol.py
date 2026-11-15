@@ -1019,7 +1019,7 @@ class ExomolBackend(Backend):
         reports: list[UpdateInfo] = []
         try:
             text = get_text(MASTER_URL)
-            master_version, entries = parse_exomol_all(text)
+            _, entries = parse_exomol_all(text)
         except (DownloadError, ValueError) as exc:
             entries = []
             reports.append(UpdateInfo(database=self.name, title="Could not read exomol.all", details=str(exc)))

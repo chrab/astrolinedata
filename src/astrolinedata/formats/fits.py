@@ -743,7 +743,7 @@ def write_fits(
 
             text = json.dumps(meta, indent=1, ensure_ascii=True).encode("ascii")
             meta_rows = np.array([text], dtype=f"S{len(text)}")
-            _write_small_table(fh, "METADATA", (FitsColumn("JSON", f"{len(text)}A", f"S{len(text)}"),), meta_rows)
+            _write_small_table(fh, "METADATA", (FitsColumn("JSON", f"{len(text)}A", f"S{len(text)}", kind="text"),), meta_rows)
 
             lines_slot.finalize(fh, lines_header, datasum.total)
             mol_iso = stats.molecule_ids(par_path)

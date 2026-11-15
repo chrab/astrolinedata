@@ -41,7 +41,6 @@ from __future__ import annotations
 import math
 import os
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import Iterable, Mapping
 
 import numpy as np
@@ -92,24 +91,24 @@ def iso_code(iso: int) -> str:
     Parameters
     ----------
     iso : int
-        HITRAN local isotopologue id (1-35).
+        HITRAN local isotopologue id (1-36).
 
     Returns
     -------
     str
         ``'1'`` to ``'9'`` for 1-9, ``'0'`` for 10, ``'A'`` for 11, ``'B'`` for 12, ...,
-        ``'Y'`` for 35.
+        ``'Z'`` for 36.
 
     Raises
     ------
     ValueError
-        If ``iso`` is outside 1-35.
+        If ``iso`` is outside 1-36.
 
     See Also
     --------
     iso_number : The inverse conversion.
     """
-    if not 1 <= iso <= 35:
+    if not 1 <= iso <= 36:
         raise ValueError(f"isotopologue id {iso} cannot be written in the .par format")
     return "0" if iso == 10 else _ISO_CODES[iso] if iso < 10 else _ISO_CODES[iso - 1]
 
@@ -134,7 +133,7 @@ def iso_number(code: str) -> int:
     Raises
     ------
     ValueError
-        If ``code`` is not a digit or a letter.
+        If ``code`` is not a single digit or letter.
     """
     code = code.strip().upper()
     if code == "":
@@ -143,6 +142,8 @@ def iso_number(code: str) -> int:
         return 10
     if code.isdigit():
         return int(code)
+    if len(code) != 1 or code not in _ISO_CODES[10:]:  # 'A' (11) to 'Z' (36)
+        raise ValueError(f"invalid isotopologue code {code!r}")
     return _ISO_CODES.index(code) + 1
 
 
@@ -213,7 +214,7 @@ def format_par_line(rec: Mapping) -> str:
     KeyError
         If a required field is missing.
     ValueError
-        If a value does not fit into its field, or ``local_iso_id`` is outside 1-35.
+        If a value does not fit into its field, or ``local_iso_id`` is outside 1-36.
 
     See Also
     --------

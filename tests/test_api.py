@@ -91,3 +91,16 @@ def test_download_all_isotopologues_skips_unresolvable(seeded_cache, data_dir, m
     # nothing left to download: the first error is raised
     with pytest.raises(NotFoundError, match="NOPE"):
         ald.download("SiO", database="exomol", dataset="NOPE", all_isotopologues=True, config=seeded_cache)
+
+
+def test_export_references_without_local_data(seeded_cache, tmp_path, monkeypatch, capsys):
+    """No local data: nothing to cite, so no (empty) file is written."""
+    from astrolinedata.cli import main
+
+    out = tmp_path / "refs.bib"
+    assert ald.export_references(out, config=seeded_cache) == 0
+    assert not out.exists()
+    monkeypatch.setenv("ASTROLINEDATA_CACHE_DIR", str(seeded_cache.cache_dir))
+    monkeypatch.setenv("ASTROLINEDATA_OUTPUT_DIR", str(seeded_cache.output_dir))
+    assert main(["refs", str(out)]) == 1
+    assert "not written" in capsys.readouterr().out and not out.exists()

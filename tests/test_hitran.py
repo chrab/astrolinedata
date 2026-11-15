@@ -97,6 +97,9 @@ def test_find(seeded_cache):
     assert be.find("CO", "36").iso_slug == "13C-16O"  # AFGL code
     assert be.find("5").molecule == "CO"  # HITRAN molecule id
     assert be.find("co").molecule == "CO"
+    assert be.find("CO", dataset="hitran2024").dataset == "HITRAN2024"  # any case
+    with pytest.raises(NotFoundError):
+        be.find("CO", dataset="HITRAN2020")
     with pytest.raises(NotFoundError):
         be.find("XyZ")
     with pytest.raises(NotFoundError):
@@ -159,6 +162,28 @@ def test_convert_with_qfile(seeded_cache):
     t, q = read_pf(seeded_cache.output_dir / "hitran" / "CO" / "12C-16O__HITRAN2024.pf")
     assert q[0] == pytest.approx(2.5) and len(t) == 20
 
+    # an unreadable q file gives a clear error, not an IndexError
+    for text in ("", "<html>not found</html>\n", "  5  1.0\n"):
+        qfile.write_text(text)
+        with pytest.raises(ValueError, match="HITRAN q file"):
+            be.convert(iso)
+
+
+def test_download_failure_leaves_no_part_file(seeded_cache, monkeypatch):
+
+    be = get_backend("hitran", seeded_cache)
+    iso = be.find("CO")
+
+    def fail(url, tmp):
+        tmp.write_text("partial")
+        raise DownloadError("connection lost")
+
+    monkeypatch.setattr(hitran_mod, "_http_download", fail)
+    monkeypatch.setattr(hitran_mod, "DOWNLOAD_ATTEMPTS", 2)
+    with pytest.raises(DownloadError):
+        be.download(iso)
+    assert not list(be._lines_path(iso).parent.glob("*.part"))
+
 
 def test_output_formats(seeded_cache):
     pytest.importorskip("astropy")
@@ -195,7 +220,6 @@ def test_output_formats(seeded_cache):
 
 def test_check_updates_page_not_readable(seeded_cache, monkeypatch):
     """A failed fetch of hitran.org is reported as an item, as by the ExoMol backend."""
-    from astrolinedata.net import DownloadError
 
     be = get_backend("hitran", seeded_cache)
     iso = be.find("CO")

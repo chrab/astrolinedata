@@ -142,7 +142,8 @@ def export_bibtex(metadata: Iterable[dict], path: str | os.PathLike) -> int:
     """Write the deduplicated references of several metadata dicts to one ``.bib`` file.
 
     The ``references`` lists of all metadata dicts are merged; a reference whose
-    BibTeX key was already seen is skipped. An existing file is overwritten.
+    BibTeX key was already seen is skipped. An existing file is overwritten; if there
+    are no references, no file is written.
 
     Parameters
     ----------
@@ -161,5 +162,7 @@ def export_bibtex(metadata: Iterable[dict], path: str | os.PathLike) -> int:
     for meta in metadata:
         for ref in meta.get("references", []):
             seen.setdefault(ref["key"], ref["bibtex"])
+    if not seen:
+        return 0
     Path(path).write_text("\n\n".join(seen.values()) + "\n", encoding="utf-8")
     return len(seen)

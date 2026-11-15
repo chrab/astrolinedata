@@ -69,7 +69,8 @@ def cmd_list(args, cfg: Config) -> int:
     """Run ``astrolinedata list``: print the isotopologues or molecules of a database."""
     entries = api.list_species(args.database, args.molecule, refresh=args.refresh, config=cfg)
     if not entries:
-        print(f"nothing found for {args.molecule!r} in {args.database}")
+        where = f"for {args.molecule!r} " if args.molecule else ""
+        print(f"nothing found {where}in {args.database}")
         return 1
     if args.molecules:
         seen = dict.fromkeys(e.molecule for e in entries)
@@ -165,6 +166,9 @@ def cmd_updates(args, cfg: Config) -> int:
 def cmd_refs(args, cfg: Config) -> int:
     """Run ``astrolinedata refs``: write the BibTeX file of all local data."""
     n = api.export_references(args.output, args.db, config=cfg)
+    if n == 0:
+        print(f"no references found (no local data?); {args.output} not written")
+        return 1
     print(f"{n} references written to {args.output}")
     return 0
 

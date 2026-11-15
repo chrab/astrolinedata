@@ -408,7 +408,7 @@ class HitranBackend(Backend):
         -----
         AFGL codes up to 35 are read as local ids; use the iso slug for these.
         """
-        if dataset not in (None, EDITION):
+        if dataset is not None and str(dataset).upper() != EDITION.upper():
             raise NotFoundError(f"HITRAN only provides the dataset {EDITION}, not {dataset!r}")
         entries = self.list_species(str(molecule))
         if not entries:
@@ -468,17 +468,23 @@ class HitranBackend(Backend):
         logger.info("HITRAN %s: downloading lines ...", iso.iso_slug)
         dest.parent.mkdir(parents=True, exist_ok=True)
         tmp = dest.with_suffix(".part")
-        for attempt in range(1, DOWNLOAD_ATTEMPTS + 1):
-            try:
-                received, claimed = _http_download(url, tmp)
-                n_lines = _validate_lines(tmp, iso, received, claimed)
-                break
-            except _FatalDownloadError:
-                raise
-            except DownloadError as exc:
-                if attempt == DOWNLOAD_ATTEMPTS:
+        try:
+            for attempt in range(1, DOWNLOAD_ATTEMPTS + 1):
+                try:
+                    received, claimed = _http_download(url, tmp)
+                    n_lines = _validate_lines(tmp, iso, received, claimed)
+                    break
+                except _FatalDownloadError:
                     raise
-                logger.warning("HITRAN %s: %s; retrying (%d/%d)", iso.iso_slug, exc, attempt + 1, DOWNLOAD_ATTEMPTS)
+                except DownloadError as exc:
+                    if attempt == DOWNLOAD_ATTEMPTS:
+                        raise
+                    logger.warning(
+                        "HITRAN %s: %s; retrying (%d/%d)", iso.iso_slug, exc, attempt + 1, DOWNLOAD_ATTEMPTS
+                    )
+        except BaseException:
+            tmp.unlink(missing_ok=True)  # no partial download left in the cache
+            raise
         tmp.replace(dest)
         info = {"url": url, "date": now_iso(), "bytes": received, "n_lines": n_lines}
         info_path.write_text(json.dumps(info, indent=2) + "\n", encoding="utf-8")
@@ -554,7 +560,12 @@ class HitranBackend(Backend):
         url = iso.extra.get("q_url") or Q_URL.format(gid=iso.global_id)
         text = cached_text(url, self.cache_dir / "q" / f"q{iso.global_id}.txt", CATALOGUE_MAX_AGE_DAYS)
         rows = [line.split() for line in text.splitlines() if line.strip()]
-        data = np.array([[float(r[0]), float(r[1])] for r in rows if len(r) >= 2])
+        try:
+            data = np.array([[float(r[0]), float(r[1])] for r in rows if len(r) >= 2])
+        except ValueError as exc:
+            raise ValueError(f"cannot read the HITRAN q file {url}: {exc}") from exc
+        if data.shape[0] < 2:
+            raise ValueError(f"the HITRAN q file {url} has fewer than two T, Q rows")
         tmin, tmax = float(data[0, 0]), float(data[-1, 0])
         temps = [t for t in grid if tmin <= t <= tmax]
         q = [float(v) for v in np.interp(temps, data[:, 0], data[:, 1])]

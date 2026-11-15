@@ -40,8 +40,15 @@ RECORD = {
 
 def test_iso_codes():
     assert [iso_code(i) for i in (1, 9, 10, 11, 12)] == ["1", "9", "0", "A", "B"]
-    for i in range(1, 30):
+    for i in range(1, 37):
         assert iso_number(iso_code(i)) == i
+    assert iso_code(36) == "Z"
+    assert iso_number(" ") == 1 and iso_number("a") == 11
+    for bad in ("#", "AB"):
+        with pytest.raises(ValueError):
+            iso_number(bad)
+    with pytest.raises(ValueError):
+        iso_code(37)
 
 
 def test_format_par_line():
