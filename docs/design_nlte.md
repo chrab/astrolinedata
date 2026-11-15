@@ -1,7 +1,7 @@
 # NLTE data: LAMDA and EMAA (proposal)
 
 Status: **proposal**, 2026-11-15, with the decisions of 2026-11-15 worked in (section 3).
-Nothing of this is implemented. Section 1 records what was found on the two websites and
+Implemented: step 1 (`formats/lamda.py`: reader, writer, comparison). Section 1 records what was found on the two websites and
 in the files, section 2 the design, section 3 the decisions.
 
 ## 1. Findings
@@ -159,14 +159,20 @@ class LamdaData:
     line_freq: np.ndarray     # [GHz], NaN if not given
     line_eup: np.ndarray      # [K], NaN if not given
     collisions: list[CollisionSet]
-    notes: list[str]          # comment lines after the data
-    references: list[dict]    # role, text, doi (see 2.2)
-    source: dict              # database, url, version, retrieved
+    title: str                # rest of line 2 (description)
+    dataset_doi: str | None   # EMAA: "-- EMAA_DATASET_DOI:" on line 2
+    level_type: str           # EMAA: "ROTATION", ... on the NLEV line
+    level_reference: str      # EMAA: "Ref:" on the NLEV line
+    source: str               # written as "!SOURCE: ..." after the data
+    notes: list[str]          # lines after the data
 
-def read_lamda(path, partner_ids="lamda"|"name") -> LamdaData
+def read_lamda(path, partners="auto"|"id"|"name") -> LamdaData
 def write_lamda(data, path) -> None
-LamdaData.partner(name) -> CollisionSet
-CollisionSet.rate(T)      # linear in T inside the grid; outside: error or clamp (RADEX clamps)
+LamdaData.partner(name) -> CollisionSet       # any spelling: "pH2", "para-H2", ...
+LamdaData.select_partners(names) -> LamdaData
+LamdaData.references() -> list[dict]          # role, partner, text, dois
+CollisionSet.rate(T, clamp=False)             # linear in T; outside: ValueError, or clamp (RADEX)
+compare_lamda(a, b, match="auto", rtol=1e-6, atol=1e-3) -> LamdaDiff
 ```
 
 Arrays as in `read_par` (one array per field). **Parser rules:**

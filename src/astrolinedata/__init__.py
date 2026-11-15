@@ -39,6 +39,7 @@ from .api import (
 )
 from .config import Config, load_config
 from .formats.fits import fits_to_par, read_fits
+from .formats.lamda import compare_lamda, read_lamda, write_lamda
 from .species import Isotopologue
 
 __all__ = [
@@ -48,6 +49,7 @@ __all__ = [
     "backend",
     "check_updates",
     "clear_cache",
+    "compare_lamda",
     "datasets",
     "download",
     "export_references",
@@ -56,7 +58,9 @@ __all__ = [
     "load_config",
     "local_species",
     "read_fits",
+    "read_lamda",
     "resolve",
     "search",
     "write_fortran_module",
+    "write_lamda",
 ]

@@ -54,6 +54,8 @@ src/astrolinedata/
   formats/par.py    160-char .par writer/reader/checker (writer only for future sources/tests)
   formats/pf.py     .pf with line-count header
   formats/fits.py   FITS writer (streams the .par in chunks) and reader; layout in docs/design.md
+  formats/lamda.py  LAMDA/RADEX files (NLTE: levels, A, collision rates): positional reader,
+                    writer (EMAA-style "-- Ref:"), compare_lamda; design in docs/design_nlte.md
   metadata.py       .json and Fortran-friendly .kv files
   references.py     verified BibTeX entries (DOIs checked against doi.org)
   log.py            logging; captured_output() sends third-party output to log files

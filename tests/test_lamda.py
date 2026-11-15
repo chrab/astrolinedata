@@ -1,0 +1,302 @@
+"""LAMDA/RADEX files: reading (real LAMDA and EMAA files), writing, comparing."""
+
+import dataclasses
+import logging
+import subprocess
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from astrolinedata.formats.lamda import (
+    CollisionSet,
+    LamdaData,
+    compare_lamda,
+    partner_name,
+    read_lamda,
+    write_lamda,
+)
+
+DATA = Path(__file__).parent / "data"
+LAMDA = DATA / "lamda"
+EMAA_CO = DATA / "emaa" / "CO.Rotation.3d0e1a5c.radex"
+ALL_FILES = sorted(LAMDA.glob("*.dat")) + [EMAA_CO]
+
+
+def _same(a: LamdaData, b: LamdaData) -> bool:
+    """All values equal (NaN = NaN), notes excepted."""
+    arrays = ("level_energy", "level_g", "line_up", "line_low", "line_a", "line_freq", "line_eup")
+    if any(not np.array_equal(getattr(a, n), getattr(b, n), equal_nan=True) for n in arrays):
+        return False
+    scalars = ("molecule", "mass", "level_quanta", "title", "dataset_doi", "level_type", "level_reference")
+    if any(getattr(a, n) != getattr(b, n) for n in scalars) or len(a.collisions) != len(b.collisions):
+        return False
+    for c, d in zip(a.collisions, b.collisions):
+        if (c.partner, c.partner_id, c.reference) != (d.partner, d.partner_id, d.reference):
+            return False
+        if not all(np.array_equal(getattr(c, n), getattr(d, n)) for n in ("temperatures", "up", "low", "rates")):
+            return False
+    return True
+
+
+# ------------------------------------------------------------------- reading
+def test_read_emaa_file():
+    """EMAA: references in the file, partner IDs reused, so names decide."""
+    d = read_lamda(EMAA_CO)
+    assert (d.molecule, d.mass, d.n_levels, d.n_lines) == ("CO", 28.0, 14, 13)
+    assert d.dataset_doi == "10.17178/EMAA_CO_Rotation_3d0e1a5c" and d.title == ""
+    assert d.level_type == "ROTATION" and d.level_reference.startswith("CDMS (Oct. 2000) Müller")
+    assert d.level_energy[1] == 3.845033 and d.level_g[1] == 3.0 and d.level_quanta[1] == "1"
+    assert d.line_freq[0] == 115.2712018 and d.line_eup[0] == 5.532
+    assert d.partners == ["p-H2O", "o-H2O", "p-H2", "o-H2", "CO"]
+    assert [c.partner_id for c in d.collisions] == [2, 3, 2, 3, 5]  # IDs reused by EMAA
+    p = d.partner("para-H2")
+    assert p.reference == "Dagdigian MNRAS 514 2214 (2022) https://doi.org/10.1093/mnras/stac1430"
+    assert p.rates.shape == (p.n_transitions, len(p.temperatures))
+    refs = {(r["role"], r["partner"]): r["dois"] for r in d.references()}
+    assert refs[("dataset", None)] == ["10.17178/EMAA_CO_Rotation_3d0e1a5c"]
+    assert refs[("levels", None)] == ["10.1016/j.molstruc.2005.01.027"]
+    assert refs[("collisions", "p-H2")] == ["10.1093/mnras/stac1430"]
+    # by ID only, the H2O blocks would be taken for H2: the reason for partners="auto"
+    assert read_lamda(EMAA_CO, partners="id").partners == ["p-H2", "o-H2", "p-H2", "o-H2", "H"]
+
+
+def test_read_lamda_partners():
+    """LAMDA: partner from the ID; ProDiMo-style ' + <partner> ! <ref>' lines give clean refs."""
+    d = read_lamda(LAMDA / "catom.dat")
+    assert d.partners == ["H", "e", "H+", "He", "p-H2", "o-H2"]
+    assert d.partner("H").reference == "Launay & Roueff 1977"
+    hcn = read_lamda(LAMDA / "hcn@hfs.dat")
+    assert hcn.molecule == "HCN" and hcn.title.startswith("hyperfine structure up to J=8")
+    assert hcn.level_quanta[:2] == ["00_01", "01_01"]
+    # "1 H2 = HCN-pH2 collision data ...": LAMDA's ID (1 = H2) is what the format says
+    assert hcn.partners == ["H2"] and hcn.collisions[0].reference.startswith("H2 = HCN-pH2")
+    assert partner_name("Electrons") == "e" and partner_name("ortho-H2") == "o-H2"
+    assert partner_name("CO2") is None
+
+
+def test_read_quirks(caplog):
+    """Counts decide (as in RADEX/ProDiMo); surplus values and blocks are reported."""
+    with caplog.at_level(logging.WARNING, logger="astrolinedata"):
+        s = read_lamda(LAMDA / "s-h.dat")  # declares 20 temperatures, gives 25
+    h = s.partner("H")
+    assert len(h.temperatures) == 20 and h.rates.shape == (3, 20) and h.temperatures[-1] == 3000.0
+    assert "more than the 20 declared temperatures" in caplog.text
+    caplog.clear()
+    with caplog.at_level(logging.WARNING, logger="astrolinedata"):
+        o = read_lamda(LAMDA / "oatom@lique.dat")  # declares 5 partners, holds 6 blocks
+    assert len(o.collisions) == 5 and "e" not in o.partners
+    assert any("O + e" in line for line in o.notes)
+    assert "data lines after the last of the 5 declared" in caplog.text
+    c = read_lamda(LAMDA / "c+.dat")  # old rates commented out after the data
+    assert c.notes and all(line.lstrip().startswith("!") for line in c.notes if line.strip())
+    oh = read_lamda(LAMDA / "oh.dat")
+    assert oh.notes[0] == "!NOTES:"
+
+
+def test_read_errors(tmp_path):
+    bad = tmp_path / "short.dat"
+    bad.write_text("!MOLECULE\nCO\n!WEIGHT\n28.0\n!NLEV\n3\n1 0.0 1.0\n2 3.8 3.0\n")
+    with pytest.raises(ValueError, match="file ends before level 3"):
+        read_lamda(bad)
+    bad.write_text("!MOLECULE\nCO\n!WEIGHT\n28.0\n!NLEV\n2\n1 0.0 1.0\n3 3.8 3.0\n")
+    with pytest.raises(ValueError, match="expected level 2"):
+        read_lamda(bad)
+    with pytest.raises(ValueError, match="partners must be"):
+        read_lamda(EMAA_CO, partners="guess")
+
+
+# ------------------------------------------------------------------- writing
+@pytest.mark.parametrize("path", ALL_FILES, ids=lambda p: p.name)
+def test_round_trip(path, tmp_path):
+    """write -> read gives the same values; writing again gives the same text."""
+    d = read_lamda(path)
+    write_lamda(d, tmp_path / "a.dat")
+    d2 = read_lamda(tmp_path / "a.dat")
+    assert _same(d, d2)
+    assert not compare_lamda(d, d2)
+    write_lamda(d2, tmp_path / "b.dat")
+    assert (tmp_path / "a.dat").read_text() == (tmp_path / "b.dat").read_text()
+
+
+def test_written_layout(tmp_path):
+    """EMAA-style references on line 2, the NLEV line and the partner lines."""
+    d = read_lamda(EMAA_CO).select_partners(["p-H2", "o-H2"])
+    d.source = "https://emaa.osug.fr/details/CO, Rotation 2023-03-25, retrieved 2026-11-15"
+    write_lamda(d, tmp_path / "co.dat")
+    lines = (tmp_path / "co.dat").read_text().splitlines()
+    assert lines[1] == "CO -- EMAA_DATASET_DOI: 10.17178/EMAA_CO_Rotation_3d0e1a5c"
+    assert lines[5].startswith("14 - ROTATION - Ref: CDMS (Oct. 2000)")
+    partner_lines = [lines[i + 1] for i, line in enumerate(lines) if line == "!COLLISIONS BETWEEN"]
+    assert partner_lines == [
+        "2 CO + p-H2 -- Ref: Dagdigian MNRAS 514 2214 (2022) https://doi.org/10.1093/mnras/stac1430",
+        "3 CO + o-H2 -- Ref: Dagdigian MNRAS 514 2214 (2022) https://doi.org/10.1093/mnras/stac1430",
+    ]
+    assert lines[-1].startswith("!SOURCE: https://emaa.osug.fr/details/CO")
+    back = read_lamda(tmp_path / "co.dat")
+    assert back.source == d.source and back.partners == ["p-H2", "o-H2"]
+    # LAMDA file: partner identified by ID before, by name after normalising
+    cat = read_lamda(LAMDA / "catom.dat")
+    write_lamda(cat, tmp_path / "c.dat")
+    text = (tmp_path / "c.dat").read_text()
+    assert "\n5 C + H -- Ref: Launay & Roueff 1977\n" in text
+    assert read_lamda(tmp_path / "c.dat", partners="name").partners == cat.partners
+
+
+# ------------------------------------------------------------------- objects
+def test_rate_interpolation():
+    c = CollisionSet("p-H2", 2, np.array([10.0, 20.0, 40.0]), np.array([2, 3]), np.array([1, 1]),
+                     np.array([[1.0, 2.0, 4.0], [10.0, 10.0, 10.0]]))
+    assert np.allclose(c.rate(20.0), [2.0, 10.0])
+    assert np.allclose(c.rate(30.0), [3.0, 10.0])
+    with pytest.raises(ValueError, match="outside the p-H2 grid 10-40 K"):
+        c.rate(5.0)
+    assert np.allclose(c.rate(5.0, clamp=True), [1.0, 10.0])
+    assert np.allclose(c.rate(100.0, clamp=True), [4.0, 10.0])
+
+
+def test_partner_lookup():
+    d = read_lamda(EMAA_CO)
+    assert d.partner("oH2") is d.collisions[3]
+    with pytest.raises(KeyError, match="no collision partner 'He'"):
+        d.partner("He")
+    assert d.select_partners(["p-H2", "o-H2", "H"]).partners == ["p-H2", "o-H2"]
+
+
+# ------------------------------------------------------------------- comparing
+def _insert_level(d: LamdaData, pos: int, energy: float, g: float, quanta: str) -> LamdaData:
+    """Copy with a new level at 0-based position ``pos``; later levels are renumbered."""
+    def shift(x):
+        return np.where(x > pos, x + 1, x)
+
+    return dataclasses.replace(
+        d,
+        level_energy=np.insert(d.level_energy, pos, energy),
+        level_g=np.insert(d.level_g, pos, g),
+        level_quanta=d.level_quanta[:pos] + [quanta] + d.level_quanta[pos:],
+        line_up=shift(d.line_up),
+        line_low=shift(d.line_low),
+        collisions=[dataclasses.replace(c, up=shift(c.up), low=shift(c.low)) for c in d.collisions],
+    )
+
+
+def test_compare_identical_and_header():
+    d = read_lamda(EMAA_CO)
+    diff = compare_lamda(d, EMAA_CO)
+    assert not diff and diff.summary() == [] and diff.level_matching == "quanta"
+    other = dataclasses.replace(d, mass=29.0, dataset_doi=None)
+    assert compare_lamda(d, other).header == ["mass: 28.0 -> 29.0",
+                                              "dataset DOI: '10.17178/EMAA_CO_Rotation_3d0e1a5c' -> None"]
+
+
+def test_compare_inserted_level():
+    """An inserted level (renumbering) is one added level, not a change of everything."""
+    d = read_lamda(EMAA_CO)
+    e = _insert_level(d, 5, 50.0, 2.0, "X")
+    diff = compare_lamda(d, e)
+    assert diff.levels_added == ["X"] and not diff.levels_removed and not diff.levels_changed
+    assert not diff.lines_added and not diff.lines_removed and not diff.n_a_changed
+    assert not diff.partners and diff.n_levels == (14, 15)
+    assert "levels: 14 -> 15 (matched by quanta)" in diff.summary()
+    # by index, the renumbering looks like many changes
+    assert len(compare_lamda(d, e, match="index").levels_changed) > 5
+
+
+def test_compare_partners_rates_and_grid():
+    d = read_lamda(EMAA_CO).select_partners(["p-H2", "o-H2"])
+    p = d.partner("p-H2")
+    rates = p.rates.copy()
+    rates[0, 2] *= 1.1
+    t_new = np.append(p.temperatures, p.temperatures[-1] + 100.0)
+    rates = np.hstack([rates, rates[:, -1:]])
+    new_p = dataclasses.replace(p, temperatures=t_new, rates=rates)
+    h = CollisionSet("H", 5, np.array([10.0, 100.0]), np.array([2]), np.array([1]), np.array([[1e-10, 2e-10]]))
+    e = dataclasses.replace(d, collisions=[new_p, h])  # o-H2 removed, H added
+    diff = compare_lamda(d, e)
+    assert diff.partners_added == ["H"] and diff.partners_removed == ["o-H2"]
+    pd = diff.partners["p-H2"]
+    assert pd.temperatures_added == [t_new[-1]] and not pd.temperatures_removed
+    assert pd.n_rates_changed == 1 and pd.max_rate_change == pytest.approx(0.1)
+    assert pd.max_rate_change_at == f"1 -> 0 at {p.temperatures[2]:g} K"
+    text = "\n".join(diff.summary())
+    assert "new collision partner H" in text and "collision partner o-H2 removed" in text
+    assert "1 rates changed (max 0.1 relative" in text
+    assert diff.as_dict()["partners"]["p-H2"]["n_rates_changed"] == 1
+
+
+def test_compare_lines_and_energy_matching():
+    d = read_lamda(EMAA_CO)
+    a = d.line_a.copy()
+    a[3] *= 2
+    diff = compare_lamda(d, dataclasses.replace(d, line_a=a))
+    assert diff.n_a_changed == 1 and diff.max_a_change == pytest.approx(1.0)
+    # without quanta, levels are matched by energy and g
+    plain = dataclasses.replace(d, level_quanta=[""] * d.n_levels)
+    shifted = dataclasses.replace(plain, level_energy=plain.level_energy * (1 + 5e-6))
+    diff = compare_lamda(plain, shifted)  # within the matching tolerance, beyond rtol
+    assert diff.level_matching == "energy" and not diff.levels_added and not diff.lines_removed
+    assert len(diff.levels_changed) == d.n_levels - 1  # all but E = 0
+    with pytest.raises(ValueError, match="quanta are missing"):
+        compare_lamda(plain, shifted, match="quanta")
+
+
+# ------------------------------------------------------------------- Fortran readers
+RADEX_STYLE_READER = """\
+program radex_style
+  ! reads a LAMDA file the way RADEX does (list-directed reads, fixed positions)
+  implicit none
+  character(len=200) :: dummy, name
+  integer :: nlev, nlin, npart, ncol, ntemp, i, j, k, idx, iu, il, pid
+  real(8) :: amass, e, g, a, f, eu, asum, rsum
+  real(8), allocatable :: t(:), r(:)
+  open(11, file='data.dat', status='old')
+  read(11,*) dummy; read(11,*) name; read(11,*) dummy; read(11,*) amass
+  read(11,*) dummy; read(11,*) nlev; read(11,*) dummy
+  do i = 1, nlev
+    read(11,*) idx, e, g
+  end do
+  read(11,*) dummy; read(11,*) nlin; read(11,*) dummy
+  asum = 0
+  do i = 1, nlin
+    read(11,*) idx, iu, il, a, f, eu
+    asum = asum + a
+  end do
+  read(11,*) dummy; read(11,*) npart
+  rsum = 0
+  do j = 1, npart
+    read(11,*) dummy; read(11,*) pid; read(11,*) dummy; read(11,*) ncol
+    read(11,*) dummy; read(11,*) ntemp; read(11,*) dummy
+    allocate(t(ntemp), r(ntemp))
+    read(11,*) t
+    read(11,*) dummy
+    do k = 1, ncol
+      read(11,*) idx, iu, il, r
+      rsum = rsum + sum(r)
+    end do
+    write(*,'(a,i0,1x,i0,1x,i0)') 'partner ', pid, ncol, ntemp
+    deallocate(t, r)
+  end do
+  write(*,'(a,a)') 'name ', trim(name)
+  write(*,'(a,i0,1x,i0,1x,es24.16,1x,es24.16)') 'sums ', nlev, nlin, asum, rsum
+end program radex_style
+"""
+
+
+@pytest.mark.fortran
+def test_written_file_reads_like_radex(tmp_path):
+    """RADEX-style list-directed reads cope with the '-- Ref:' text and the notes."""
+    d = read_lamda(EMAA_CO).select_partners(["p-H2", "o-H2"])
+    d.notes = ["!NOTES", "!a note"]
+    write_lamda(d, tmp_path / "data.dat")
+    (tmp_path / "radex_style.f90").write_text(RADEX_STYLE_READER)
+    subprocess.run(["gfortran", "-o", "radex_style", "radex_style.f90"], cwd=tmp_path, check=True,
+                   capture_output=True)
+    out = subprocess.run(["./radex_style"], cwd=tmp_path, check=True, capture_output=True, text=True).stdout
+    lines = out.splitlines()
+    assert lines[:2] == [f"partner 2 {d.collisions[0].n_transitions} {len(d.collisions[0].temperatures)}",
+                         f"partner 3 {d.collisions[1].n_transitions} {len(d.collisions[1].temperatures)}"]
+    assert lines[2] == "name CO"
+    _, nlev, nlin, asum, rsum = lines[3].split()
+    assert (int(nlev), int(nlin)) == (14, 13)
+    assert float(asum) == pytest.approx(d.line_a.sum(), rel=1e-14)
+    assert float(rsum) == pytest.approx(sum(c.rates.sum() for c in d.collisions), rel=1e-14)

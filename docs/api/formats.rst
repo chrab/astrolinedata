@@ -18,3 +18,8 @@ FITS
 ----
 
 .. automodule:: astrolinedata.formats.fits
+
+LAMDA/RADEX files (NLTE data)
+-----------------------------
+
+.. automodule:: astrolinedata.formats.lamda
