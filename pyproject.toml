@@ -40,5 +40,6 @@ build-backend = "poetry.core.masonry.api"
 testpaths = ["tests"]
 markers = [
     "network: needs internet access (run with --network)",
+    "large: network test with a large download, minutes of run time (run with --network --large)",
     "fortran: needs gfortran on the PATH (the FITS reader test also needs CFITSIO)",
 ]

@@ -43,6 +43,8 @@ astrolinedata download SiO 28Si-16O           # ExoMol (iso slug), recommended d
 astrolinedata download SiO 28Si-16O --dataset EBJT
 astrolinedata download CO 13C-16O --db hitran # iso slug, but from HITRAN
 astrolinedata download SiO 28Si-16O --format fits  # one .fits file instead of .par/.pf/.kv
+astrolinedata download CH3 12C-1H3 --numin 0 --numax 2000  # only 0-2000 cm-1 (large ExoMol data)
+astrolinedata download CH3 12C-1H3 --numax 200 --smin 1e-28  # and only S(296 K) >= 1e-28
 astrolinedata datasets SiO                    # ExoMol datasets per isotopologue
 astrolinedata local                           # converted data on disk
 astrolinedata updates                         # changes since the downloads
@@ -70,6 +72,17 @@ PyExoCross uses) and is cached for 7 days.
 
 Add `-v` to see debug messages and the output of HAPI/PyExoCross/wget (otherwise
 it goes to log files in `<cache>/<database>/logs/`).
+
+**Large datasets and wavenumber ranges.** Some ExoMol datasets are huge (CH3/AYYJ: 2
+billion transitions, 18 GB download, ~330 GB as `.par`). Above `[exomol] max_transitions`
+(default 100 million) the download stops and shows the size; `--allow-large` overrides
+it. `--numin`/`--numax` [cm-1] convert only that wavenumber range: ExoMol downloads only
+the transition files (wavenumber segments) that overlap it, HITRAN selects it from the
+cached full list. The files get the range in their name (`12C-1H3__AYYJ__0-2000.par`).
+`--smin` [cm-1/(molecule cm-2)] keeps only lines with S(296 K) >= smin (S as in the line
+list: HITRAN with, ExoMol without natural abundance; files named `...__Smin1e-28.par`).
+The cutoff is at 296 K: it drops lines that are weak at room temperature but strong in
+hot gas.
 
 ## Python
 

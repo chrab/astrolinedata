@@ -14,6 +14,7 @@ Directory layout (see :class:`~astrolinedata.config.Config`):
 
 from __future__ import annotations
 
+import math
 import shutil
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
@@ -46,6 +47,100 @@ class TooLargeError(RuntimeError):
     Raised before a download (ExoMol: ``Config.exomol_max_transitions``). The message
     gives the size and how to proceed: a wavenumber range or ``allow_large``.
     """
+
+
+#: A wavenumber range ``(numin, numax)`` [cm-1]; ``numax`` may be ``math.inf``.
+NuRange = tuple[float, float]
+
+
+def make_nu_range(numin: float | None = None, numax: float | None = None) -> NuRange | None:
+    """Check a wavenumber selection and return it as ``(numin, numax)``.
+
+    Parameters
+    ----------
+    numin, numax : float or None, optional
+        Lower and upper limit [cm-1]. A missing limit means 0 or no upper limit.
+
+    Returns
+    -------
+    tuple of float or None
+        ``(numin, numax)`` with ``numax = math.inf`` if not given; None if neither
+        limit is given (no selection).
+
+    Raises
+    ------
+    ValueError
+        If ``numin < 0`` or ``numax <= numin``.
+    """
+    if numin is None and numax is None:
+        return None
+    lo = 0.0 if numin is None else float(numin)
+    hi = math.inf if numax is None else float(numax)
+    if lo < 0 or not hi > lo:
+        raise ValueError(f"wavenumber range needs 0 <= numin < numax (got {lo:g}, {hi:g})")
+    return lo, hi
+
+
+def nu_range_suffix(nu_range: NuRange | None) -> str:
+    """File-name suffix of a wavenumber selection, e.g. ``"__0-2000"``.
+
+    ``""`` without a selection; an open upper limit is written as ``inf``
+    (``"__1000-inf"``).
+    """
+    if nu_range is None:
+        return ""
+    lo, hi = nu_range
+    return f"__{lo:.10g}-{'inf' if math.isinf(hi) else format(hi, '.10g')}"
+
+
+def nu_range_metadata(nu_range: NuRange | None) -> list | None:
+    """The selection as stored in the metadata: ``[numin, numax]`` (None = open), or None."""
+    if nu_range is None:
+        return None
+    lo, hi = nu_range
+    return [lo, None if math.isinf(hi) else hi]
+
+
+def make_smin(smin: float | None) -> float | None:
+    """Check an intensity cutoff and return it as float (None = no cutoff).
+
+    ``smin`` is the lowest line intensity S to keep [cm-1/(molecule cm-2)] at the HITRAN
+    reference temperature 296 K, compared with the S column of the ``.par`` file as
+    the database gives it (HITRAN: scaled with the natural abundance; ExoMol: not
+    scaled).
+
+    Raises
+    ------
+    ValueError
+        If ``smin`` is not a positive finite number.
+    """
+    if smin is None:
+        return None
+    value = float(smin)
+    if not (value > 0 and math.isfinite(value)):
+        raise ValueError(f"smin must be a positive number (got {smin!r})")
+    return value
+
+
+def selection_suffix(nu_range: NuRange | None = None, smin: float | None = None) -> str:
+    """File-name suffix of a selection: :func:`nu_range_suffix` plus ``"__Smin<smin>"``.
+
+    For example ``"__0-2000__Smin1e-29"``; ``""`` without a selection.
+    """
+    suffix = nu_range_suffix(nu_range)
+    if smin is not None:
+        suffix += f"__Smin{smin:.4g}"
+    return suffix
+
+
+def describe_selection(nu_range: NuRange | None = None, smin: float | None = None) -> str:
+    """A selection in words for messages, e.g. ``"in 0-2000 cm-1 with S(296 K) >= 1e-29"``."""
+    parts = []
+    if nu_range is not None:
+        parts.append(f"in {nu_range_suffix(nu_range)[2:]} cm-1")
+    if smin is not None:
+        parts.append(f"with S(296 K) >= {smin:.4g}")
+    return " ".join(parts)
 
 
 #: Data files written per output format (``Config.output_format``: ``"par"``, ``"fits"``
@@ -230,13 +325,22 @@ class Backend(ABC):
             return None
         return new_log_path(self.cache_dir / "logs", tag)
 
-    def output_paths(self, iso: Isotopologue) -> dict[str, Path]:
+    def output_paths(
+        self, iso: Isotopologue, nu_range: NuRange | None = None, smin: float | None = None
+    ) -> dict[str, Path]:
         """Paths of all possible output files of one isotopologue.
 
         Parameters
         ----------
         iso : Isotopologue
             The isotopologue (:class:`~astrolinedata.species.Isotopologue`).
+        nu_range : tuple of float or None, optional
+            Wavenumber selection (:func:`make_nu_range`).
+        smin : float or None, optional
+            Intensity cutoff (:func:`make_smin`). A selection is added to the file
+            names (:func:`selection_suffix`, e.g.
+            ``12C-1H3__AYYJ__0-2000__Smin1e-29.par``), so it never overwrites the
+            full line list.
 
         Returns
         -------
@@ -247,8 +351,9 @@ class Backend(ABC):
             Nothing is created; which files are written depends on the output format
             (:data:`FORMAT_FILES`).
         """
-        stem = self.output_dir / iso.molecule_dir / iso.name
-        return {ext: stem.with_name(f"{iso.name}.{ext}") for ext in ("par", "pf", "json", "kv", "fits")}
+        name = iso.name + selection_suffix(nu_range, smin)
+        directory = self.output_dir / iso.molecule_dir
+        return {ext: directory / f"{name}.{ext}" for ext in ("par", "pf", "json", "kv", "fits")}
 
     def _write_outputs(
         self,
@@ -421,7 +526,7 @@ class Backend(ABC):
 
     # -------------------------------------------------------------- data flow
     @abstractmethod
-    def download(self, iso: Isotopologue, force: bool = False) -> None:
+    def download(self, iso: Isotopologue, force: bool = False, nu_range: NuRange | None = None) -> None:
         """Download the raw data of ``iso`` into the cache.
 
         Implementations store the raw data below :attr:`cache_dir` and do nothing if
@@ -433,6 +538,10 @@ class Backend(ABC):
             Isotopologue from :meth:`find`.
         force : bool, optional
             Download again even if the data is cached.
+        nu_range : tuple of float or None, optional
+            Wavenumber selection (:func:`make_nu_range`). A backend may download only
+            the raw data needed for it (ExoMol: the transition files of the range) or
+            everything (HITRAN).
 
         Raises
         ------
@@ -441,7 +550,7 @@ class Backend(ABC):
         """
 
     @abstractmethod
-    def convert(self, iso: Isotopologue) -> Path:
+    def convert(self, iso: Isotopologue, nu_range: NuRange | None = None, smin: float | None = None) -> Path:
         """Convert cached raw data to the common format. Returns the .json path.
 
         Implementations write the ``.par`` and ``.pf`` files to :meth:`output_paths`,
@@ -452,6 +561,14 @@ class Backend(ABC):
         ----------
         iso : Isotopologue
             Isotopologue whose raw data has been downloaded with :meth:`download`.
+        nu_range : tuple of float or None, optional
+            Wavenumber selection: only lines with ``numin <= nu <= numax`` are written,
+            to the file names of :meth:`output_paths` with this range; the metadata
+            records it as ``nu_range``.
+        smin : float or None, optional
+            Intensity cutoff (:func:`make_smin`): only lines with S(296 K) >= ``smin``
+            are written; the file names get it too and the metadata records it as
+            ``smin``.
 
         Returns
         -------
@@ -464,7 +581,13 @@ class Backend(ABC):
             If the raw data is not in the cache.
         """
 
-    def fetch(self, iso: Isotopologue, force: bool = False) -> Path:
+    def fetch(
+        self,
+        iso: Isotopologue,
+        force: bool = False,
+        nu_range: NuRange | None = None,
+        smin: float | None = None,
+    ) -> Path:
         """Download (if needed) and convert. Returns the .json metadata path.
 
         Calls :meth:`download` and then :meth:`convert`. If the output format includes
@@ -477,6 +600,11 @@ class Backend(ABC):
             Isotopologue from :meth:`find`.
         force : bool, optional
             Download again even if the raw data is cached.
+        nu_range : tuple of float or None, optional
+            Wavenumber selection (:func:`make_nu_range`), passed to :meth:`download`
+            and :meth:`convert`.
+        smin : float or None, optional
+            Intensity cutoff (:func:`make_smin`), passed to :meth:`convert`.
 
         Returns
         -------
@@ -492,8 +620,8 @@ class Backend(ABC):
             from ..formats.fits import _require_astropy
 
             _require_astropy()  # fail before a long download/conversion
-        self.download(iso, force=force)
-        return self.convert(iso)
+        self.download(iso, force=force, nu_range=nu_range)
+        return self.convert(iso, nu_range=nu_range, smin=smin)
 
     # ---------------------------------------------------------------- library
     def local_metadata(self) -> list[tuple[Path, dict]]:

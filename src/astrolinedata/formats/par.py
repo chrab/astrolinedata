@@ -281,6 +281,56 @@ def write_par(path: str | os.PathLike, records: Iterable[Mapping]) -> int:
     return n
 
 
+def filter_par(
+    src: str | os.PathLike,
+    dst: str | os.PathLike,
+    numin: float = 0.0,
+    numax: float = math.inf,
+    smin: float | None = None,
+) -> int:
+    """Copy the lines of a ``.par`` file with ``numin <= nu <= numax`` and ``sw >= smin``.
+
+    The lines are copied unchanged; blank lines are dropped.
+
+    Parameters
+    ----------
+    src, dst : str or os.PathLike
+        Input and output ``.par`` file (``dst`` is overwritten).
+    numin, numax : float, optional
+        Wavenumber limits [cm-1]; ``numax`` may be ``math.inf``. Default: all.
+    smin : float or None, optional
+        Lowest line intensity ``sw`` to keep [cm-1/(molecule cm-2)]. Default: no cutoff.
+
+    Returns
+    -------
+    int
+        Number of lines written.
+
+    Raises
+    ------
+    ValueError
+        If the wavenumber or intensity field of a line cannot be read.
+    """
+    fields = {name: (a, b) for name, a, b in PAR_FIELDS}
+    (na, nb), (sa, sb) = fields["nu"], fields["sw"]
+    n = 0
+    with open(src, encoding="ascii", newline="") as fin, open(dst, "w", encoding="ascii", newline="") as fout:
+        for lineno, line in enumerate(fin, 1):
+            if not line.strip():
+                continue
+            try:
+                nu = float(line[na:nb])
+                sw = float(line[sa:sb]) if smin is not None else 0.0
+            except ValueError:
+                raise ValueError(
+                    f"{src}: line {lineno}: cannot read the wavenumber or intensity {line[na:sb]!r}"
+                ) from None
+            if numin <= nu <= numax and (smin is None or sw >= smin):
+                fout.write(line)
+                n += 1
+    return n
+
+
 @dataclass
 class ParCheck:
     """Result of :func:`check_par`.

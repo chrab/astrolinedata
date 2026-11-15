@@ -343,13 +343,51 @@ The update check relies on this metadata (see [Updates](#updates)).
 
 ## Selection and filtering
 
-There is always one file per isotopologue. Not a priority now (**do not implement yet**):
+There is always one file per isotopologue and selection. Large ExoMol datasets need a
+selection: CH3/AYYJ has 2.06e9 transitions in 10 files (18 GB download, ~330 GB as
+`.par`), far beyond what can be converted or read on a normal machine.
 
-- wavenumber range (ν_min, ν_max)
-- intensity cutoff at a reference temperature
-- temperature range/grid for partition functions
-
-Large line lists (e.g. ExoMol H2O/POKAZATEL) will need these later.
+- **Size limit (implemented).** Before an ExoMol download the number of transitions is
+  read from the remote `.def.json`. Above `[exomol] max_transitions` (default 1e8) the
+  download stops with the size; `--allow-large` downloads anyway. With a wavenumber range
+  on a segmented dataset, the share of the range is estimated from the file sizes (HEAD
+  requests).
+- **Wavenumber range (implemented)**, `--numin/--numax` (`download(numin=, numax=)`):
+  - ExoMol, through PyExoCross: only the transition files (wavenumber segments
+    `<name>__<lo>-<hi>.trans.bz2`) that overlap the range are downloaded, and the
+    conversion keeps `numin <= nu <= numax` (`conversion_min_freq/max_freq`).
+    PyExoCross's download keeps only segments lying *fully inside* its `wn_range`, its
+    conversion reads all *overlapping* ones, so the download gets the outer limits of
+    the overlapping segments (from the ExoMol API file list).
+  - HITRAN: the whole line list is downloaded and cached (at most some 10 MB), the
+    records in the range are copied unchanged.
+  - The output files get the range in their name (`12C-1H3__AYYJ__0-2000.par`,
+    `__1000-inf` for an open upper limit), so a selection never overwrites the full
+    list; the metadata records `nu_range`.
+  - The raw cache is complete for a range if its segments cover the range (up to the
+    dataset's `max_wavenumber`) without a gap; for the full dataset all
+    `number_of_transition_files` must be there.
+- **Intensity cutoff (implemented)**, `--smin` (`download(smin=)`): only lines with
+  S(296 K) >= smin [cm⁻¹/(molecule cm⁻²)] are written, S as in the line list (HITRAN:
+  with the natural abundance; ExoMol: per molecule of the isotopologue).
+  - ExoMol, through PyExoCross (`conversion_threshold`): it computes S at 296 K with
+    the dataset's own Q(296 K) and drops the weaker lines chunk by chunk. The output is
+    small, but download, time and memory stay about the same (reading the states and
+    transitions dominates: CH3/AYYJ 0-200 cm⁻¹ took 16 min and 9 GB peak with and
+    without cutoff). It does not make large ranges feasible on a small machine.
+  - HITRAN: the records with `sw >= smin` are copied unchanged (`filter_par`).
+  - File names get `__Smin<smin>` (`12C-1H3__AYYJ__0-2000__Smin1e-29.par`); the metadata
+    records `smin`.
+  - Caveat: the cutoff is at 296 K. Lines from high lower-state energies are weak at
+    296 K but strong in hot gas (CH3, 0-200 cm⁻¹: at 1500 K ~100 000 ExoMol lines are
+    needed for 99% of the intensity, but only ~1400 have S(296 K) >= 1e-28). A cutoff
+    at a chosen temperature would be our own code (not implemented).
+  - With HITRAN's lowest S as cutoff the ExoMol list is close to HITRAN's (CH3/AYYJ
+    0-200 cm⁻¹ with smin = 9.884e-29: 1420 ExoMol vs 1140 HITRAN lines, total S within
+    10%, see the network test).
+- Not implemented yet:
+  - intensity cutoff at a chosen temperature (see above).
+  - temperature range/grid for partition functions beyond the config grid.
 
 ## Updates
 

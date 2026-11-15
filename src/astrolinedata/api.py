@@ -30,6 +30,7 @@ import re
 from pathlib import Path
 
 from .backends import BACKENDS, Backend, DatasetChoiceError, NotFoundError, UpdateInfo, get_backend
+from .backends.base import make_nu_range, make_smin
 from .backends.exomol import DatasetInfo
 from .config import Config, load_config
 from .fortran import write_fortran_module
@@ -305,6 +306,9 @@ def download(
     force: bool = False,
     output_format: str | None = None,
     allow_large: bool = False,
+    numin: float | None = None,
+    numax: float | None = None,
+    smin: float | None = None,
     config: Config | None = None,
 ) -> list[Path]:
     """Download isotopologues and convert them to the common format.
@@ -341,6 +345,20 @@ def download(
     allow_large : bool, optional
         Download ExoMol datasets with more transitions than
         ``config.exomol_max_transitions`` (default 100 million). Default: False.
+    numin, numax : float or None, optional
+        Wavenumber range [cm-1]: only lines with ``numin <= nu <= numax`` are
+        converted. ExoMol datasets split into wavenumber segments are downloaded only
+        for the range; HITRAN downloads the whole (small) line list and selects the
+        range. The output files get the range in their name, e.g.
+        ``12C-1H3__AYYJ__0-2000.par``. Default: no selection; a missing limit means
+        0 or no upper limit.
+    smin : float or None, optional
+        Intensity cutoff: only lines with S >= ``smin`` [cm-1/(molecule cm-2)] at
+        296 K are converted, S as in the line list (HITRAN: scaled with the natural
+        abundance; ExoMol: not scaled). The output becomes small, but for ExoMol the
+        whole range is still downloaded and read by PyExoCross (about the same time
+        and memory as without a cutoff). The file names get the cutoff, e.g.
+        ``12C-1H3__AYYJ__0-2000__Smin1e-29.par``. Default: no cutoff.
     config : Config or None, optional
         Configuration. Default: from :func:`~astrolinedata.config.load_config`.
 
@@ -358,7 +376,8 @@ def download(
         If ExoMol has several datasets for an isotopologue and none is recommended
         (with ``all_isotopologues``: only if no isotopologue is left to download).
     ValueError
-        If ``database`` or ``output_format`` is invalid.
+        If ``database``, ``output_format``, the wavenumber range or ``smin`` is
+        invalid, or no line is selected.
     ImportError
         If FITS output is requested and astropy is not installed.
     TooLargeError
@@ -372,6 +391,8 @@ def download(
     resolve : How the database is guessed.
     astrolinedata.formats.fits.read_fits : Read a ``.fits`` output file.
     """
+    nu_range = make_nu_range(numin, numax)
+    smin = make_smin(smin)
     cfg = _config(config)
     if output_format is not None:
         cfg = dataclasses.replace(cfg, output_format=output_format)
@@ -406,7 +427,7 @@ def download(
         isos = list(found.values())
     else:
         isos = [resolve(molecule, isotopologue, database, dataset=dataset, config=cfg)]
-    return [get_backend(iso.database, cfg).fetch(iso, force=force) for iso in isos]
+    return [get_backend(iso.database, cfg).fetch(iso, force=force, nu_range=nu_range, smin=smin) for iso in isos]
 
 
 def local_species(

@@ -77,7 +77,10 @@ docs/               Sphinx documentation (Read the Docs: .readthedocs.yaml, docs
   Docs. A new module needs an `automodule` entry in `docs/api/`; a user-visible change
   needs the matching user-guide page (`docs/*.rst`) updated, the Fortran page by hand.
 - Tests must not write outside `tmp_path`; `conftest.py` isolates config and directories.
-- Do not implement filtering (wavenumber range, intensity cutoff) yet (design decision).
+- Filtering: wavenumber range and intensity cutoff at 296 K (`smin`), for ExoMol through
+  PyExoCross (`conversion_min_freq/max_freq`, `conversion_threshold`), for HITRAN with
+  `filter_par`. No cutoff at another temperature yet (docs/design.md "Selection and
+  filtering").
 
 ## Gotchas found during development
 

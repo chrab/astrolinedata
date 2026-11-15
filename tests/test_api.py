@@ -64,7 +64,7 @@ def _fake_fetch(monkeypatch):
     from astrolinedata.backends.exomol import ExomolBackend
 
     fetched = []
-    monkeypatch.setattr(ExomolBackend, "fetch", lambda self, iso, force=False: fetched.append(iso.name) or iso.name)
+    monkeypatch.setattr(ExomolBackend, "fetch", lambda self, iso, force=False, nu_range=None, smin=None: fetched.append(iso.name) or iso.name)
     return fetched
 
 

@@ -11,7 +11,16 @@ FITS functions are not re-exported; import them from :mod:`astrolinedata.formats
 and ``astrolinedata.fits_to_par``).
 """
 
-from .par import PAR_FIELDS, PAR_LINE_LENGTH, ParCheck, check_par, format_par_line, read_par, write_par
+from .par import (
+    PAR_FIELDS,
+    PAR_LINE_LENGTH,
+    ParCheck,
+    check_par,
+    filter_par,
+    format_par_line,
+    read_par,
+    write_par,
+)
 from .pf import add_count_header, read_pf, write_pf
 
 __all__ = [
@@ -20,6 +29,7 @@ __all__ = [
     "ParCheck",
     "add_count_header",
     "check_par",
+    "filter_par",
     "format_par_line",
     "read_par",
     "read_pf",

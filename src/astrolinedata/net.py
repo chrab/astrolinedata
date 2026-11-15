@@ -88,6 +88,35 @@ def get_json(url: str, timeout: float = TIMEOUT):
         raise DownloadError(f"cannot fetch JSON from {url}: {exc}") from exc
 
 
+def content_length(url: str, timeout: float = TIMEOUT) -> int | None:
+    """Size of a remote file [bytes] from a HEAD request, without downloading it.
+
+    Parameters
+    ----------
+    url : str
+        The URL.
+    timeout : float, optional
+        Request timeout [s]. Default: :data:`TIMEOUT`.
+
+    Returns
+    -------
+    int or None
+        The ``Content-Length`` the server reports; None if it reports none.
+
+    Raises
+    ------
+    DownloadError
+        If the request fails or the server returns an HTTP error status.
+    """
+    try:
+        resp = requests.head(url, timeout=timeout, headers={"User-Agent": USER_AGENT}, allow_redirects=True)
+        resp.raise_for_status()
+    except requests.RequestException as exc:
+        raise DownloadError(f"cannot fetch {url}: {exc}") from exc
+    value = resp.headers.get("Content-Length")
+    return int(value) if value and value.isdigit() else None
+
+
 def cached_text(url: str, path: Path, max_age_days: float, refresh: bool = False) -> str:
     """Return the text at a URL, using a local file as cache.
 

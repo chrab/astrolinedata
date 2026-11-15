@@ -1,5 +1,7 @@
+import dataclasses
 import importlib.util
 import json
+import math
 import shutil
 from pathlib import Path
 
@@ -201,6 +203,66 @@ def test_size_limit_before_download(seeded_cache, monkeypatch):
             get_backend("exomol", cfg).download(iso)
 
 
+def test_segments_for_a_wavenumber_range(seeded_cache, monkeypatch):
+    """Only the transition files of the range are downloaded; the cache check follows the range."""
+    import math
+
+    from astrolinedata.backends import TooLargeError
+    from astrolinedata.backends.exomol import DatasetInfo
+
+    be = get_backend("exomol", seeded_cache)
+    iso = be.find("SiO", "29Si-16O")
+    base = f"https://www.exomol.com/db/SiO/29Si-16O/EBJT/{iso.name}"
+    seg_urls = [f"{base}__{lo:05d}-{lo + 1000:05d}.trans.bz2" for lo in range(0, 4000, 1000)]
+    info = DatasetInfo("EBJT", files=(f"{base}.states.bz2", *seg_urls))
+    assert [s[:2] for s in info.segments()] == [(0, 1000), (1000, 2000), (2000, 3000), (3000, 4000)]
+    monkeypatch.setattr(be, "_dataset_info", lambda iso: info)
+
+    raw = be._raw_dir(iso)
+    definition = {"dataset": {"transitions": {"number_of_transitions": 1000,
+                                              "number_of_transition_files": 4, "max_wavenumber": 4000.0}}}
+    calls = []
+
+    class FakePyExoCross:
+        @staticmethod
+        def download(**kwargs):
+            config = kwargs["species_info"]["SiO"]["29Si-16O"]
+            calls.append(config)
+            lo, hi = config.get("wn_range") or (0, math.inf)
+            raw.mkdir(parents=True, exist_ok=True)
+            (raw / f"{iso.name}.def.json").write_text(json.dumps(definition))
+            (raw / f"{iso.name}.states.bz2").write_bytes(b"")
+            for url in seg_urls:  # as PyExoCross: the segments fully inside wn_range
+                a, b = map(int, url.split("__")[-1].split(".")[0].split("-"))
+                if a >= lo and b <= hi:
+                    (raw / url.split("/")[-1]).write_bytes(b"")
+
+    monkeypatch.setattr(exomol_mod, "_pyexocross", lambda: FakePyExoCross)
+    monkeypatch.setattr(exomol_mod, "get_json", lambda url: definition)
+
+    # 500-1500 overlaps two segments: PyExoCross gets their outer limits
+    be.download(iso, nu_range=(500.0, 1500.0))
+    assert calls[-1]["wn_range"] == [0, 2000]
+    assert be._raw_problem(iso, (500.0, 1500.0)) is None
+    assert be._raw_problem(iso, (0.0, 2000.0)) is None
+    assert be._raw_problem(iso, (1500.0, 2500.0)) == "no transition file for 2000-2500 cm-1"
+    assert be._raw_problem(iso) == "2 of 4 transition files"  # the full dataset is not complete
+    be.download(iso, nu_range=(0.0, 2000.0))  # cached: nothing to do
+    assert len(calls) == 1
+    be.download(iso, nu_range=(1500.0, math.inf))  # up to the end of the data
+    assert calls[-1]["wn_range"] == [1000, 4000] and be._raw_problem(iso) is None
+    with pytest.raises(NotFoundError, match="cover 0-4000"):
+        be.download(iso, nu_range=(5000.0, 6000.0), force=True)
+
+    # size check: the share of the range is estimated from the file sizes
+    sizes = dict(zip(seg_urls, [100, 300, 600, 1000]))
+    monkeypatch.setattr(exomol_mod, "content_length", lambda url: sizes[url])
+    small = dataclasses.replace(seeded_cache, exomol_max_transitions=150)
+    with pytest.raises(TooLargeError, match="about 200 transitions"):  # 1000 * 400/2000
+        get_backend("exomol", small)._check_size(iso, info.segments(), info.segments()[:2])
+    get_backend("exomol", small)._check_size(iso, info.segments(), info.segments()[:1])  # 50: fine
+
+
 def test_select_quanta():
     mgh = json.loads((LOCAL_EXOMOL_DATA / "MgH/24Mg-1H/XAB/24Mg-1H__XAB.def.json").read_text())
     q = select_quanta(mgh)
@@ -309,3 +371,30 @@ def test_convert_sio_quanta_with_pyexocross(seeded_cache):
     j_low = [float(s) for s in lines["local_lower_quanta"]]
     assert all(j.is_integer() and 0 <= j <= 10 for j in j_up + j_low)
     assert all(abs(u - lo) == 1 for u, lo in zip(j_up, j_low))  # dipole: Delta J = +-1
+
+    # wavenumber selection: own file name, exactly the lines of the full file in the range
+    full = meta_path.with_suffix(".par").read_text().splitlines()
+    sel_path = be.fetch(iso, nu_range=(0.0, 100.0))
+    assert sel_path.name == "29Si-16O__EBJT__0-100.json"
+    selected = sel_path.with_suffix(".par").read_text().splitlines()
+    assert selected == [line for line in full if float(line[3:15]) <= 100.0]
+    assert 0 < len(selected) < len(full)
+    assert json.loads(sel_path.read_text())["nu_range"] == [0.0, 100.0]
+    assert meta_path.with_suffix(".par").read_text().splitlines() == full  # not overwritten
+    with pytest.raises(RuntimeError, match="No transitions found"):  # reported by PyExoCross
+        be.fetch(iso, nu_range=(20000.0, 30000.0))
+
+    # intensity cutoff (PyExoCross conversion_threshold): exactly the lines of the full
+    # file with S >= smin, in their own files
+    # (between two printed values: PyExoCross compares the unrounded S)
+    sw = sorted({float(line[15:25]) for line in selected})
+    k = len(sw) // 2
+    smin = float(f"{math.sqrt(sw[k - 1] * sw[k]):.6g}")
+    cut_path = be.fetch(iso, nu_range=(0.0, 100.0), smin=smin)
+    assert cut_path.name == f"29Si-16O__EBJT__0-100__Smin{smin:.4g}.json"
+    cut = cut_path.with_suffix(".par").read_text().splitlines()
+    assert cut == [line for line in selected if float(line[15:25]) >= smin]
+    assert 0 < len(cut) < len(selected)
+    assert json.loads(cut_path.read_text())["smin"] == smin
+    with pytest.raises(RuntimeError, match="No transitions found"):  # all below the cutoff
+        be.fetch(iso, smin=1.0)

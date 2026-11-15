@@ -38,6 +38,7 @@ Data flow:
 from __future__ import annotations
 
 import json
+import math
 import re
 import shutil
 import warnings
@@ -49,10 +50,21 @@ from ..formats.par import check_par
 from ..formats.pf import add_count_header, read_pf
 from ..log import captured_output, logger
 from ..metadata import base_metadata, now_iso
-from ..net import DownloadError, cached_text, get_json, get_text
+from ..net import DownloadError, cached_text, content_length, get_json, get_text
 from ..references import dataset_reference, reference
 from ..species import Isotopologue, molecule_dirname, molecule_matches
-from .base import Backend, DatasetChoiceError, NotFoundError, TooLargeError, UpdateInfo
+from .base import (
+    Backend,
+    DatasetChoiceError,
+    NotFoundError,
+    NuRange,
+    TooLargeError,
+    UpdateInfo,
+    describe_selection,
+    nu_range_metadata,
+    nu_range_suffix,
+    selection_suffix,
+)
 
 #: ExoMol master file: all molecules and isotopologues with their recommended dataset.
 MASTER_URL = "https://www.exomol.com/db/exomol.all"
@@ -85,12 +97,36 @@ class DatasetInfo:
     has_states : bool
         True if the dataset has a states file ``<iso_slug>__<dataset>.states.bz2``,
         which PyExoCross needs for the conversion.
+    files : tuple of str
+        File URLs of the dataset (``https://www.exomol.com/db/...``), as listed by the
+        API.
     """
 
     name: str
     description: str = ""
     recommended: bool = False
     has_states: bool = True  # PyExoCross needs <iso>__<dataset>.states.bz2
+    files: tuple[str, ...] = ()
+
+    def segments(self) -> list[tuple[float, float, str]]:
+        """Wavenumber segments of the transition files, sorted by wavenumber.
+
+        Returns
+        -------
+        list of tuple
+            ``(lo, hi, url)`` [cm-1] per file ``<name>__<lo>-<hi>.trans.bz2``; empty if
+            the transitions are in one file ``<name>.trans.bz2``.
+        """
+        out = []
+        for url in self.files:
+            m = _SEGMENT_RE.search(url)
+            if m and url.split("/")[-2] == self.name:
+                out.append((float(m.group(1)), float(m.group(2)), url))
+        return sorted(out)
+
+
+#: Wavenumber segment in a transition-file name: ``__<lo>-<hi>.trans.bz2``.
+_SEGMENT_RE = re.compile(r"__(\d+)-(\d+)\.trans\.bz2$")
 
 
 def parse_exomol_api(data: dict) -> dict[str, list[DatasetInfo]]:
@@ -117,9 +153,11 @@ def parse_exomol_api(data: dict) -> dict[str, list[DatasetInfo]]:
         for name, info in (iso_info.get("linelist") or {}).items():
             if not isinstance(info, dict):
                 continue  # e.g. "data type": "line list"
-            slug, has_states = None, False
+            slug, has_states, urls = None, False, []
             for f in info.get("files", []):
-                parts = str(f.get("url", "")).split("/")
+                url = str(f.get("url", ""))
+                urls.append(url if url.startswith("http") else f"https://www.{url}")
+                parts = url.split("/")
                 if len(parts) >= 6 and parts[-2] == name:
                     slug = parts[-3]
                     has_states = has_states or parts[-1] == f"{slug}__{name}.states.bz2"
@@ -131,6 +169,7 @@ def parse_exomol_api(data: dict) -> dict[str, list[DatasetInfo]]:
                     description=" ".join(str(info.get("description", "")).split()),
                     recommended=info.get("recommended") is True,
                     has_states=has_states,
+                    files=tuple(urls),
                 )
             )
     return out
@@ -811,13 +850,16 @@ class ExomolBackend(Backend):
         """Raw cache directory ``<cache_dir>/<molecule>/<iso_slug>/<dataset>``."""
         return self.cache_dir / iso.molecule / iso.iso_slug / iso.dataset
 
-    def _raw_problem(self, iso: Isotopologue) -> str | None:
+    def _raw_problem(self, iso: Isotopologue, nu_range: NuRange | None = None) -> str | None:
         """Why the cached raw data of ``iso`` is incomplete, or None if it is complete.
 
-        Complete means: ``.def.json`` and ``.states.bz2`` exist, and as many transition
-        files of the current version (``<name>.trans.bz2`` or
-        ``<name>__<lo>-<hi>.trans.bz2``) as the ``.def.json`` announces
-        (``number_of_transition_files``; at least one if it says nothing).
+        Complete means: ``.def.json`` and ``.states.bz2`` exist, and
+
+        * without ``nu_range``: as many transition files of the current version
+          (``<name>.trans.bz2`` or ``<name>__<lo>-<hi>.trans.bz2``) as the ``.def.json``
+          announces (``number_of_transition_files``; at least one if it says nothing);
+        * with ``nu_range``: the single transition file, or wavenumber segments that
+          cover the range up to the dataset's ``max_wavenumber`` without a gap.
         """
         raw = self._raw_dir(iso)
         def_path = raw / f"{iso.name}.def.json"
@@ -825,21 +867,56 @@ class ExomolBackend(Backend):
             return f"{def_path.name} missing"
         if not (raw / f"{iso.name}.states.bz2").is_file():
             return f"{iso.name}.states.bz2 missing"
-        n_files = len(trans_files(raw, iso.name))
+        files = trans_files(raw, iso.name)
         try:
             transitions = json.loads(def_path.read_text(encoding="utf-8"))["dataset"]["transitions"]
-            expected = int(transitions["number_of_transition_files"])
         except (ValueError, KeyError, TypeError):
+            transitions = {}
+        try:
+            top = min(nu_range[1], float(transitions["max_wavenumber"])) if nu_range else math.inf
+        except (KeyError, TypeError, ValueError):
+            top = math.inf
+        if nu_range is not None and files and not math.isinf(top):
+            if any(f.name == f"{iso.name}.trans.bz2" for f in files):
+                return None  # all transitions in one file
+            pos = nu_range[0]
+            for lo, hi in sorted((float(m.group(1)), float(m.group(2)))
+                                 for m in (_SEGMENT_RE.search(f.name) for f in files)):
+                if lo <= pos < hi:
+                    pos = hi
+            if pos < top:
+                return f"no transition file for {pos:.10g}-{top:.10g} cm-1"
+            return None
+        try:
+            expected = max(int(transitions["number_of_transition_files"]), 1)
+        except (KeyError, TypeError, ValueError):
             expected = 1
-        if n_files < max(expected, 1):
-            return f"{n_files} of {max(expected, 1)} transition files"
+        if len(files) < expected:
+            return f"{len(files)} of {expected} transition files"
         return None
 
-    def _check_size(self, iso: Isotopologue) -> None:
+    def _dataset_info(self, iso: Isotopologue) -> DatasetInfo | None:
+        """The API entry of the dataset of ``iso`` (file list); None if not available."""
+        try:
+            options = self.datasets(iso.molecule).get(iso.iso_slug, [])
+        except DownloadError as exc:
+            logger.warning("ExoMol %s: cannot read the dataset's file list (%s)", iso.name, exc)
+            return None
+        return next((d for d in options if d.name.casefold() == iso.dataset.casefold()), None)
+
+    def _check_size(
+        self,
+        iso: Isotopologue,
+        segments: list[tuple[float, float, str]] | None = None,
+        needed: list[tuple[float, float, str]] | None = None,
+    ) -> None:
         """Stop before downloading a dataset with more than ``exomol_max_transitions``.
 
         The number of transitions is read from the remote ``.def.json`` (a few kB). If
-        it cannot be read, a warning is logged and the download goes ahead.
+        it cannot be read, a warning is logged and the download goes ahead. If only
+        ``needed`` of the dataset's wavenumber ``segments`` are to be downloaded and
+        the whole dataset is above the limit, their share is estimated from the file
+        sizes (one HEAD request per transition file).
 
         Raises
         ------
@@ -855,14 +932,28 @@ class ExomolBackend(Backend):
         except (DownloadError, KeyError, TypeError, ValueError) as exc:
             logger.warning("ExoMol %s: cannot check the size before the download (%s)", iso.name, exc)
             return
-        if n > limit:
-            raise TooLargeError(
-                f"{iso.name} has {n:,} transitions (about {n * PAR_BYTES_PER_LINE / 1e9:,.0f} GB "
-                f"as .par), more than the limit of {limit:,} ([exomol] max_transitions). "
-                "Download it anyway with --allow-large (Python: allow_large=True)."
-            )
+        if n <= limit:
+            return
+        what = f"{iso.name} has {n:,} transitions"
+        if segments and needed and len(needed) < len(segments):
+            try:
+                sizes = {url: content_length(url) for _, _, url in segments}
+            except DownloadError as exc:
+                logger.warning("ExoMol %s: cannot read the file sizes (%s)", iso.name, exc)
+                sizes = {}
+            if sizes and None not in sizes.values():
+                n = round(n * sum(sizes[u] for _, _, u in needed) / sum(sizes.values()))
+                if n <= limit:
+                    return
+                what = (f"the selected transition files of {iso.name} hold about {n:,} transitions "
+                        "(estimated from the file sizes)")
+        raise TooLargeError(
+            f"{what} (about {n * PAR_BYTES_PER_LINE / 1e9:,.0f} GB as .par), more than the limit "
+            f"of {limit:,} ([exomol] max_transitions). Select a wavenumber range (--numin/--numax), "
+            "or download it anyway with --allow-large (Python: allow_large=True)."
+        )
 
-    def download(self, iso: Isotopologue, force: bool = False) -> None:
+    def download(self, iso: Isotopologue, force: bool = False, nu_range: NuRange | None = None) -> None:
         """Download the raw ExoMol data of ``iso`` with PyExoCross into the cache.
 
         PyExoCross (``pyexocross.download``, which uses ``wget``) fetches the dataset
@@ -892,13 +983,33 @@ class ExomolBackend(Backend):
             If PyExoCross fails or the raw data is still incomplete afterwards.
         """
         raw = self._raw_dir(iso)
-        problem = self._raw_problem(iso)
+        problem = self._raw_problem(iso, nu_range)
         if problem is None and not force:
             logger.info("ExoMol %s: using cached data %s", iso.name, raw)
             return
         if problem is not None and raw.is_dir() and any(raw.iterdir()):
             logger.info("ExoMol %s: cache incomplete (%s), downloading again", iso.name, problem)
-        self._check_size(iso)
+        config: dict = {"dataset": [iso.dataset]}
+        segments = needed = None
+        if nu_range is not None:
+            info = self._dataset_info(iso)
+            segments = info.segments() if info else []
+            if segments:
+                lo, hi = nu_range
+                needed = [s for s in segments if s[0] < hi and s[1] > lo]
+                if not needed:
+                    raise NotFoundError(
+                        f"{iso.name} has no transitions in {nu_range_suffix(nu_range)[2:]} cm-1 (its "
+                        f"transition files cover {segments[0][0]:.10g}-{segments[-1][1]:.10g} cm-1)"
+                    )
+                # PyExoCross keeps the segments lying fully inside wn_range, so pass the
+                # outer limits of all segments that overlap the selection
+                config["wn_range"] = [needed[0][0], needed[-1][1]]
+                logger.info(
+                    "ExoMol %s: %d of %d transition files needed for %s cm-1",
+                    iso.name, len(needed), len(segments), nu_range_suffix(nu_range)[2:],
+                )
+        self._check_size(iso, segments, needed)
         px = _pyexocross()
         log = self.log_path(f"download_{iso.name}")
         logger.info("ExoMol %s: downloading with PyExoCross ...", iso.name)
@@ -908,19 +1019,19 @@ class ExomolBackend(Backend):
                 px.download(
                     database="ExoMol",
                     file_path=str(self.cache_dir) + "/",
-                    species_info={iso.molecule: {iso.iso_slug: {"dataset": [iso.dataset]}}},
+                    species_info={iso.molecule: {iso.iso_slug: config}},
                     download=True,
                 )
         except Exception as exc:
             raise DownloadError(f"PyExoCross download failed for {iso.name}: {exc} (log: {log})") from exc
-        problem = self._raw_problem(iso)
+        problem = self._raw_problem(iso, nu_range)
         if problem is not None:
             raise DownloadError(f"ExoMol download of {iso.name} incomplete: {problem} (log: {log})")
         info = {"date": now_iso(), "url": f"{DB_URL}/{iso.molecule}/{iso.iso_slug}/{iso.dataset}/"}
         (raw / "astrolinedata_download.json").write_text(json.dumps(info, indent=2) + "\n", encoding="utf-8")
 
     # ------------------------------------------------------------ convert
-    def convert(self, iso: Isotopologue) -> Path:
+    def convert(self, iso: Isotopologue, nu_range: NuRange | None = None, smin: float | None = None) -> Path:
         """Convert the cached ExoMol data of ``iso`` with PyExoCross.
 
         PyExoCross runs in ``<cache_dir>/_work/<iso_slug>__<dataset>/`` (removed
@@ -939,6 +1050,16 @@ class ExomolBackend(Backend):
         ----------
         iso : Isotopologue
             ExoMol isotopologue whose data has been downloaded.
+        nu_range : tuple of float or None, optional
+            Wavenumber selection, passed to PyExoCross (``conversion_min_freq``,
+            ``conversion_max_freq``); the files are named with the range
+            (:meth:`~astrolinedata.backends.base.Backend.output_paths`).
+        smin : float or None, optional
+            Intensity cutoff, passed to PyExoCross (``conversion_threshold``): only
+            lines with S(296 K) >= ``smin`` are kept (S as PyExoCross computes it, not
+            scaled with an abundance). PyExoCross drops the weaker lines chunk by
+            chunk, but reading the states and transitions still takes about the same
+            time and memory as without a cutoff. The file names get the cutoff too.
 
         Returns
         -------
@@ -951,7 +1072,7 @@ class ExomolBackend(Backend):
             If the raw data is not in the cache.
         ValueError
             If ``config.pf_tstep`` or ``config.pf_tmax`` is not an integer (PyExoCross
-            needs integers).
+            needs integers), or no line is selected.
         ImportError
             If PyExoCross is not installed.
         RuntimeError
@@ -962,7 +1083,7 @@ class ExomolBackend(Backend):
         PyExoCross starts the temperature grid at ``pf_tstep``; a different
         ``config.pf_tmin`` is ignored with a warning.
         """
-        problem = self._raw_problem(iso)
+        problem = self._raw_problem(iso, nu_range)
         if problem is not None:
             raise FileNotFoundError(f"cached ExoMol data of {iso.name} incomplete ({problem}); download first")
         raw = self._raw_dir(iso)
@@ -976,7 +1097,7 @@ class ExomolBackend(Backend):
         if self.config.pf_tmin != tstep:
             logger.warning("PyExoCross starts the temperature grid at tstep=%g K; tmin is ignored", tstep)
 
-        work = self.cache_dir / "_work" / iso.name
+        work = self.cache_dir / "_work" / (iso.name + selection_suffix(nu_range, smin))
         if work.exists():
             shutil.rmtree(work)
         work.mkdir(parents=True)
@@ -993,12 +1114,19 @@ class ExomolBackend(Backend):
         )
         quanta = select_quanta(definition)
         qn_options = quanta.pyexocross_options()
+        range_options: dict = {}
+        if nu_range is not None:
+            range_options["conversion_min_freq"] = nu_range[0]
+            if not math.isinf(nu_range[1]):
+                range_options["conversion_max_freq"] = nu_range[1]
+        if smin is not None:
+            range_options["conversion_threshold"] = smin
         logger.info("ExoMol %s: converting with PyExoCross ...", iso.name)
         logger.debug("ExoMol %s: quanta global=%s local=%s", iso.name, quanta.global_, quanta.local)
         try:
             with captured_output(log), warnings.catch_warnings():
                 warnings.simplefilter("ignore")
-                px.conversion(conversion_format="HITRAN", **common, **qn_options)
+                px.conversion(conversion_format="HITRAN", **common, **qn_options, **range_options)
                 px.partition_functions(ntemp=int(tstep), tmax=int(tmax), **common)
         except Exception as exc:
             raise RuntimeError(f"PyExoCross conversion failed for {iso.name}: {exc} (log: {log})") from exc
@@ -1009,7 +1137,7 @@ class ExomolBackend(Backend):
             if not src.is_file():
                 raise RuntimeError(f"PyExoCross did not write {src} (log: {log})")
 
-        paths = self.output_paths(iso)
+        paths = self.output_paths(iso, nu_range, smin)
         paths["par"].parent.mkdir(parents=True, exist_ok=True)
         shutil.move(src_par, paths["par"])
         add_count_header(src_pf, paths["pf"])
@@ -1018,6 +1146,10 @@ class ExomolBackend(Backend):
         shutil.rmtree(work)
 
         check = check_par(paths["par"])
+        if check.n_lines == 0 and (nu_range is not None or smin is not None):
+            for ext in ("par", "pf"):
+                paths[ext].unlink(missing_ok=True)
+            raise ValueError(f"{iso.name} has no lines {describe_selection(nu_range, smin)}")
         if not check.ok:
             logger.warning(
                 "%s: %d of %d lines are not 160 characters long (kept as written by PyExoCross)",
@@ -1039,6 +1171,8 @@ class ExomolBackend(Backend):
             {
                 "abundance_scaled": False,
                 "n_lines": check.n_lines,
+                "nu_range": nu_range_metadata(nu_range),
+                "smin": smin,
                 "files": {"def": def_copy.name},
                 "recommended_dataset": bool(iso.extra.get("recommended", False)),
                 "line_list": {

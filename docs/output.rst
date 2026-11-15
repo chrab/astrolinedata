@@ -13,7 +13,10 @@ Directory layout
                                                             .fits       (format "fits" or "both")
                                                             .def.json   (ExoMol only, original)
 
-One isotopologue per file. Which files are written depends on the output format
+One isotopologue per file. A wavenumber selection (``--numin``/``--numax``) adds the
+range to the name: ``<isotopologue>__<dataset>__<numin>-<numax>.par`` (``inf`` for an open
+upper limit); an intensity cutoff (``--smin``) adds ``__Smin<smin>``, e.g.
+``12C-1H3__AYYJ__0-200__Smin9.884e-29.par``. Which files are written depends on the output format
 (``--format`` / ``output_format`` / ``[output] format``):
 
 .. list-table::

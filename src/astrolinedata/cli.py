@@ -104,6 +104,9 @@ def cmd_download(args, cfg: Config) -> int:
         force=args.force,
         output_format=args.output_format,
         allow_large=args.allow_large,
+        numin=args.numin,
+        numax=args.numax,
+        smin=args.smin,
         config=cfg,
     )
     for path in paths:
@@ -265,6 +268,12 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument(
         "--format", choices=OUTPUT_FORMATS, dest="output_format",
         help="output format: par (.par/.pf/.kv), fits (one .fits file) or both; default from the config",
+    )
+    s.add_argument("--numin", type=float, metavar="CM-1", help="lowest wavenumber to keep [cm-1]")
+    s.add_argument("--numax", type=float, metavar="CM-1", help="highest wavenumber to keep [cm-1]")
+    s.add_argument(
+        "--smin", type=float, metavar="S",
+        help="lowest line intensity to keep: S(296 K) [cm-1/(molecule cm-2)] as in the line list",
     )
     s.add_argument(
         "--allow-large", action="store_true",

@@ -3,10 +3,13 @@
 import importlib.util
 import json
 
+import numpy as np
 import pytest
 
 import astrolinedata as ald
-from astrolinedata.formats import check_par, read_pf
+from astrolinedata.formats import check_par, read_par, read_pf
+
+HAVE_PYEXOCROSS = importlib.util.find_spec("pyexocross") is not None
 
 pytestmark = pytest.mark.network
 
@@ -29,8 +32,47 @@ def test_exomol_catalogue_and_search(config):
     assert any(e.iso_slug == "24Mg-1H" for e in hits["exomol"])
 
 
-@pytest.mark.skipif(importlib.util.find_spec("pyexocross") is None, reason="PyExoCross not installed")
+@pytest.mark.skipif(not HAVE_PYEXOCROSS, reason="PyExoCross not installed")
 def test_exomol_download_and_convert(config):
     (meta_path,) = ald.download("MgH", "24Mg-1H", "exomol", config=config)
     assert check_par(meta_path.with_suffix(".par")).ok
     assert isinstance(ald.check_updates("exomol", config=config), list)
+
+
+@pytest.mark.large
+@pytest.mark.skipif(not HAVE_PYEXOCROSS, reason="PyExoCross not installed")
+def test_exomol_intensity_cutoff_close_to_hitran(config):
+    """CH3 in 0-200 cm-1: ExoMol AYYJ cut at HITRAN's weakest S is close to HITRAN.
+
+    HITRAN lists CH3 lines down to S(296 K) ~ 1e-28; ExoMol has every computed
+    transition (5.4 million in 0-200 cm-1). With HITRAN's lowest S as cutoff the two
+    lists should be alike (measured: 1420 vs 1140 lines, total S 1.36e-23 vs
+    1.50e-23). Downloads ~350 MB (one ExoMol wavenumber segment and the states), runs
+    ~15-25 minutes and needs ~9 GB of memory.
+    """
+    (hit_path,) = ald.download("CH3", "12C-1H3", "hitran", config=config)
+    hit = read_par(hit_path.with_suffix(".par"))
+    smin = float(hit["sw"].min())
+    assert 1e-29 < smin < 1e-27  # HITRAN's cutoff for CH3
+
+    (exo_path,) = ald.download("CH3", "12C-1H3", "exomol", numax=200, smin=smin, config=config)
+    assert exo_path.name == f"12C-1H3__AYYJ__0-200__Smin{smin:.4g}.json"
+    meta = json.loads(exo_path.read_text())
+    assert meta["smin"] == smin and meta["nu_range"] == [0.0, 200.0]
+    exo = read_par(exo_path.with_suffix(".par"))
+    assert len(exo["nu"]) == meta["n_lines"]
+    assert exo["sw"].min() >= smin and exo["nu"].max() <= 200.0
+
+    in_range = hit["nu"] <= 200.0
+    h_nu, h_sw = hit["nu"][in_range], hit["sw"][in_range]
+    # similar number of lines and total intensity
+    assert 0.8 < len(exo["nu"]) / len(h_nu) < 1.5
+    assert exo["sw"].sum() / h_sw.sum() == pytest.approx(1.0, abs=0.15)
+    # the strong lines agree: about as many, and each strong HITRAN line has an ExoMol
+    # line close by (computed positions differ by up to ~0.6 cm-1 in these bands)
+    strong = 1e-25
+    assert abs(int((exo["sw"] >= strong).sum()) - int((h_sw >= strong).sum())) <= 5
+    e_nu = np.sort(exo["nu"])
+    for nu in h_nu[h_sw >= strong]:
+        i = np.clip(np.searchsorted(e_nu, nu), 1, len(e_nu) - 1)
+        assert min(abs(e_nu[i] - nu), abs(e_nu[i - 1] - nu)) < 1.0, nu

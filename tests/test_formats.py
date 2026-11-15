@@ -51,6 +51,57 @@ def test_iso_codes():
         iso_code(37)
 
 
+def test_nu_range_helpers():
+    import math
+
+    from astrolinedata.backends.base import make_nu_range, nu_range_metadata, nu_range_suffix
+
+    assert make_nu_range() is None
+    assert make_nu_range(0, 2000) == (0.0, 2000.0)
+    assert make_nu_range(numax=500) == (0.0, 500.0)
+    assert make_nu_range(numin=1000.5) == (1000.5, math.inf)
+    for bad in ((-1, 10), (10, 10), (20, 10)):
+        with pytest.raises(ValueError, match="numin < numax"):
+            make_nu_range(*bad)
+    assert nu_range_suffix(None) == ""
+    assert nu_range_suffix((0.0, 2000.0)) == "__0-2000"
+    assert nu_range_suffix((1000.5, math.inf)) == "__1000.5-inf"
+    assert nu_range_metadata((1000.5, math.inf)) == [1000.5, None]
+
+
+def test_smin_helpers():
+    from astrolinedata.backends.base import describe_selection, make_smin, selection_suffix
+
+    assert make_smin(None) is None
+    assert make_smin("1e-29") == 1e-29
+    for bad in (0, -1e-30, math.inf, math.nan):
+        with pytest.raises(ValueError, match="smin"):
+            make_smin(bad)
+    assert selection_suffix() == ""
+    assert selection_suffix((0.0, 2000.0), 9.87e-29) == "__0-2000__Smin9.87e-29"
+    assert selection_suffix(None, 1e-29) == "__Smin1e-29"
+    assert describe_selection((0.0, 100.0), 1e-29) == "in 0-100 cm-1 with S(296 K) >= 1e-29"
+
+
+def test_filter_par(tmp_path):
+    from astrolinedata.formats import filter_par
+
+    src = tmp_path / "in.par"
+    lines = [format_par_line(dict(RECORD, nu=1000.0 + i, sw=10.0 ** (-20 - i))) for i in range(4)]
+    src.write_text("\n".join(lines) + "\n\n")
+    dst = tmp_path / "out.par"
+    assert filter_par(src, dst) == 4  # no selection: all lines, blank line dropped
+    assert dst.read_text().splitlines() == lines
+    assert filter_par(src, dst, smin=1e-21) == 2  # 1e-20, 1e-21
+    assert dst.read_text().splitlines() == lines[:2]
+    assert filter_par(src, dst, 1000.5, 1003.0, smin=1e-22) == 2  # 1001, 1002
+    assert dst.read_text().splitlines() == lines[1:3]
+    src.write_text(lines[0][:15] + "    x     " + lines[0][25:] + "\n")
+    assert filter_par(src, dst, 0, 2000) == 1  # sw not read without smin
+    with pytest.raises(ValueError, match="line 1"):
+        filter_par(src, dst, smin=1e-30)
+
+
 def test_format_par_line():
     line = format_par_line(RECORD)
     assert len(line) == PAR_LINE_LENGTH

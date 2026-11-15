@@ -1,4 +1,5 @@
 import json
+import math
 
 import pytest
 
@@ -167,6 +168,44 @@ def test_convert_with_qfile(seeded_cache):
         qfile.write_text(text)
         with pytest.raises(ValueError, match="HITRAN q file"):
             be.convert(iso)
+
+
+def test_convert_wavenumber_range(seeded_cache):
+    """HITRAN: the whole list is cached, the selected records are copied unchanged."""
+    be = get_backend("hitran", seeded_cache)
+    iso = be.find("CO")
+    _seed_lines(be, iso)  # nu = 2000, 2001, 2002
+    full = be.convert(iso)
+    sel = be.convert(iso, nu_range=(2000.5, math.inf))
+    assert sel.name == "12C-16O__HITRAN2024__2000.5-inf.json" and full.with_suffix(".par").is_file()
+    assert sel.with_suffix(".par").read_text().splitlines() == _co_lines()[1:]
+    meta = json.loads(sel.read_text())
+    assert meta["nu_range"] == [2000.5, None] and meta["n_lines"] == 2
+    assert json.loads(full.read_text())["nu_range"] is None
+    with pytest.raises(ValueError, match="no 12C-16O lines in 0-100 cm-1"):
+        be.convert(iso, nu_range=(0.0, 100.0))
+    assert not (be.output_dir / "CO" / "12C-16O__HITRAN2024__0-100.par").exists()
+
+
+def test_convert_intensity_cutoff(seeded_cache):
+    """HITRAN: smin keeps the records with sw >= smin, unchanged, in their own files."""
+    be = get_backend("hitran", seeded_cache)
+    iso = be.find("CO")
+    _seed_lines(be, iso)
+    lines = [line[:15] + f"{sw:10.3E}" + line[25:] for line, sw in zip(_co_lines(), (1e-20, 1e-25, 1e-30))]
+    be._lines_path(iso).write_text("\n".join(lines) + "\n")
+    full = be.convert(iso)
+    sel = be.convert(iso, smin=1e-25)
+    assert sel.name == "12C-16O__HITRAN2024__Smin1e-25.json"
+    assert sel.with_suffix(".par").read_text().splitlines() == lines[:2]
+    assert json.loads(sel.read_text())["smin"] == 1e-25
+    assert json.loads(full.read_text())["smin"] is None
+    both = be.convert(iso, nu_range=(2000.5, math.inf), smin=1e-25)
+    assert both.name == "12C-16O__HITRAN2024__2000.5-inf__Smin1e-25.json"
+    assert both.with_suffix(".par").read_text().splitlines() == lines[1:2]
+    with pytest.raises(ValueError, match="no 12C-16O lines with S\\(296 K\\) >= 1e-10"):
+        be.convert(iso, smin=1e-10)
+    assert not (be.output_dir / "CO" / "12C-16O__HITRAN2024__Smin1e-10.par").exists()
 
 
 def test_download_failure_leaves_no_part_file(seeded_cache, monkeypatch):

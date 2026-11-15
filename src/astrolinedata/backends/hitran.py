@@ -34,6 +34,7 @@ from __future__ import annotations
 import html as htmllib
 import importlib
 import json
+import math
 import re
 import shutil
 from datetime import datetime
@@ -43,14 +44,14 @@ from pathlib import Path
 import numpy as np
 import requests
 
-from ..formats.par import PAR_LINE_LENGTH, check_par, iso_code
+from ..formats.par import PAR_LINE_LENGTH, check_par, filter_par, iso_code
 from ..formats.pf import write_pf
 from ..log import logger, quiet_import
 from ..metadata import base_metadata, now_iso
 from ..net import TIMEOUT, USER_AGENT, DownloadError, cached_text, get_text
 from ..references import reference
 from ..species import Isotopologue, html_to_text, hitran_formula_to_slug, molecule_dirname
-from .base import Backend, NotFoundError, UpdateInfo
+from .base import Backend, NotFoundError, NuRange, UpdateInfo, describe_selection, nu_range_metadata
 
 #: Current HITRAN edition; the only dataset name of the HITRAN backend.
 EDITION = "HITRAN2024"
@@ -432,7 +433,7 @@ class HitranBackend(Backend):
         """Cache path of the raw line list: ``<cache_dir>/lines/<global_id>.par``."""
         return self.cache_dir / "lines" / f"{iso.global_id}.par"
 
-    def download(self, iso: Isotopologue, force: bool = False) -> None:
+    def download(self, iso: Isotopologue, force: bool = False, nu_range: NuRange | None = None) -> None:
         """Download the line list of ``iso`` from the HITRAN line API into the cache.
 
         All lines of the isotopologue (:data:`NU_MIN` to :data:`NU_MAX`) are requested
@@ -452,6 +453,9 @@ class HitranBackend(Backend):
             ``local_iso_id`` set.
         force : bool, optional
             Download again even if the line list is cached.
+        nu_range : tuple of float or None, optional
+            Ignored: the whole line list is downloaded and cached (at most some 10 MB);
+            :meth:`convert` selects the range.
 
         Raises
         ------
@@ -573,7 +577,7 @@ class HitranBackend(Backend):
         return temps, q, info
 
     # ------------------------------------------------------------ convert
-    def convert(self, iso: Isotopologue) -> Path:
+    def convert(self, iso: Isotopologue, nu_range: NuRange | None = None, smin: float | None = None) -> Path:
         """Write the common-format files of ``iso`` from the cached line list.
 
         The cached ``.par`` is copied unchanged to the output directory and checked
@@ -589,6 +593,14 @@ class HitranBackend(Backend):
         ----------
         iso : Isotopologue
             HITRAN isotopologue whose line list has been downloaded.
+        nu_range : tuple of float or None, optional
+            Wavenumber selection: only the records with ``numin <= nu <= numax`` are
+            copied (unchanged), to files named with the range
+            (:meth:`~astrolinedata.backends.base.Backend.output_paths`).
+        smin : float or None, optional
+            Intensity cutoff: only the records with ``sw >= smin`` are copied
+            (S at 296 K including the natural abundance, as HITRAN gives it); the file
+            names get the cutoff too.
 
         Returns
         -------
@@ -600,8 +612,8 @@ class HitranBackend(Backend):
         FileNotFoundError
             If the line list is not in the cache.
         ValueError
-            If a line of the ``.par`` is not 160 characters long, or the partition
-            function has no values on the configured grid.
+            If a line of the ``.par`` is not 160 characters long, no line is selected,
+            or the partition function has no values on the configured grid.
         """
         raw = self._lines_path(iso)
         info_path = raw.with_suffix(".json")
@@ -609,9 +621,13 @@ class HitranBackend(Backend):
             raise FileNotFoundError(f"no cached HITRAN lines for {iso.iso_slug}; download first")
         dl = json.loads(info_path.read_text(encoding="utf-8")) if info_path.is_file() else {}
 
-        paths = self.output_paths(iso)
+        paths = self.output_paths(iso, nu_range, smin)
         paths["par"].parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(raw, paths["par"])
+        if nu_range is None and smin is None:
+            shutil.copyfile(raw, paths["par"])
+        elif filter_par(raw, paths["par"], *(nu_range or (0.0, math.inf)), smin=smin) == 0:
+            paths["par"].unlink()
+            raise ValueError(f"HITRAN has no {iso.iso_slug} lines {describe_selection(nu_range, smin)}")
         check = check_par(paths["par"])
         if not check.ok:
             raise ValueError(f"{paths['par']}: {check.n_bad} lines are not 160 characters long")
@@ -626,6 +642,8 @@ class HitranBackend(Backend):
             {
                 "abundance_scaled": True,
                 "n_lines": check.n_lines,
+                "nu_range": nu_range_metadata(nu_range),
+                "smin": smin,
                 "q296": iso.extra.get("q296"),
                 "line_list": {
                     "source": "HITRAN line-by-line API, native 160-character records (unchanged)",

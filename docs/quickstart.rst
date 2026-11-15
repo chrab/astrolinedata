@@ -19,6 +19,8 @@ All high-level functions are available directly from the package (they are defin
    ald.download("CO", "13C-16O", database="hitran")
    ald.download("CO", all_isotopologues=True)
    ald.download("CO", output_format="fits")         # "par" (default), "fits" or "both"
+   ald.download("CH3", "12C-1H3", numin=0, numax=2000)  # only 0-2000 cm-1 (large ExoMol data)
+   ald.download("CH3", "12C-1H3", numin=0, numax=200, smin=1e-28)  # and S(296 K) >= 1e-28
 
    ald.datasets("SiO")                              # {iso slug: [DatasetInfo, ...]}
    for meta in ald.local_species():                 # converted data on disk
@@ -55,6 +57,8 @@ Command line
    astrolinedata download SiO 28Si-16O --dataset EBJT
    astrolinedata download CO 13C-16O --db hitran # iso slug, but from HITRAN
    astrolinedata download SiO 28Si-16O --format fits
+   astrolinedata download CH3 12C-1H3 --numin 0 --numax 2000   # wavenumber range [cm-1]
+   astrolinedata download CH3 12C-1H3 --numax 200 --smin 1e-28  # and intensity cutoff
    astrolinedata datasets SiO                    # ExoMol datasets per isotopologue
    astrolinedata local                           # converted data on disk
    astrolinedata updates                         # changes since the downloads
@@ -93,6 +97,43 @@ If an isotopologue has no recommended dataset, the only available one is used; i
 are several, the command stops and lists them so you can pick one with ``--dataset``.
 The dataset list comes from the ExoMol API (the same one PyExoCross uses) and is cached
 for 7 days.
+
+Large datasets, wavenumber ranges and intensity cutoff
+------------------------------------------------------
+
+Some ExoMol datasets are huge: CH\ :sub:`3` AYYJ has 2 billion transitions in 10 files
+(18 GB to download, about 330 GB as ``.par``). Before downloading, the number of
+transitions is checked; above ``[exomol] max_transitions`` (default 100 million) the
+download stops and shows the size (``--allow-large`` overrides it).
+
+With ``--numin``/``--numax`` (Python: ``numin=``, ``numax=``) only the lines in that
+wavenumber range [cm\ :sup:`-1`] are converted:
+
+- ExoMol datasets split into wavenumber segments (``…__00000-01000.trans.bz2``) are
+  downloaded only for the segments that overlap the range; PyExoCross cuts the lines.
+- HITRAN downloads the whole (small) line list into the cache and selects the range.
+- The files get the range in their name, e.g. ``12C-1H3__AYYJ__0-2000.par`` (an open
+  upper limit is written ``inf``), so a selection never replaces the full line list.
+  The ``.json`` records it as ``nu_range``.
+
+With ``--smin`` (``smin=``) only lines with an intensity S >= ``smin``
+[cm\ :sup:`-1`/(molecule cm\ :sup:`-2`)] at 296 K are converted. S is compared as the
+line list gives it: HITRAN intensities include the natural abundance, ExoMol
+intensities do not.
+
+- ExoMol: PyExoCross computes S at 296 K and drops the weaker lines while converting.
+  The output is small, but the download and the reading of the states and transition
+  files need about the same time and memory as without a cutoff (CH\ :sub:`3` AYYJ
+  0–200 cm\ :sup:`-1`: 16 min, 9 GB peak, 1420 instead of 5.4 million lines).
+- HITRAN: the lines are selected from the cached full list.
+- The files get ``__Smin<smin>`` in their name, e.g.
+  ``12C-1H3__AYYJ__0-200__Smin1e-28.par``; the ``.json`` records ``smin``.
+
+A cutoff at 296 K drops lines that are weak at room temperature but strong in hot gas
+(lines from highly excited states). For CH\ :sub:`3` AYYJ in 0–200 cm\ :sup:`-1`,
+1420 lines have S(296 K) >= 9.9e-29 (HITRAN's weakest CH\ :sub:`3` line; HITRAN has
+1140 lines there), but at 1500 K about 100 000 lines carry 99 % of the intensity.
+Choose the cutoff with the temperatures of your model in mind.
 
 Isotopologues are named in ExoMol style for all databases: ``1H2-16O``, ``12C-16O2``,
 ``14N-16O_p`` (the "iso slug").

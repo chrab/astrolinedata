@@ -14,15 +14,22 @@ DATA = Path(__file__).parent / "data"
 
 def pytest_addoption(parser):
     parser.addoption("--network", action="store_true", help="run tests that need internet access")
+    parser.addoption(
+        "--large", action="store_true",
+        help="also run network tests with large downloads (hundreds of MB, minutes); needs --network",
+    )
 
 
 def pytest_collection_modifyitems(config, items):
     skip_net = pytest.mark.skip(reason="needs --network")
+    skip_large = pytest.mark.skip(reason="needs --network --large")
     skip_fc = pytest.mark.skip(reason="gfortran not found")
     have_gfortran = shutil.which("gfortran") is not None
     for item in items:
         if "network" in item.keywords and not config.getoption("--network"):
             item.add_marker(skip_net)
+        elif "large" in item.keywords and not config.getoption("--large"):
+            item.add_marker(skip_large)
         if "fortran" in item.keywords and not have_gfortran:
             item.add_marker(skip_fc)
 
