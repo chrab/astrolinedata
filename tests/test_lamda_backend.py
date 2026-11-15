@@ -158,6 +158,22 @@ def test_download_and_convert(seeded_cache, served):
         be.fetch(iso, nu_range=(0.0, 100.0))
 
 
+def test_fits_format_needs_no_astropy(seeded_cache, served, monkeypatch):
+    """output_format = 'fits' does not apply to NLTE data, so astropy is not required."""
+    from astrolinedata.formats import fits
+
+    def no_astropy():
+        raise ImportError("astropy missing")
+
+    monkeypatch.setattr(fits, "_require_astropy", no_astropy)
+    served["files"]["catom.dat"] = DATA / "lamda" / "catom.dat"
+    seeded_cache.output_format = "fits"
+    be = get_backend("lamda", seeded_cache)
+    assert be.fetch(be.find("C")).with_suffix(".dat").exists()
+    with pytest.raises(ImportError, match="astropy missing"):  # line lists still check first
+        get_backend("hitran", seeded_cache).fetch(get_backend("hitran", seeded_cache).find("CO"))
+
+
 def test_spin_isomer_file_names(seeded_cache, served):
     """o-h2d+.dat: H3+ directory, ortho- prefix (content served from another file)."""
     served["files"]["o-h2d+.dat"] = DATA / "lamda" / "s-h.dat"

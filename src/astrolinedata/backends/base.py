@@ -623,8 +623,9 @@ class Backend(ABC):
         """Download (if needed) and convert. Returns the .json metadata path.
 
         Calls :meth:`download` and then :meth:`convert`. If the output format includes
-        FITS, the availability of astropy is checked first, so that a missing
-        dependency does not fail only after a long download.
+        FITS and the backend writes line lists (:attr:`kind` ``"lines"``; NLTE data
+        have no FITS output), the availability of astropy is checked first, so that a
+        missing dependency does not fail only after a long download.
 
         Parameters
         ----------
@@ -646,9 +647,9 @@ class Backend(ABC):
         Raises
         ------
         ImportError
-            If FITS output is configured and astropy is not installed.
+            If FITS output is configured for a line list and astropy is not installed.
         """
-        if "fits" in FORMAT_FILES[self.config.output_format]:
+        if self.kind == "lines" and "fits" in FORMAT_FILES[self.config.output_format]:
             from ..formats.fits import _require_astropy
 
             _require_astropy()  # fail before a long download/conversion
