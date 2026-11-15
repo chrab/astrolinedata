@@ -48,9 +48,9 @@ from ..formats.lamda import compare_lamda, read_lamda
 from ..log import logger
 from ..metadata import now_iso
 from ..net import TIMEOUT, USER_AGENT, DownloadError, cached_text, get_text
-from ..species import DEFAULT_MASS_NUMBER, Isotopologue, molecule_matches, molecule_matches_casefold
+from ..species import Isotopologue, molecule_matches, molecule_matches_casefold
 from .base import DatasetChoiceError, NotFoundError, NuRange, UpdateInfo
-from .nlte import DatasetOption, NlteBackend, format_options, split_spin_isomer
+from .nlte import DatasetOption, NlteBackend, format_options, is_main_slug, split_spin_isomer
 
 #: LAMDA home page (index of the molecule pages).
 BASE_URL = "https://home.strw.leidenuniv.nl/~moldata/"
@@ -146,12 +146,6 @@ def _http_date(value: str | None) -> str | None:
         return parsedate_to_datetime(value).astimezone(timezone.utc).isoformat(timespec="seconds")
     except (TypeError, ValueError):
         return None
-
-
-def _is_main_slug(slug: str) -> bool:
-    """Whether an iso slug uses only the main isotope of each element."""
-    parts = re.findall(r"(\d+)([A-Z][a-z]?)", slug)
-    return bool(parts) and all(DEFAULT_MASS_NUMBER.get(el) == int(a) for a, el in parts)
 
 
 class LamdaBackend(NlteBackend):
@@ -320,7 +314,7 @@ class LamdaBackend(NlteBackend):
                 f"LAMDA has no molecule {molecule!r}; molecules: {', '.join(self.molecules())}"
             )
         if slug is None:
-            mains = [e for e in entries if _is_main_slug(e.iso_slug)]
+            mains = [e for e in entries if is_main_slug(e.iso_slug)]
             slug_pick = (mains or entries)[0].iso_slug
             cands = [e for e in entries if e.iso_slug == slug_pick]
         else:

@@ -21,6 +21,8 @@ All high-level functions are available directly from the package (they are defin
    ald.download("CO", output_format="fits")         # "par" (default), "fits" or "both"
    ald.download("CH3", "12C-1H3", numin=0, numax=2000, allow_large=True)  # only 0-2000 cm-1
    ald.download("CH3", "12C-1H3", numax=200, smin=1e-28, allow_large=True)  # and S(296 K) >= 1e-28
+   ald.download("CO", database="lamda")             # NLTE data (LAMDA, EMAA): see nlte
+   ald.download("H2O", database="emaa", spin_isomer="ortho")
 
    ald.datasets("SiO")                              # {iso slug: [DatasetInfo, ...]}
    for meta in ald.local_species():                 # converted data on disk
@@ -60,6 +62,8 @@ Command line
    astrolinedata download CH3 12C-1H3 --numin 0 --numax 2000 --allow-large  # range [cm-1]
    astrolinedata download CH3 12C-1H3 --numax 200 --smin 1e-28 --allow-large  # and cutoff
    astrolinedata datasets SiO                    # ExoMol datasets per isotopologue
+   astrolinedata download CO --db lamda          # NLTE data: levels, A, collision rates
+   astrolinedata download HCN --db emaa --dataset all   # all EMAA transition types
    astrolinedata local                           # converted data on disk
    astrolinedata updates                         # changes since the downloads
    astrolinedata refs references.bib             # BibTeX for all local data

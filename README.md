@@ -16,6 +16,10 @@ or, with `--format fits`, everything of one isotopologue in **one FITS file** (s
 The data is meant for codes that do their own (LTE) calculations from ν, A, g′, g″,
 E″ and Q(T), e.g. ProDiMo. A Fortran reader module is included.
 
+It also fetches **NLTE data** (energy levels, Einstein A, collision rates) from
+**LAMDA** and **EMAA**, written in the LAMDA/RADEX format with references and metadata
+(see [NLTE data](#nlte-data-lamda-emaa)).
+
 ## Installation
 
 Python 3.12 is required (PyExoCross supports only 3.12).
@@ -84,6 +88,19 @@ cached full list. The files get the range in their name (`12C-1H3__AYYJ__0-2000.
 list: HITRAN with, ExoMol without natural abundance; files named `...__Smin1e-28.par`).
 The cutoff is at 296 K: it drops lines that are weak at room temperature but strong in
 hot gas.
+
+**NLTE data (LAMDA, EMAA)** are never guessed; give `--db lamda` or `--db emaa`:
+
+```bash
+astrolinedata download CO --db lamda                 # LAMDA co.dat
+astrolinedata download H2O --db emaa --isomer ortho  # spin isomer (or ortho-1H2-16O)
+astrolinedata download HCN --db emaa --dataset all   # all transition types: __rot, __hfs, __hfs-hot
+```
+
+Output: `<output>/<db>/<molecule>/[<isomer>-]<iso_slug>__<dataset>.dat` (LAMDA format,
+references in EMAA's `-- Ref:` style; only the standard collision partners H2, p-H2,
+o-H2, e, H, He, H+), plus `.json` and `.kv`. `ald.read_lamda(path)` reads any LAMDA file,
+`ald.compare_lamda(a, b)` reports what differs. Details: `docs/nlte.rst`.
 
 ## Python
 

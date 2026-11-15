@@ -4,6 +4,9 @@ Output files
 Directory layout
 ----------------
 
+This page describes the line-list output (HITRAN, ExoMol). NLTE data from LAMDA and EMAA
+is written as LAMDA-format ``.dat`` files: see :doc:`nlte`.
+
 .. code-block:: text
 
    <output_dir>/<database>/<molecule>/<isotopologue>__<dataset>.par

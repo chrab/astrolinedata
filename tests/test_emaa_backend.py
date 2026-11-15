@@ -165,3 +165,15 @@ def test_check_updates(seeded_cache, served):
     n_he = new.partner("He").n_transitions
     assert f"He: {n_he} -> {n_he} transitions" in upd.details and "1 rates changed (max 0.5 relative" in upd.details
     assert reports["EMAA news: Updated datafiles for HCN by He."].species == ["1H-12C-14N__rot"]
+
+
+def test_download_dataset_all(seeded_cache, served):
+    """All current transition types of HCN side by side (contents served from one file)."""
+    import astrolinedata as ald
+
+    served["files"]["e3039704"] = served["files"]["73e9d7ef"] = FILES["47887cb9"]
+    paths = ald.download("HCN", database="emaa", dataset="all", config=seeded_cache)
+    assert sorted(p.name for p in paths) == ["1H-12C-14N__hfs-hot.json", "1H-12C-14N__hfs.json",
+                                             "1H-12C-14N__rot.json"]
+    types = {json.loads(p.read_text())["emaa"]["type"] for p in paths}
+    assert types == {"Rotation", "Hyperfine Structure", "Hyperfine-hot"}

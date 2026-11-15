@@ -28,8 +28,8 @@ from ..formats.lamda import STANDARD_PARTNERS, LamdaData, write_lamda
 from ..log import logger
 from ..metadata import base_metadata, write_kv, write_metadata
 from ..references import dataset_reference, reference
-from ..species import Isotopologue
-from .base import Backend, NuRange
+from ..species import DEFAULT_MASS_NUMBER, Isotopologue
+from .base import Backend, DatasetChoiceError, NotFoundError, NuRange
 
 #: Short spellings of spin isomers -> the names used in :attr:`Isotopologue.spin_isomer`.
 SPIN_ISOMERS = {"ortho": "ortho", "o": "ortho", "para": "para", "p": "para", "meta": "meta", "m": "meta",
@@ -66,6 +66,12 @@ def split_spin_isomer(isotopologue: str | None) -> tuple[str | None, str | None]
     if isomer is not None and (sep == "" or rest[:1].isdigit()):
         return (rest or None), isomer
     return text, None
+
+
+def is_main_slug(slug: str) -> bool:
+    """Whether an iso slug uses only the main isotope of each element (``12C-16O``)."""
+    parts = re.findall(r"(\d+)([A-Z][a-z]?)", slug)
+    return bool(parts) and all(DEFAULT_MASS_NUMBER.get(el) == int(a) for a, el in parts)
 
 
 def format_options(options: list[DatasetOption]) -> str:
@@ -107,6 +113,73 @@ class NlteBackend(Backend):
         self._no_selection(nu_range, smin)
         directory = self.output_dir / iso.molecule_dir
         return {ext: directory / f"{iso.name}.{ext}" for ext in ("dat", "json", "kv")}
+
+    def select(
+        self,
+        molecule: str,
+        isotopologue: str | None = None,
+        dataset: str | None = None,
+        spin_isomer: str | None = None,
+        all_isotopologues: bool = False,
+    ) -> list[Isotopologue]:
+        """The datasets to download for a request (used by :func:`astrolinedata.api.download`).
+
+        Parameters
+        ----------
+        molecule, isotopologue, spin_isomer : str or None
+            As for :meth:`find`. ``isotopologue`` may carry the spin isomer as prefix
+            (``"ortho-1H2-16O"``).
+        dataset : str or None, optional
+            A dataset name (as for :meth:`find`), or ``"all"``: all current datasets
+            of the selected isotopologue(s). Default: the only dataset; with several,
+            :meth:`find` raises :class:`DatasetChoiceError`.
+        all_isotopologues : bool, optional
+            All isotopologues *and spin isomers* of the molecule. Combinations for which
+            the dataset cannot be chosen (several and none given) are skipped with a
+            warning.
+
+        Returns
+        -------
+        list of Isotopologue
+            One entry per dataset.
+
+        Raises
+        ------
+        NotFoundError, DatasetChoiceError
+            As :meth:`find`; with ``all_isotopologues`` only if nothing is left.
+        """
+        want_all = dataset is not None and str(dataset).strip().lower() == "all"
+        if not all_isotopologues and not want_all:
+            return [self.find(molecule, isotopologue, dataset, spin_isomer=spin_isomer)]
+        slug, prefix = split_spin_isomer(isotopologue)
+        isomer = prefix or (None if spin_isomer is None else SPIN_ISOMERS.get(str(spin_isomer).casefold()))
+        if spin_isomer is not None and isomer is None:
+            raise NotFoundError(f"unknown spin isomer {spin_isomer!r} (ortho, para, meta, A, E)")
+        entries = [e for e in self.list_species(molecule) if e.iso_slug]
+        if not entries:
+            self.find(molecule)  # raises a helpful NotFoundError
+            raise NotFoundError(f"{self.name}: no datasets for {molecule}")
+        if not all_isotopologues:
+            if slug is None:
+                mains = [e for e in entries if is_main_slug(e.iso_slug)]
+                slug = (mains or entries)[0].iso_slug
+            entries = [e for e in entries if e.iso_slug.casefold() == slug.casefold()]
+        if isomer is not None:
+            entries = [e for e in entries if e.spin_isomer == isomer]
+        if not entries:
+            raise NotFoundError(f"{self.name}: no {isomer + '-' if isomer else ''}{slug or ''} datasets for {molecule}")
+        if want_all:
+            return entries
+        out, skipped = [], []
+        for slug_, isomer_ in dict.fromkeys((e.iso_slug, e.spin_isomer) for e in entries):
+            try:
+                out.append(self.find(molecule, slug_, dataset, spin_isomer=isomer_))
+            except (DatasetChoiceError, NotFoundError) as exc:
+                logger.warning("skipping %s%s: %s", f"{isomer_}-" if isomer_ else "", slug_, str(exc).splitlines()[0])
+                skipped.append(exc)
+        if not out:
+            raise skipped[0]
+        return out
 
     @staticmethod
     def _no_selection(nu_range, smin) -> None:

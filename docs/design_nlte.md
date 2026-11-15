@@ -1,10 +1,18 @@
-# NLTE data: LAMDA and EMAA (proposal)
+# NLTE data: LAMDA and EMAA (design)
 
-Status: **proposal**, 2026-11-15, with the decisions of 2026-11-15 worked in (section 3).
-Implemented: step 1 (`formats/lamda.py`: reader, writer, comparison), step 2
-(`backends/nlte.py`, `backends/lamda.py`, the table `backends/lamda_species.json`) and
-step 3 (`backends/emaa.py`). Section 1 records what was found on the two websites and
-in the files, section 2 the design, section 3 the decisions.
+Status (2026-11-15): implemented as designed here, in four steps:
+
+1. `formats/lamda.py`: reader, writer, comparison.
+2. `backends/nlte.py`, `backends/lamda.py` and the table `backends/lamda_species.json`.
+3. `backends/emaa.py`.
+4. `--isomer`, `--dataset all`, `--all-isos` with all spin isomers; user guide
+   `docs/nlte.rst`.
+
+The `--colliders` selection was dropped: no dataset has both H2 and p-H2/o-H2, and
+readers can ignore partners they do not need.
+
+Section 1 records what was found on the two websites and in the files, section 2 the
+design, section 3 the decisions.
 
 ## 1. Findings
 

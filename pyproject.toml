@@ -1,13 +1,13 @@
 [project]
 name = "astrolinedata"
 version = "0.1.0"
-description = "Download, cache and convert molecular line data (HITRAN, ExoMol) for astrophysical codes"
+description = "Download, cache and convert molecular line data (HITRAN, ExoMol) and NLTE data (LAMDA, EMAA) for astrophysical codes"
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
 authors = [{ name = "Christian Rab" }]
 requires-python = ">=3.12,<3.13"
-keywords = ["spectroscopy", "line lists", "HITRAN", "ExoMol", "partition functions", "astrophysics"]
+keywords = ["spectroscopy", "line lists", "HITRAN", "ExoMol", "LAMDA", "EMAA", "NLTE", "collision rates", "partition functions", "astrophysics"]
 classifiers = [
     "Intended Audience :: Science/Research",
     "Topic :: Scientific/Engineering :: Astronomy",

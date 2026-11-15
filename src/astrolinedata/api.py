@@ -184,6 +184,7 @@ def resolve(
     database: str | None = None,
     *,
     dataset: str | None = None,
+    spin_isomer: str | None = None,
     config: Config | None = None,
 ) -> Isotopologue:
     """Find one isotopologue, guessing the database if ``database`` is None.
@@ -201,10 +202,14 @@ def resolve(
         (``"28Si-16O"``). Default: the main isotopologue (HITRAN) or the first one
         listed in ``exomol.all`` (ExoMol).
     database : str or None, optional
-        ``"hitran"`` or ``"exomol"``. Default: guessed, see Notes.
+        ``"hitran"``, ``"exomol"``, ``"lamda"`` or ``"emaa"``. Default: guessed, see
+        Notes (only HITRAN or ExoMol; NLTE databases must be given).
     dataset : str or None, optional
-        Dataset name, e.g. ``"EBJT"`` or ``"HITRAN2024"``. Default: the recommended
-        dataset (ExoMol) or the current HITRAN edition.
+        Dataset name, e.g. ``"EBJT"``, ``"HITRAN2024"``, ``"oh2o@daniel"`` (LAMDA
+        file) or ``"hfs"`` (EMAA transition type). Default: the recommended dataset
+        (ExoMol), the current HITRAN edition, or the only NLTE dataset.
+    spin_isomer : str or None, optional
+        NLTE data only: ``"ortho"``, ``"para"``, ``"meta"``, ``"A"`` or ``"E"``.
     config : Config or None, optional
         Configuration. Default: from :func:`~astrolinedata.config.load_config`.
 
@@ -240,7 +245,14 @@ def resolve(
     """
     cfg = _config(config)
     if database is not None:
-        return get_backend(database, cfg).find(molecule, isotopologue, dataset)
+        be = get_backend(database, cfg)
+        if be.kind == "nlte":
+            return be.find(molecule, isotopologue, dataset, spin_isomer=spin_isomer)
+        if spin_isomer is not None:
+            raise ValueError(f"spin isomers are only available for NLTE data (lamda, emaa), not {database}")
+        return be.find(molecule, isotopologue, dataset)
+    if spin_isomer is not None:
+        raise ValueError("a spin isomer needs an NLTE database: database='lamda' or 'emaa'")
     order, reason = _guess_databases(isotopologue, dataset)
     errors: list[str] = []
     for db in order:
@@ -309,6 +321,7 @@ def download(
     numin: float | None = None,
     numax: float | None = None,
     smin: float | None = None,
+    spin_isomer: str | None = None,
     config: Config | None = None,
 ) -> list[Path]:
     """Download isotopologues and convert them to the common format.
@@ -328,15 +341,19 @@ def download(
         Default: the main isotopologue (HITRAN) or the first listed one (ExoMol).
         Ignored if ``all_isotopologues`` is True.
     database : str or None, optional
-        ``"hitran"`` or ``"exomol"``. Default: guessed (see :func:`resolve`).
+        ``"hitran"``, ``"exomol"``, ``"lamda"`` or ``"emaa"``. Default: guessed (see
+        :func:`resolve`; NLTE databases are never guessed).
     dataset : str or None, optional
-        Dataset name. Default: the recommended ExoMol dataset or the current HITRAN
-        edition.
+        Dataset name. Default: the recommended ExoMol dataset, the current HITRAN
+        edition, or the only NLTE dataset. NLTE databases also accept ``"all"``: all
+        current datasets (LAMDA files, EMAA transition types) of the selected
+        isotopologue, or of all isotopologues with ``all_isotopologues``.
     all_isotopologues : bool, optional
         Download all isotopologues of the molecule in the database (one dataset per
         isotopologue: ``dataset`` if given, otherwise the recommended or only one).
         Isotopologues without such a dataset (``dataset`` not available, or several
-        datasets and none recommended) are skipped with a warning.
+        datasets and none recommended) are skipped with a warning. For NLTE data this
+        includes all spin isomers.
     force : bool, optional
         Download the raw data again even if it is cached.
     output_format : str or None, optional
@@ -359,6 +376,10 @@ def download(
         whole range is still downloaded and read by PyExoCross (about the same time
         and memory as without a cutoff). The file names get the cutoff, e.g.
         ``12C-1H3__AYYJ__0-2000__Smin1e-29.par``. Default: no cutoff.
+    spin_isomer : str or None, optional
+        NLTE data only: ``"ortho"``, ``"para"``, ``"meta"``, ``"A"`` or ``"E"`` (or
+        ``o``, ``p``, ...). The isomer can also be given as prefix of the iso slug,
+        ``"ortho-1H2-16O"``.
     config : Config or None, optional
         Configuration. Default: from :func:`~astrolinedata.config.load_config`.
 
@@ -398,7 +419,20 @@ def download(
         cfg = dataclasses.replace(cfg, output_format=output_format)
     if allow_large:
         cfg = dataclasses.replace(cfg, exomol_max_transitions=0)
-    if all_isotopologues:
+    nlte = database is not None and get_backend(database, cfg).kind == "nlte"
+    if not nlte:
+        if spin_isomer is not None:
+            raise ValueError("a spin isomer needs an NLTE database: database='lamda' or 'emaa'")
+        if dataset is not None and str(dataset).strip().lower() == "all":
+            raise ValueError("dataset='all' is only available for NLTE databases (lamda, emaa)")
+    if nlte:
+        if nu_range is not None or smin is not None:
+            raise ValueError("a wavenumber range or intensity cutoff is not available for NLTE data")
+        be = get_backend(database, cfg)
+        isos = be.select(molecule, None if isotopologue is None else str(isotopologue), dataset,
+                         spin_isomer=spin_isomer, all_isotopologues=all_isotopologues)
+        logger.info("%s: %d dataset(s): %s", database, len(isos), ", ".join(i.name for i in isos))
+    elif all_isotopologues:
         if database is None:
             database = resolve(molecule, None, None, dataset=dataset, config=cfg).database
         be = get_backend(database, cfg)

@@ -116,6 +116,7 @@ def cmd_download(args, cfg: Config) -> int:
         numin=args.numin,
         numax=args.numax,
         smin=args.smin,
+        spin_isomer=args.isomer,
         config=cfg,
     )
     for path in paths:
@@ -279,9 +280,15 @@ def build_parser() -> argparse.ArgumentParser:
     )
     s.add_argument(
         "--dataset",
-        help="dataset name, e.g. EBJT (default: recommended ExoMol dataset or HITRAN edition)",
+        help="dataset name, e.g. EBJT, oh2o@daniel (LAMDA file), hfs (EMAA type); 'all' = all NLTE "
+             "datasets (default: recommended ExoMol dataset, HITRAN edition, or the only NLTE dataset)",
     )
-    s.add_argument("--all-isos", action="store_true", help="all isotopologues of the molecule")
+    s.add_argument("--all-isos", action="store_true",
+                   help="all isotopologues of the molecule (NLTE data: also all spin isomers)")
+    s.add_argument(
+        "--isomer", choices=["ortho", "para", "meta", "A", "E", "o", "p", "m"],
+        help="spin isomer of NLTE data (lamda, emaa); also as prefix of the isotopologue: ortho-1H2-16O",
+    )
     s.add_argument("--force", action="store_true", help="download again even if cached")
     s.add_argument(
         "--format", choices=OUTPUT_FORMATS, dest="output_format",

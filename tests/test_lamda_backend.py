@@ -204,3 +204,41 @@ def test_check_updates(seeded_cache, served):
     assert upd.title == "LAMDA datafile catom.dat changed" and upd.remote_version == "2026-11-02"
     assert upd.local_version == "2013-02-08" and upd.species == ["12C__catom"]
     assert "H: 3 -> 3 transitions" in upd.details and "1 rates changed (max 1 relative" in upd.details
+
+
+# ------------------------------------------------------------------- download options
+def test_download_dataset_all_and_isomers(seeded_cache, served):
+    """dataset='all', spin_isomer and all_isotopologues for LAMDA (contents served from one file)."""
+    import astrolinedata as ald
+
+    for f in ("oh2o@daniel.dat", "ph2o@daniel.dat", "oh2o@rovib.dat", "ph2o@rovib.dat", "hdo.dat"):
+        served["files"][f] = DATA / "lamda" / "s-h.dat"
+    paths = ald.download("H2O", database="lamda", dataset="all", config=seeded_cache)
+    assert sorted(p.name for p in paths) == [
+        "ortho-1H2-16O__oh2o@daniel.json", "ortho-1H2-16O__oh2o@rovib.json",
+        "para-1H2-16O__ph2o@daniel.json", "para-1H2-16O__ph2o@rovib.json"]
+    ortho = ald.download("H2O", database="lamda", dataset="all", spin_isomer="o", config=seeded_cache)
+    assert sorted(p.name for p in ortho) == ["ortho-1H2-16O__oh2o@daniel.json", "ortho-1H2-16O__oh2o@rovib.json"]
+    (one,) = ald.download("H2O", "para-1H2-16O", database="lamda", dataset="ph2o@rovib", config=seeded_cache)
+    assert one.name == "para-1H2-16O__ph2o@rovib.json"
+    # all isotopologues and isomers: one dataset each where it is unambiguous (HDO), the
+    # others need a dataset -> skipped with a warning; with dataset='all' everything
+    (hdo,) = ald.download("H2O", database="lamda", all_isotopologues=True, config=seeded_cache)
+    assert hdo.name == "1H-2H-16O__hdo.json"
+    every = ald.download("H2O", database="lamda", all_isotopologues=True, dataset="all", config=seeded_cache)
+    assert len(every) == 5
+
+
+def test_download_option_errors(seeded_cache):
+    import astrolinedata as ald
+
+    with pytest.raises(ValueError, match="spin isomer needs an NLTE database"):
+        ald.download("H2O", spin_isomer="ortho", config=seeded_cache)
+    with pytest.raises(ValueError, match="only available for NLTE"):
+        ald.download("CO", database="hitran", dataset="all", config=seeded_cache)
+    with pytest.raises(ValueError, match="not available for NLTE data"):
+        ald.download("CO", database="lamda", numax=100.0, config=seeded_cache)
+    with pytest.raises(ValueError, match="only available for NLTE data"):
+        ald.resolve("CO", database="hitran", spin_isomer="para", config=seeded_cache)
+    assert ald.resolve("H2O", "1H2-16O", "lamda", dataset="oh2o@daniel", spin_isomer="ortho",
+                       config=seeded_cache).name == "ortho-1H2-16O__oh2o@daniel"

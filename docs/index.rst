@@ -19,6 +19,10 @@ The data is meant for codes that do their own calculations from ν, A, g′, g�
 Q(T), e.g. `ProDiMo <https://prodimo.iwf.oeaw.ac.at>`_. Fortran reader modules for both
 formats are included.
 
+It also fetches NLTE data (energy levels, Einstein A, collision rates) from `LAMDA
+<https://home.strw.leidenuniv.nl/~moldata/>`_ and `EMAA <https://emaa.osug.fr>`_, in the
+LAMDA/RADEX format with references and metadata (:doc:`nlte`).
+
 .. code-block:: python
 
    import astrolinedata as ald
@@ -41,6 +45,7 @@ formats are included.
    cli
    configuration
    output
+   nlte
    fortran
 
 .. toctree::

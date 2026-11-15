@@ -1,0 +1,159 @@
+NLTE data (LAMDA, EMAA)
+=======================
+
+Besides line lists, ``astrolinedata`` downloads data for non-LTE line radiative
+transfer: energy levels, Einstein A coefficients and collision rate coefficients, from
+
+* **LAMDA**, the Leiden Atomic and Molecular Database
+  (https://home.strw.leidenuniv.nl/~moldata/, database ``lamda``), and
+* **EMAA**, Excitation of Molecules and Atoms for Astrophysics
+  (https://emaa.osug.fr, database ``emaa``).
+
+Both use the LAMDA/RADEX file format, and so does the output. NLTE databases are never
+guessed: give ``--db lamda`` or ``--db emaa`` (Python: ``database=``).
+
+Downloading
+-----------
+
+.. code-block:: bash
+
+   astrolinedata search H2O --db lamda --db emaa      # what is there
+   astrolinedata list emaa CO                         # CO isotopologues and their types
+   astrolinedata download CO --db lamda               # LAMDA co.dat
+   astrolinedata download H2O --db emaa --isomer ortho
+   astrolinedata download H2O ortho-1H2-16O --db lamda --dataset oh2o@daniel
+   astrolinedata download HCN --db emaa --dataset hfs
+   astrolinedata download HCN --db emaa --dataset all # all transition types, side by side
+   astrolinedata download CO --db emaa --all-isos     # all isotopologues (and spin isomers)
+
+.. code-block:: python
+
+   import astrolinedata as ald
+
+   ald.download("CO", database="lamda")
+   ald.download("H2O", database="emaa", spin_isomer="ortho")
+   ald.download("HCN", database="emaa", dataset="all")
+
+**Datasets.**
+
+- LAMDA: the datafiles (``co``, ``oh2o@daniel``, ``hcn@hfs``, ...). Their isotopologue,
+  spin isomer and variant come from a table in the package, because LAMDA's file names
+  do not say this reliably.
+- EMAA: the transition types: ``rot`` (Rotation), ``hfs`` (Hyperfine Structure), ``fs``
+  (Fine Structure), ``rovib`` (Rovibration), ``rot-hot``, ``hfs-hot``. An archived
+  version is selected with its date, e.g. ``rot-2021-12-21``.
+- If more than one dataset fits and none is given, the download stops with the list
+  (levels, collision partners, temperature range for EMAA). ``--dataset all`` takes all
+  of them; their file names differ, so they can be kept side by side.
+
+**Spin isomers.** Ortho/para (and A/E, meta) forms are separate datasets. Choose one
+with ``--isomer ortho`` (``o``, ``para``, ``p``, ``A``, ``E``, ``meta``), or as prefix
+of the isotopologue: ``ortho-1H2-16O``. ``--all-isos`` includes all spin isomers.
+
+**Molecules.** Isotopologues are listed under their parent molecule, as for
+HITRAN/ExoMol: HDO under H2O, DCO+ under HCO+, H2D+ and D2H+ under H3+. LAMDA page
+names (``H2D+``) and EMAA names without isomer prefix are accepted as well.
+
+Output
+------
+
+Per dataset, in ``<output_dir>/<database>/<molecule>/``:
+
+.. code-block:: text
+
+   [<isomer>-]<iso_slug>__<dataset>.dat    data in the LAMDA format
+   [<isomer>-]<iso_slug>__<dataset>.json   metadata
+   [<isomer>-]<iso_slug>__<dataset>.kv     key = value metadata for Fortran
+
+for example ``lamda/H2O/ortho-1H2-16O__oh2o@daniel.dat``,
+``emaa/HCN/1H-12C-14N__hfs.dat``, ``lamda/H3_p/ortho-1H2-2H_p__o-h2d+.dat``. The file
+of the database is kept unchanged in the download cache.
+
+**The** ``.dat`` **file** has the values of the database, written in one layout, with the
+references in EMAA's ``-- Ref:`` style:
+
+.. code-block:: text
+
+   !MOLECULE
+   CO -- EMAA_DATASET_DOI: 10.17178/EMAA_CO_Rotation_3d0e1a5c
+   !MOLECULAR WEIGHT
+   28.0
+   !NUMBER OF ENERGY LEVELS
+   14 - ROTATION - Ref: CDMS (Oct. 2000) Müller et al. J. Mol. Struct. 742 215 (2005) https://doi.org/...
+   ...
+   !COLLISIONS BETWEEN
+   2 CO + p-H2 -- Ref: Dagdigian MNRAS 514 2214 (2022) https://doi.org/10.1093/mnras/stac1430
+   ...
+   !SOURCE: EMAA https://emaa.osug.fr/details/CO, Rotation 2023-03-25 (id 3d0e1a5c), retrieved 2026-11-15
+
+- Line 2: the molecule, and the dataset DOI if the database has one (EMAA).
+- The level-count line: the type of levels and the reference of levels and lines
+  (EMAA).
+- Each partner line: ``<ID> <molecule> + <partner> -- Ref: <reference>``. LAMDA's free
+  text is kept as the reference.
+- After the data: ``!SOURCE:`` and the notes of the original file, as comment lines.
+  RADEX, ProDiMo and other readers stop before them.
+
+**Collision partners.** Only the partners of the format are kept: 1 = H2, 2 = p-H2,
+3 = o-H2, 4 = e, 5 = H, 6 = He, 7 = H+. EMAA's para-H2O, ortho-H2O and CO partners
+(which EMAA writes with the IDs 2, 3, 5 of p-H2, o-H2 and H) are not downloaded. Notes:
+
+- No dataset has both the combined H2 and p-H2/o-H2.
+- Many EMAA datasets have p-H2 but no o-H2.
+- In LAMDA's ``hcn@hfs.dat`` and ``no+.dat`` the ID says H2 but the text says para-H2;
+  the ID is used, as the format defines it.
+
+**Metadata** (``.json``): besides the common fields (database, dataset, version, molecule,
+isotopologue, ``spin_isomer``, mass, download date, references):
+
+- ``kind = "nlte"``, ``n_levels``, ``n_lines``, ``e_max`` [cm\ :sup:`-1`];
+- ``collision_partners``: name, ID, number of transitions, T range, reference and DOIs
+  per partner; ``dropped_partners``;
+- ``level_type``, ``level_reference``, ``dataset_doi``;
+- LAMDA: ``lamda`` (file, page, variant, comment on assumptions), the version is the
+  file's ``Last-Modified`` date; EMAA: ``emaa`` (species, type, id, DOI id), the version
+  is the date of the transition type.
+
+``astrolinedata refs`` collects the references: Schöier et al. 2005 and van der Tak et
+al. 2020 (LAMDA), Faure et al. 2025 and the EMAA DOI (EMAA), the dataset DOIs and, for
+EMAA, the BibTeX of every paper (via Crossref).
+
+Reading and comparing in Python
+-------------------------------
+
+.. code-block:: python
+
+   import astrolinedata as ald
+
+   data = ald.read_lamda(".../emaa/HCN/1H-12C-14N__rot.dat")   # any LAMDA/RADEX file
+   data.n_levels, data.level_energy, data.level_g, data.level_quanta
+   data.line_up, data.line_low, data.line_a, data.line_freq
+   data.partners                          # ['e', 'He', 'p-H2', 'o-H2']
+   ph2 = data.partner("para-H2")          # any spelling
+   ph2.temperatures, ph2.up, ph2.low, ph2.rates
+   ph2.rate(100.0)                        # linear in T; outside the grid: error, or clamp=True
+
+   diff = ald.compare_lamda(".../lamda/CO/12C-16O__co.dat", ".../emaa/CO/12C-16O__rot.dat")
+   print("\n".join(diff.summary()))
+
+:func:`~astrolinedata.formats.lamda.read_lamda` reads LAMDA, EMAA and our files (also
+ProDiMo's). :func:`~astrolinedata.formats.lamda.compare_lamda` matches levels by quantum
+numbers (or energy and weight), so renumbered levels do not show as changes, and reports
+levels, lines, collision partners, temperature grids and rates that differ.
+
+Updates
+-------
+
+``astrolinedata updates`` checks NLTE data too:
+
+- **LAMDA**: files whose server date changed, files no longer linked from their page
+  (superseded), new files on the page of a molecule you have, and entries of LAMDA's
+  revision history after your download.
+- **EMAA**: a new version of a downloaded transition type, transition types you have not
+  downloaded, and entries of EMAA's news page after your download.
+
+For a changed dataset the new version is compared with yours, and the report says what
+changed (e.g. "new collision partner H", "p-H2: 1 rates changed").
+
+Not available for NLTE data: wavenumber ranges, intensity cutoffs, FITS output (the
+``.dat`` is always written).
