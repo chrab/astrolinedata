@@ -34,7 +34,7 @@ Configuration file
    api_key = ""       # not needed for the current HITRAN line API
 
    [exomol]
-   max_transitions = 100000000   # larger datasets need --allow-large; 0 = no limit
+   max_transitions = 1000000   # larger datasets need --allow-large; 0 = no limit
 
    [output]
    format = "par"     # "par" (.par/.pf/.kv), "fits" (one .fits file) or "both"

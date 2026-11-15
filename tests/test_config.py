@@ -29,7 +29,7 @@ def test_file_and_environment(tmp_path, monkeypatch):
     assert cfg.output_format == "fits"
     assert 'format = "fits"' in cfg.to_toml()
     assert cfg.exomol_max_transitions == 5000 and "max_transitions = 5000" in cfg.to_toml()
-    assert load_config().exomol_max_transitions == 100_000_000
+    assert load_config().exomol_max_transitions == 1_000_000
     assert str(path) in cfg.sources
 
     monkeypatch.setenv("ASTROLINEDATA_OUTPUT_DIR", str(tmp_path / "env-out"))

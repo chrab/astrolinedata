@@ -29,7 +29,7 @@ Unknown sections or keys in a file are an error. Example file::
     api_key = ""
 
     [exomol]
-    max_transitions = 100000000   # larger datasets need allow_large; 0 = no limit
+    max_transitions = 1000000   # larger datasets need allow_large; 0 = no limit
 
     [output]
     format = "par"        # "par", "fits" or "both"
@@ -139,7 +139,7 @@ class Config:
     pf_tstep: float = 5.0
     hitran_q_source: str = "hapi"
     hitran_api_key: str | None = None
-    exomol_max_transitions: int = 100_000_000
+    exomol_max_transitions: int = 1_000_000
     output_format: str = "par"
     verbose: bool = False
     # config files that were read, in order (documented in the class docstring)

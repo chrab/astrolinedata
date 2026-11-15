@@ -55,7 +55,9 @@ def test_exomol_intensity_cutoff_close_to_hitran(config):
     smin = float(hit["sw"].min())
     assert 1e-29 < smin < 1e-27  # HITRAN's cutoff for CH3
 
-    (exo_path,) = ald.download("CH3", "12C-1H3", "exomol", numax=200, smin=smin, config=config)
+    (exo_path,) = ald.download(
+        "CH3", "12C-1H3", "exomol", numax=200, smin=smin, allow_large=True, config=config
+    )  # the 0-1000 cm-1 segment has 32 million transitions
     assert exo_path.name == f"12C-1H3__AYYJ__0-200__Smin{smin:.4g}.json"
     meta = json.loads(exo_path.read_text())
     assert meta["smin"] == smin and meta["nu_range"] == [0.0, 200.0]

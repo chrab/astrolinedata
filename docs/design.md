@@ -348,7 +348,7 @@ selection: CH3/AYYJ has 2.06e9 transitions in 10 files (18 GB download, ~330 GB 
 `.par`), far beyond what can be converted or read on a normal machine.
 
 - **Size limit (implemented).** Before an ExoMol download the number of transitions is
-  read from the remote `.def.json`. Above `[exomol] max_transitions` (default 1e8) the
+  read from the remote `.def.json`. Above `[exomol] max_transitions` (default 1e6) the
   download stops with the size; `--allow-large` downloads anyway. With a wavenumber range
   on a segmented dataset, the share of the range is estimated from the file sizes (HEAD
   requests).

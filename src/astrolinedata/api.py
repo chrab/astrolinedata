@@ -344,7 +344,7 @@ def download(
         ``"both"``. Default: from the configuration.
     allow_large : bool, optional
         Download ExoMol datasets with more transitions than
-        ``config.exomol_max_transitions`` (default 100 million). Default: False.
+        ``config.exomol_max_transitions`` (default 1 million). Default: False.
     numin, numax : float or None, optional
         Wavenumber range [cm-1]: only lines with ``numin <= nu <= numax`` are
         converted. ExoMol datasets split into wavenumber segments are downloaded only

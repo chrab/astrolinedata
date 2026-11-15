@@ -19,8 +19,8 @@ All high-level functions are available directly from the package (they are defin
    ald.download("CO", "13C-16O", database="hitran")
    ald.download("CO", all_isotopologues=True)
    ald.download("CO", output_format="fits")         # "par" (default), "fits" or "both"
-   ald.download("CH3", "12C-1H3", numin=0, numax=2000)  # only 0-2000 cm-1 (large ExoMol data)
-   ald.download("CH3", "12C-1H3", numin=0, numax=200, smin=1e-28)  # and S(296 K) >= 1e-28
+   ald.download("CH3", "12C-1H3", numin=0, numax=2000, allow_large=True)  # only 0-2000 cm-1
+   ald.download("CH3", "12C-1H3", numax=200, smin=1e-28, allow_large=True)  # and S(296 K) >= 1e-28
 
    ald.datasets("SiO")                              # {iso slug: [DatasetInfo, ...]}
    for meta in ald.local_species():                 # converted data on disk
@@ -57,8 +57,8 @@ Command line
    astrolinedata download SiO 28Si-16O --dataset EBJT
    astrolinedata download CO 13C-16O --db hitran # iso slug, but from HITRAN
    astrolinedata download SiO 28Si-16O --format fits
-   astrolinedata download CH3 12C-1H3 --numin 0 --numax 2000   # wavenumber range [cm-1]
-   astrolinedata download CH3 12C-1H3 --numax 200 --smin 1e-28  # and intensity cutoff
+   astrolinedata download CH3 12C-1H3 --numin 0 --numax 2000 --allow-large  # range [cm-1]
+   astrolinedata download CH3 12C-1H3 --numax 200 --smin 1e-28 --allow-large  # and cutoff
    astrolinedata datasets SiO                    # ExoMol datasets per isotopologue
    astrolinedata local                           # converted data on disk
    astrolinedata updates                         # changes since the downloads
@@ -103,8 +103,12 @@ Large datasets, wavenumber ranges and intensity cutoff
 
 Some ExoMol datasets are huge: CH\ :sub:`3` AYYJ has 2 billion transitions in 10 files
 (18 GB to download, about 330 GB as ``.par``). Before downloading, the number of
-transitions is checked; above ``[exomol] max_transitions`` (default 100 million) the
-download stops and shows the size (``--allow-large`` overrides it).
+transitions is checked; above ``[exomol] max_transitions`` (default 1 million) the
+download stops and shows the size (``--allow-large`` overrides it). The limit counts the
+transitions that have to be read: with a wavenumber range, those of the transition files
+that overlap it. Converting a few million transitions already takes minutes and several
+GB of memory (CH\ :sub:`3` AYYJ, 0–200 cm\ :sup:`-1` from a file with 32 million
+transitions: 16 min, 9 GB).
 
 With ``--numin``/``--numax`` (Python: ``numin=``, ``numax=``) only the lines in that
 wavenumber range [cm\ :sup:`-1`] are converted:

@@ -277,7 +277,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     s.add_argument(
         "--allow-large", action="store_true",
-        help="download ExoMol datasets above [exomol] max_transitions (default 100 million)",
+        help="download ExoMol datasets above [exomol] max_transitions (default 1 million)",
     )
     s.set_defaults(func=cmd_download)
 
