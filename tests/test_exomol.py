@@ -134,6 +134,42 @@ def test_check_updates_several_recommended(seeded_cache, data_dir, monkeypatch):
     assert "also recommended: Li2015" in reports[0].details
 
 
+def test_raw_cache_completeness(seeded_cache, monkeypatch):
+    """A dataset split into several transition files is complete only with all of them."""
+    be = get_backend("exomol", seeded_cache)
+    iso = be.find("SiO", "29Si-16O")
+    raw = be._raw_dir(iso)
+    raw.mkdir(parents=True)
+    definition = json.loads((LOCAL_EXOMOL_DATA / "SiO/29Si-16O/EBJT/29Si-16O__EBJT.def.json").read_text())
+    definition["dataset"]["transitions"]["number_of_transition_files"] = 3
+    (raw / f"{iso.name}.def.json").write_text(json.dumps(definition))
+    (raw / f"{iso.name}.states.bz2").write_bytes(b"")
+    for name in (f"{iso.name}__00000-01000.trans.bz2", f"{iso.name}_v2.trans.bz2"):  # v2: old version
+        (raw / name).write_bytes(b"")
+    assert be._raw_problem(iso) == "1 of 3 transition files"
+    with pytest.raises(FileNotFoundError, match="1 of 3 transition files"):
+        be.convert(iso)
+
+    # an incomplete cache is downloaded again; still incomplete afterwards -> error
+    calls = []
+
+    class FakePyExoCross:
+        @staticmethod
+        def download(**kwargs):
+            calls.append(kwargs)
+            (raw / f"{iso.name}__01000-02000.trans.bz2").write_bytes(b"")
+
+    monkeypatch.setattr(exomol_mod, "_pyexocross", lambda: FakePyExoCross)
+    with pytest.raises(exomol_mod.DownloadError, match="2 of 3 transition files"):
+        be.download(iso)
+    assert len(calls) == 1
+
+    (raw / f"{iso.name}__02000-03000.trans.bz2").write_bytes(b"")
+    assert be._raw_problem(iso) is None
+    be.download(iso)  # complete: nothing to do
+    assert len(calls) == 1
+
+
 def test_select_quanta():
     mgh = json.loads((LOCAL_EXOMOL_DATA / "MgH/24Mg-1H/XAB/24Mg-1H__XAB.def.json").read_text())
     q = select_quanta(mgh)

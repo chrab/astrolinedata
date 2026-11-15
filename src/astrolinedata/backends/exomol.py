@@ -485,6 +485,31 @@ def _pyexocross_version() -> str | None:
         return None
 
 
+def trans_files(raw: Path, name: str) -> list[Path]:
+    """Transition files of the current version of dataset ``name`` in ``raw``.
+
+    These are ``<name>.trans.bz2`` or the wavenumber segments
+    ``<name>__<lo>-<hi>.trans.bz2``; older versions (``<name>_v2.trans.bz2``,
+    ``<name>__<yyyymmdd>.trans.bz2``) are not included, as in PyExoCross.
+
+    Parameters
+    ----------
+    raw : pathlib.Path
+        Raw cache directory of the dataset.
+    name : str
+        ``<iso_slug>__<dataset>``.
+
+    Returns
+    -------
+    list of pathlib.Path
+        The files, sorted by name.
+    """
+    segment = re.compile(rf"{re.escape(name)}__\d+-\d+\.trans\.bz2")
+    return sorted(
+        f for f in raw.glob(f"{name}*.trans.bz2") if f.name == f"{name}.trans.bz2" or segment.fullmatch(f.name)
+    )
+
+
 class ExomolBackend(Backend):
     """Backend for the ExoMol database, using PyExoCross for download and conversion.
 
@@ -784,14 +809,29 @@ class ExomolBackend(Backend):
         """Raw cache directory ``<cache_dir>/<molecule>/<iso_slug>/<dataset>``."""
         return self.cache_dir / iso.molecule / iso.iso_slug / iso.dataset
 
-    def _have_raw(self, iso: Isotopologue) -> bool:
-        """True if the ``.def.json``, ``.states.bz2`` and a ``.trans.bz2`` file are cached."""
+    def _raw_problem(self, iso: Isotopologue) -> str | None:
+        """Why the cached raw data of ``iso`` is incomplete, or None if it is complete.
+
+        Complete means: ``.def.json`` and ``.states.bz2`` exist, and as many transition
+        files of the current version (``<name>.trans.bz2`` or
+        ``<name>__<lo>-<hi>.trans.bz2``) as the ``.def.json`` announces
+        (``number_of_transition_files``; at least one if it says nothing).
+        """
         raw = self._raw_dir(iso)
-        return (
-            (raw / f"{iso.name}.def.json").is_file()
-            and (raw / f"{iso.name}.states.bz2").is_file()
-            and any(raw.glob(f"{iso.name}*.trans.bz2"))
-        )
+        def_path = raw / f"{iso.name}.def.json"
+        if not def_path.is_file():
+            return f"{def_path.name} missing"
+        if not (raw / f"{iso.name}.states.bz2").is_file():
+            return f"{iso.name}.states.bz2 missing"
+        n_files = len(trans_files(raw, iso.name))
+        try:
+            transitions = json.loads(def_path.read_text(encoding="utf-8"))["dataset"]["transitions"]
+            expected = int(transitions["number_of_transition_files"])
+        except (ValueError, KeyError, TypeError):
+            expected = 1
+        if n_files < max(expected, 1):
+            return f"{n_files} of {max(expected, 1)} transition files"
+        return None
 
     def download(self, iso: Isotopologue, force: bool = False) -> None:
         """Download the raw ExoMol data of ``iso`` with PyExoCross into the cache.
@@ -800,8 +840,10 @@ class ExomolBackend(Backend):
         files into ``<cache_dir>/<molecule>/<iso_slug>/<dataset>/``; its output goes to a
         log file in ``<cache_dir>/logs/`` unless ``config.verbose`` is set. Afterwards
         ``astrolinedata_download.json`` in that directory records the download date and
-        URL. Nothing is downloaded if the ``.def.json``, ``.states.bz2`` and at least one
-        ``.trans.bz2`` file are already cached, unless ``force`` is set.
+        URL. Nothing is downloaded if the raw data is completely cached (``.def.json``,
+        ``.states.bz2`` and all transition files the ``.def.json`` announces), unless
+        ``force`` is set; an incomplete cache (e.g. an interrupted download) is
+        downloaded again.
 
         Parameters
         ----------
@@ -815,12 +857,15 @@ class ExomolBackend(Backend):
         ImportError
             If PyExoCross is not installed (only checked when a download is needed).
         astrolinedata.net.DownloadError
-            If PyExoCross fails or the files above are missing afterwards.
+            If PyExoCross fails or the raw data is still incomplete afterwards.
         """
         raw = self._raw_dir(iso)
-        if self._have_raw(iso) and not force:
+        problem = self._raw_problem(iso)
+        if problem is None and not force:
             logger.info("ExoMol %s: using cached data %s", iso.name, raw)
             return
+        if problem is not None and raw.is_dir() and any(raw.iterdir()):
+            logger.info("ExoMol %s: cache incomplete (%s), downloading again", iso.name, problem)
         px = _pyexocross()
         log = self.log_path(f"download_{iso.name}")
         logger.info("ExoMol %s: downloading with PyExoCross ...", iso.name)
@@ -835,8 +880,9 @@ class ExomolBackend(Backend):
                 )
         except Exception as exc:
             raise DownloadError(f"PyExoCross download failed for {iso.name}: {exc} (log: {log})") from exc
-        if not self._have_raw(iso):
-            raise DownloadError(f"ExoMol download of {iso.name} incomplete (log: {log})")
+        problem = self._raw_problem(iso)
+        if problem is not None:
+            raise DownloadError(f"ExoMol download of {iso.name} incomplete: {problem} (log: {log})")
         info = {"date": now_iso(), "url": f"{DB_URL}/{iso.molecule}/{iso.iso_slug}/{iso.dataset}/"}
         (raw / "astrolinedata_download.json").write_text(json.dumps(info, indent=2) + "\n", encoding="utf-8")
 
@@ -883,8 +929,9 @@ class ExomolBackend(Backend):
         PyExoCross starts the temperature grid at ``pf_tstep``; a different
         ``config.pf_tmin`` is ignored with a warning.
         """
-        if not self._have_raw(iso):
-            raise FileNotFoundError(f"no cached ExoMol data for {iso.name}; download first")
+        problem = self._raw_problem(iso)
+        if problem is not None:
+            raise FileNotFoundError(f"cached ExoMol data of {iso.name} incomplete ({problem}); download first")
         raw = self._raw_dir(iso)
         definition = json.loads((raw / f"{iso.name}.def.json").read_text(encoding="utf-8"))
         dl_path = raw / "astrolinedata_download.json"

@@ -81,6 +81,12 @@ docs/               Sphinx documentation (Read the Docs: .readthedocs.yaml, docs
 
 ## Gotchas found during development
 
+- **Split ExoMol transition files**: big datasets come as wavenumber segments
+  (`12C-1H3__AYYJ__00000-01000.trans.bz2`, ...; CH3/AYYJ: 10 files, 2.06e9 transitions,
+  18 GB). The raw cache is complete only with as many current-version files as
+  `number_of_transition_files` in the `.def.json` (`ExomolBackend._raw_problem`);
+  `<name>_v2.trans.bz2` / `<name>__<yyyymmdd>.trans.bz2` are old versions and do not count.
+  PyExoCross unpacks transition files > 1 GB into `<raw>/decompressed/` (stays in the cache).
 - **HITRAN line API** (`https://hitran.org/lbl/api?iso_ids_list=<global id>&numin=0&numax=1000000`):
   needs no API key. Without gzip its `Content-Length` counts 2 bytes per line ending but
   sends 1. `urllib` silently truncated downloads, so the code uses `requests` (gzip, chunked),
