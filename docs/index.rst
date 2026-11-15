@@ -49,6 +49,7 @@ formats are included.
 
    api/index
    design
+   design_nlte
    sources
 
 .. toctree::

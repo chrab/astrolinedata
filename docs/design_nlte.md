@@ -1,0 +1,382 @@
+# NLTE data: LAMDA and EMAA (proposal)
+
+Status: **proposal**, 2026-11-15, with the decisions of 2026-11-15 worked in (section 3).
+Nothing of this is implemented. Section 1 records what was found on the two websites and
+in the files, section 2 the design, section 3 the decisions.
+
+## 1. Findings
+
+### 1.1 The file format
+
+Both databases use the LAMDA/RADEX format (LAMDA: <https://home.strw.leidenuniv.nl/~moldata/molformat.html>;
+EMAA: `refs/lamda_file_format.pdf` = <https://emaa.osug.fr/file_format>, the same layout).
+
+The file contains the following blocks in order:
+
+- name
+- mass [amu]
+- NLEV, then NLEV level rows: `i  E[cm⁻¹]  g  [quanta ...]`
+- NLIN, then NLIN line rows: `i  up  low  A[s⁻¹]  [ν GHz  E_up K]`
+- NPART, then one collision block per partner:
+  - the partner line (ID and free text)
+  - NCOL
+  - NTEMP
+  - the NTEMP temperatures
+  - NCOL rate rows: `i  up  low  k(T₁) … k(T_NTEMP)` [cm³ s⁻¹], downward rates only
+
+Each value is preceded by a `!` header line.
+
+What all 97 LAMDA files show (parsed with a prototype):
+
+- **The header lines vary**: `!MOLECULAR WEIGHT`, `!MASS`, `! MASS`,
+  `!COLLISIONS BETWEEN`, `!COLLISIONS WITH`, `! Partner 2, collisions between:` …
+  A parser must go by position and counts, not by header text. Read by position, all 97
+  files parse.
+- **The counts decide, as in RADEX and ProDiMo** (Fortran list-directed reads):
+  - `s-h.dat` and `si-h.dat` declare NTEMP = 20 but give 25 temperatures and 25 rates
+    per row.
+  - `oatom@lique.dat` declares NPART = 5 but holds a sixth block (`O + e`), which every
+    reader ignores.
+- **Text after the data**: notes (`!NOTES …` in `oh.dat`) and old rates commented out
+  (`c+.dat`).
+- **Quanta**: free text after E and g (`J`, `J_F`, `1.5_-_1`, `J_K+_K-`, …).
+
+**Collision-partner IDs** (LAMDA): 1 = H₂, 2 = p-H₂, 3 = o-H₂, 4 = e, 5 = H, 6 = He,
+7 = H⁺.
+
+- In LAMDA files the ID is the reliable field. The text is free
+  (`CO-pH2 from Yang et al. (2010)`, `HDO - para-H2, Faure…`, `C + p-H2 ! …`) and mainly
+  holds the reference.
+- Two LAMDA files contradict their own text: `hcn@hfs.dat` says `1 H2 = HCN-pH2 …` and
+  `no+.dat` says `1 NO+ with (para-)H2`.
+- **EMAA reuses IDs** to stay usable with RADEX (`emaa.osug.fr/H2O_projectile`): 2 =
+  p-H₂O, 3 = o-H₂O, 5 = CO. In EMAA's CO file, ID 2 appears twice, once for p-H₂O and
+  once for p-H₂. **In EMAA files only the name identifies the partner.**
+
+**ProDiMo** (`src_develop/read_nlte_lambda.f`, `MAP_COLLIDNAME`) takes the partner name
+from the partner line between `" + "` and `" ! "` (its own files:
+`2 CO + p-H2 ! from Flower (2001) …`). If that fails it falls back to the ID.
+
+- It knows only the 7 LAMDA partners (`H2 p-H2 o-H2 e H He H+`, plus aliases `oH2`, `pH2`,
+  `e-`, `elec`).
+- An EMAA line `2 CO + para-H2O -- Ref: …` has no `" ! "`, so the name lookup fails, the
+  ID fallback gives 2, and ProDiMo uses it as **p-H₂**. EMAA files are therefore misread
+  by ProDiMo unless they are normalised (and ProDiMo learns H₂O/CO as partners).
+
+### 1.2 LAMDA website
+
+- **No API and no machine-readable index.**
+  - `index.html` links 58 molecule pages (`CO.html`, …).
+  - The molecule pages link 97 files at `datafiles/<name>.dat`, 110 MB in total.
+- **File names are irregular**: `co.dat`, `13co.dat`, `oh2o@daniel.dat`, `ph2o@rovib.dat`,
+  `n2h+_hfs.dat`, `HC5N-warm.dat`, `ch3oh_a.dat`, `catom.dat`, ….
+  - Isotopologue, spin isomer and variant cannot be derived reliably from the name.
+  - The page labels help in part (`12C16O-H2`, `pH2O (rovib)`).
+- **Only linked files are current.** `oh.dat` (2013) is still on the server but the OH
+  page now links `oh@hfs.dat` and `oh@zeno.dat`.
+- **Versions**: there are no version numbers.
+  - Each file has HTTP `Last-Modified` and `ETag` headers.
+  - `database.history` is a dated free-text log since 2005 (e.g. "20oct2026 FvdT Fixed
+    typos in ArH+, C4H-, Si, and SO2 datafiles").
+- **References**:
+  - the database paper: Schöier et al. 2005, A&A 432, 369 (`refs/lamda_Schoeier_2018.pdf`,
+    arXiv version); the page also links van der Tak et al. 2020, arXiv:2004.11230;
+  - LAMDA asks users to give the access date;
+  - per file: free text on the partner lines (sometimes with a DOI) and the molecule page
+    text with ADS links.
+- **HTTPS**: `requests` (certifi) works. The macOS `curl` fails the certificate check
+  (chain), so the backend uses requests, not curl or wget.
+
+### 1.3 EMAA website
+
+<https://emaa.osug.fr>; database paper: Faure, Bacmann & Jacquot 2025, A&A 700, A266.
+
+- **Species**: `species-list` links 141 species pages `details/<species>`.
+  - Spin isomers are separate species: `ortho-`, `para-`, `meta-`, `A-`, `E-`.
+  - Rare isotopes are in brackets: `[13C]O`, `ortho-H2[18O]`, `HC3[15N]`.
+  - Structural prefixes are kept: `c-C3H2`, `l-C3H2`.
+- **Transition types per species**, each with a date version and an 8-hex id:
+  - Rotation 119, Hyperfine Structure 44, Rotation-hot 13, Fine Structure 8, Rovibration
+    4, Hyperfine-hot 4.
+  - Older versions are under "Archives". There is never more than one current version
+    per type.
+  - **25 species have several current types**; HCN has Rotation, Hyperfine Structure and
+    Hyperfine-hot.
+- **Collision partners** (number of entries): p-H₂ 177, o-H₂ 94, e 55, He 39, H 24,
+  p-H₂O 8, o-H₂O 8, CO 6, H⁺ 2. The user picks them before the download; all are
+  possible at once.
+- **Machine access** (undocumented; it is what the page itself uses):
+  - `GET /API/details/getColliders/<id>` returns JSON:
+    - `colliders[]`, each with `code`, `temps`, `e_up`, `ref`, a `doi` link and a
+      `bibtex` link;
+    - `e_levels`;
+    - `destructors` and `formations` (empty for all species today).
+  - `POST /details/<species>` with `target-search`, `file-import=<id>`,
+    `colliders=<code>` (repeated), `send-mode=all`, `action=download` returns the file
+    `CO.Rotation.3d0e1a5c.radex` (text).
+  - `details-bibtex/<n>` redirects to the Crossref BibTeX of the paper; `details-doi/<n>`
+    redirects to doi.org.
+- **References in the file** (EMAA's convention):
+  - line 2: `CO -- EMAA_DATASET_DOI: 10.17178/EMAA_CO_Rotation_3d0e1a5c`
+  - NLEV line: `14 - ROTATION - Ref: CDMS (Oct. 2000) Müller et al. … https://doi.org/…`
+  - partner line: `2 CO + para-H2O -- Ref: Faure et al. MNRAS 493 776 (2020) https://doi.org/…`
+- **Citation policy**: cite the original papers and the dataset DOIs, Faure et al. 2025,
+  and the sentence with doi:10.17178/EMAA.
+- For a rare isotopologue without its own rates, EMAA uses the main isotopologue's rates
+  and says so in the reference ("HCO+ data"). The spectroscopy is always that of the
+  isotopologue itself.
+
+## 2. Proposed design
+
+Guiding rule, as for HITRAN and ExoMol: the data (levels, A, rates) are taken unchanged
+from the database. Unlike HITRAN/ExoMol, the output file is **rewritten in one normalised
+LAMDA layout**: the original layouts differ, references follow one rule (EMAA's `-- Ref:`
+style, 2.2), and only the standard collision partners of the format are kept (2.1).
+
+### 2.1 Data object: `formats/lamda.py`
+
+```python
+@dataclass
+class CollisionSet:
+    partner: str              # canonical name: H2 p-H2 o-H2 e H He H+
+    partner_id: int           # LAMDA ID 1-7
+    temperatures: np.ndarray  # [K], shape (ntemp,)
+    up: np.ndarray            # level index (1-based, as in the file), shape (ncol,)
+    low: np.ndarray
+    rates: np.ndarray         # downward rate coefficients [cm3 s-1], shape (ncol, ntemp)
+    reference: str            # text from the partner line
+    text: str                 # the original partner line
+
+@dataclass
+class LamdaData:
+    molecule: str             # line 2 without decoration
+    mass: float               # [amu]
+    level_energy: np.ndarray  # [cm-1]       (level i = index i-1)
+    level_g: np.ndarray
+    level_quanta: list[str]
+    line_up: np.ndarray; line_low: np.ndarray
+    line_a: np.ndarray        # [s-1]
+    line_freq: np.ndarray     # [GHz], NaN if not given
+    line_eup: np.ndarray      # [K], NaN if not given
+    collisions: list[CollisionSet]
+    notes: list[str]          # comment lines after the data
+    references: list[dict]    # role, text, doi (see 2.2)
+    source: dict              # database, url, version, retrieved
+
+def read_lamda(path, partner_ids="lamda"|"name") -> LamdaData
+def write_lamda(data, path) -> None
+LamdaData.partner(name) -> CollisionSet
+CollisionSet.rate(T)      # linear in T inside the grid; outside: error or clamp (RADEX clamps)
+```
+
+Arrays as in `read_par` (one array per field). **Parser rules:**
+
+- Read by position. Lines whose first non-blank character is `!` are comments.
+- The counts decide. Surplus values are ignored with a warning (`s-h.dat`), and so are
+  surplus blocks (`oatom@lique.dat`).
+- The text after the last block goes into `notes`.
+- **Partner names**:
+  - LAMDA files: name from the ID (1–7). The text is only the reference.
+  - EMAA files: name from the text (after `+`, before `--`), mapped with an alias table:
+    `para-H2` → `p-H2`, `electron` → `e`, ….
+- **Only the standard partners of the format are kept** (decision 3.2): IDs 1–7 =
+  `H2 p-H2 o-H2 e H He H+` (ProDiMo's names).
+  - EMAA's p-H₂O, o-H₂O and CO blocks (IDs 2/3/5 reused) are recognised by name and
+    dropped, with an info message. The `.json` lists them under `dropped_partners`.
+  - The IDs in the written files are therefore unambiguous again.
+
+### 2.2 Output: normalised `.dat` + `.json` + `.kv`
+
+`write_lamda` writes the object back in one layout:
+
+- the header lines of LAMDA's `molformat.html`;
+- the values exactly (the number formats are chosen so that every value is written
+  without loss);
+- **references in EMAA's `-- Ref:` style** (decision 3.1), on the line where the data
+  they describe start;
+- source and notes as comment lines after the data. RADEX, ProDiMo and our reader stop
+  after the last block, so this is safe.
+
+```text
+!MOLECULE
+CO -- EMAA_DATASET_DOI: 10.17178/EMAA_CO_Rotation_3d0e1a5c
+!MOLECULAR WEIGHT
+28.0
+!NUMBER OF ENERGY LEVELS
+14 - ROTATION - Ref: CDMS (Oct. 2000) Müller et al. J. Mol. Struct. 742 215 (2005) https://doi.org/10.1016/j.molstruc.2005.01.027
+...
+!COLLISIONS BETWEEN
+2 CO + p-H2 -- Ref: Dagdigian MNRAS 514 2214 (2022) https://doi.org/10.1093/mnras/stac1430
+...
+!SOURCE: https://emaa.osug.fr/details/CO, Rotation 2023-03-25 (id 3d0e1a5c), retrieved 2026-11-15, astrolinedata 0.1.0
+!NOTES
+!(notes of the original file)
+```
+
+**Reference rule** (EMAA style; used for LAMDA files too):
+
+| Line | Content |
+|---|---|
+| line 2 | `<molecule>`, plus `-- EMAA_DATASET_DOI: <doi>` if the database gives a dataset DOI (EMAA) |
+| NLEV line | `<n>`, plus `- <TYPE> - Ref: <spectroscopy reference> [<doi url>]` if known |
+| partner line | `<id> <molecule> + <partner> -- Ref: <reference> [<doi url>]` |
+
+- **For LAMDA files**: the partner reference is the free text of the original partner
+  line, with "from" and the leading `CO-pH2` stripped where this is safe. The original
+  line is kept in the `.json`. No spectroscopy reference is in the file; the molecule
+  page text goes to the `.json`.
+- **Why it is safe**: all readers take only the first token of line 2 and of the NLEV
+  line. ProDiMo reads the partner name between `" + "` and `" ! "`; with `-- Ref:` the
+  name lookup fails and ProDiMo falls back to the ID. This is correct now that only the
+  standard partners are kept. ProDiMo's reader will be adapted to `-- Ref:` later.
+
+The `.json` holds the same references in structured form, as for HITRAN/ExoMol (key,
+DOI, note, BibTeX; EMAA: the Crossref BibTeX of each paper, fetched at download time), so
+`export_references` covers NLTE data too.
+
+- **The `.json` also contains**:
+  - `kind: "nlte"`;
+  - number of levels and lines, E_max;
+  - per partner: name, ID, number of transitions, T range, reference;
+  - source URL, version (LAMDA: Last-Modified/ETag; EMAA: date and id), retrieval date.
+- **The `.kv` file** holds the scalar part for Fortran.
+- **No FITS and no Fortran reader for now**: ProDiMo reads the LAMDA format already.
+  Possible later: FITS HDUs `LEVELS`, `LINES`, `COLL_<partner>`.
+- **The original file is kept only in the download cache** (decision 3.5):
+  `<cache>/lamda/datafiles/…`, `<cache>/emaa/<species>/<id>.radex`.
+
+**File names**: `<output>/<database>/<molecule_dir>/<name>.dat`, with the spin isomer
+as a prefix (decision 3.3):
+
+| | example |
+|---|---|
+| LAMDA: `[<isomer>-]<iso_slug>__<file stem>` | `ortho-1H2-16O__oh2o@daniel.dat`, `12C-16O__co.dat`, `13C-16O__13co.dat` |
+| EMAA: `[<isomer>-]<iso_slug>__<type>[-<date>]` | `1H-12C-14N__rot.dat`, `1H-12C-14N__hfs.dat`, `1H-12C-14N__hfs-hot.dat`, `12C-16O__rot-2021-12-21.dat` (archived) |
+
+- **EMAA short type names**: Rotation → `rot`, Hyperfine Structure → `hfs`, Fine
+  Structure → `fs`, Rovibration → `rovib`, Rotation-hot → `rot-hot`, Hyperfine-hot →
+  `hfs-hot`. A type EMAA adds later gets a slug of its label.
+- **Datasets side by side**: different types of one species never share a file name, so
+  all of them can be downloaded and kept side by side.
+- **Versions**: the current version has no date in its name, as for ExoMol. An update
+  replaces the file, and the version (date and EMAA id) is in the `.json`. An archived
+  version, which must be requested explicitly, gets its date.
+
+### 2.3 Species identity
+
+- **`iso_slug` as for HITRAN/ExoMol** (`12C-16O`, `1H2-16O`), so `search("CO")` finds the
+  isotopologue in all four databases.
+- **New `Isotopologue` field `spin_isomer`**: `"ortho"`, `"para"`, `"meta"`, `"A"`, `"E"`
+  or None. It becomes a prefix of `name` (`ortho-1H2-16O__…`, see above).
+- **EMAA species names → iso_slug + isomer**, deterministically: strip the isomer prefix,
+  keep the structural prefixes `c-`/`l-` in the molecule, take the bracketed isotopes, and
+  use the main isotope for the rest (`species.DEFAULT_MASS_NUMBER`).
+- **LAMDA file names → iso_slug + isomer**: a **curated table** shipped with the package
+  (`backends/lamda_species.json`, 97 entries: file → molecule, iso_slug, isomer,
+  description). Files not in the table (new ones) are listed with `iso_slug = None` and
+  can be downloaded by file name, with a warning to extend the table.
+
+### 2.4 Backends
+
+A common base **`NlteBackend(Backend)`** (`backends/nlte.py`):
+
+- `convert` reads the raw file, normalises it and writes `.dat`, `.json` and `.kv`.
+- `nu_range`/`smin` give a ValueError ("not available for NLTE data"). A level cut by
+  E_max would be the NLTE counterpart; that comes later.
+- The class attribute `kind = "nlte"` (HITRAN/ExoMol: `"lines"`).
+
+**`LamdaBackend`** (`"lamda"`):
+
+- **Catalogue**: the index page and the 58 molecule pages, cached for 7 days (like the
+  ExoMol API), plus the curated table.
+- **Datasets** are the files of an isotopologue and isomer. If there is one file, it is
+  used; if there are several (H₂O: `daniel` and `rovib`; HCN: `hcn`, `hcn@hfs`,
+  `hcn@xpol`), `DatasetChoiceError` lists them, as for ExoMol.
+- **Download**: `GET datafiles/<file>` with requests. The URL, date, `Last-Modified` and
+  `ETag` are recorded.
+- **`check_updates`** reports:
+  - files whose `Last-Modified`/`ETag` changed (HEAD request);
+  - files no longer linked from their page (superseded, like `oh.dat`);
+  - `database.history` entries after the download date that name the molecule or file.
+- **References**:
+  - Schöier et al. 2005 (and van der Tak et al. 2020);
+  - the partner-line texts, with any DOIs found in them;
+  - the ADS links of the molecule page;
+  - the access date (as LAMDA asks).
+
+**`EmaaBackend`** (`"emaa"`):
+
+- **Catalogue**: the `species-list` page, cached for 7 days.
+- **Datasets** are the transition types of a species, each in its current version, named
+  by the short type names (2.2). The default follows the ExoMol rule (decision 3.4):
+  - one type: use it;
+  - several: `DatasetChoiceError` with the list: type, number of levels, partners, T range,
+    date.
+  - `--dataset hfs` (or the EMAA label, `"Hyperfine Structure"`) picks a type.
+  - `--dataset rot-2021-12-21` picks an archived version.
+  - `--dataset all` (Python: `dataset="all"`) takes every current type. This is the NLTE
+    counterpart of `--all-isos`, and the two can be combined.
+- **Collision partners**: download all standard partners (p-H₂O, o-H₂O and CO are not
+  requested). A further selection (`colliders=["p-H2", "o-H2"]`) is applied in `convert`
+  and added to the file name, like the wavenumber range.
+- **Download**:
+  - the `getColliders` JSON;
+  - the POST download into `<cache>/emaa/<species>/<id>.radex`;
+  - the Crossref BibTeX of every reference.
+  - Requests are sequential and cached, with a generic User-Agent.
+- **`check_updates`**: the details page is read again. A different current id for the
+  same type means a new version; new types are reported too.
+- **Robustness**: the interface is undocumented and may change. The parsing is kept in one
+  function, and a network test checks it. Worth asking the EMAA team whether the `/API/`
+  is meant to be public, or whether a bulk download exists.
+
+### 2.5 API, CLI, documentation
+
+- **Unchanged and covering all four databases**: `search`, `list_species`, `datasets`,
+  `local_species`, `check_updates`, `export_references`, `clear_cache`.
+- **Database guess**: an NLTE database is never guessed from a molecule alone.
+  `download("CO")` stays HITRAN; NLTE data needs `database="lamda"`/`"emaa"`
+  (`--db lamda`).
+- **New download options**:
+  - `spin_isomer=` / `--isomer ortho|para|meta|A|E`
+  - `colliders=` / `--colliders p-H2,o-H2` (standard partners only; both backends,
+    applied in `convert`)
+- **Python**: `ald.read_lamda(path)` returns a `LamdaData`; `ald.write_lamda`.
+- **Docs**: an output page for `.dat`; the LAMDA and EMAA sources in `docs/sources.md`;
+  CLAUDE.md.
+- **Tests** (offline; data in `tests/data/`):
+  - `co.dat`, `s-h.dat` (NTEMP quirk), `oatom@lique.dat` (surplus block) and EMAA's CO
+    file (ID reuse; H₂O/CO blocks dropped);
+  - read → write → read round trip;
+  - partner mapping;
+  - parsing the species list and details page from saved HTML.
+  - Network tests: one small file per backend.
+
+### 2.6 Implementation order
+
+1. `formats/lamda.py` with read/write and tests. This is useful on its own, e.g. for
+   ProDiMo's existing files.
+2. `NlteBackend` + `LamdaBackend`, with the curated table.
+3. `EmaaBackend`.
+4. API/CLI options, docs.
+
+## 3. Decisions
+
+Decided on 2026-11-15:
+
+1. **Reference rule**: EMAA's `-- Ref:` style for both backends (2.2). ProDiMo's reader
+   will be adapted.
+2. **Collision partners**: only the standard partners of the format (IDs 1–7). EMAA's
+   p-H₂O, o-H₂O and CO are ignored.
+3. **Spin isomers in file names**: as a prefix, `ortho-1H2-16O__…`.
+4. **EMAA species with several transition types** (25 species, e.g. HCN: Rotation,
+   Hyperfine Structure, Hyperfine-hot; CH⁺: Rotation, Rovibration; OH: Fine Structure,
+   Hyperfine Structure):
+   - Without `--dataset` the download stops with the list (as ExoMol without a
+     recommendation).
+   - Every type can be downloaded and kept side by side: short type names in the file
+     names (`__rot`, `__hfs`, `__rovib`, …), and `--dataset all` for all of them.
+   - The current version has no date in the name; archived versions do.
+5. **Original file**: kept only in the download cache.
+6. **Later**: a level cut by E_max, FITS output, a Fortran reader, and combining sources
+   (e.g. EMAA rates with HITRAN lines). Not part of this step.

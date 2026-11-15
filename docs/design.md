@@ -463,3 +463,8 @@ selection: CH3/AYYJ has 2.06e9 transitions in 10 files (18 GB download, ~330 GB 
 - FITS: values identical to the `.par` (also for the real MgH conversion by PyExoCross),
   the same keywords and columns for HITRAN and ExoMol, checksums verified by astropy,
   chunked writing gives the same file.
+
+## Future work
+
+- Add more databases LEIDEN, EMAA
+- Expose certain functionality in a mcp-sever. So a user can build more easily on what is available. 
