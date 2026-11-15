@@ -220,7 +220,12 @@ def test_compare_partners_rates_and_grid():
     assert pd.max_rate_change_at == f"1 -> 0 at {p.temperatures[2]:g} K"
     text = "\n".join(diff.summary())
     assert "new collision partner H" in text and "collision partner o-H2 removed" in text
-    assert "1 rates changed (max 0.1 relative" in text
+    assert "1 rate differs by more than 1e-06 (relative), up to a factor 1.1 (1 -> 0 at" in text
+    assert f"in 1 transition: 1 -> 0 (b/a 1.1 at {p.temperatures[2]:g} K)" in text
+    assert pd.n_rates_compared == p.n_transitions * len(p.temperatures) and pd.max_rate_factor == pytest.approx(1.1)
+    assert pd.changed_transitions == [{"transition": "1 -> 0", "ratio": pytest.approx(1.1),
+                                       "temperature": p.temperatures[2], "n_changed": 1}]
+    assert pd.ratio["median"] == 1.0 and len(pd.ratio_by_temperature) == len(p.temperatures)
     assert diff.as_dict()["partners"]["p-H2"]["n_rates_changed"] == 1
 
 
@@ -300,3 +305,40 @@ def test_written_file_reads_like_radex(tmp_path):
     assert (int(nlev), int(nlin)) == (14, 13)
     assert float(asum) == pytest.approx(d.line_a.sum(), rel=1e-14)
     assert float(rsum) == pytest.approx(sum(c.rates.sum() for c in d.collisions), rel=1e-14)
+
+
+def test_compare_statistics_and_decrease():
+    """Ratio statistics per temperature; a decrease is a factor a/b; zero rates are skipped."""
+    d = read_lamda(EMAA_CO).select_partners(["p-H2"])
+    p = d.partner("p-H2")
+    rates = p.rates.copy()
+    rates[:, 0] *= 0.5          # all rates at the first temperature halved
+    rates[1, 1] = 0.0           # a zero rate: counted as changed, not in the ratios
+    e = dataclasses.replace(d, collisions=[dataclasses.replace(p, rates=rates)])
+    pd = compare_lamda(d, e, rtol=0.1).partners["p-H2"]
+    first, second = pd.ratio_by_temperature[:2]
+    assert first["median"] == pytest.approx(0.5) and first["max_factor"] == pytest.approx(2.0)
+    assert second["median"] == 1.0
+    assert pd.n_rates_changed == p.n_transitions + 1 and pd.max_rate_factor == pytest.approx(2.0)
+    assert len(pd.changed_transitions) == p.n_transitions
+    assert all(c["ratio"] == pytest.approx(0.5) for c in pd.changed_transitions if c["n_changed"] == 1)
+
+
+def test_compare_command(tmp_path, capsys):
+    """astrolinedata compare: summary or JSON; exit status 1 if the data differ."""
+    from astrolinedata.cli import main
+
+    d = read_lamda(EMAA_CO)
+    write_lamda(d, tmp_path / "a.dat")
+    d.partner("p-H2").rates[0, 0] *= 2
+    write_lamda(d, tmp_path / "b.dat")
+    assert main(["compare", str(tmp_path / "a.dat"), str(tmp_path / "a.dat")]) == 0
+    assert "no differences" in capsys.readouterr().out
+    assert main(["compare", str(tmp_path / "a.dat"), str(tmp_path / "b.dat"), "--rtol", "0.5"]) == 1
+    out = capsys.readouterr().out
+    assert "1 rate differs by more than 0.5 (relative), up to a factor 2" in out
+    assert main(["compare", str(tmp_path / "a.dat"), str(tmp_path / "b.dat"), "--json"]) == 1
+    import json
+
+    data = json.loads(capsys.readouterr().out)
+    assert data["partners"]["p-H2"]["n_rates_changed"] == 1 and data["rtol"] == 1e-6

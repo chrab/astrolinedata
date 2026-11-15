@@ -554,13 +554,27 @@ class PartnerDiff:
         Grid temperatures only in ``b`` / only in ``a``.
     transitions_added, transitions_removed : list of str
         Transitions only in ``b`` / only in ``a`` (``"upper -> lower"`` level labels).
+    n_rates_compared : int
+        Number of (transition, temperature) rates compared: common transitions on the
+        common temperatures.
     n_rates_changed : int
-        Number of (transition, temperature) rates on the common grid that differ by more
-        than ``rtol``.
+        Number of compared rates that differ by more than ``rtol`` (relative to ``a``).
     max_rate_change : float
-        Largest relative change of a common rate (0 if none).
+        Largest relative change ``|b - a| / a`` of a compared rate (0 if none).
+    max_rate_factor : float
+        Largest deviation as a factor, ``max(b/a, a/b)`` (1 if none).
     max_rate_change_at : str
-        Transition and temperature of that change.
+        Transition and temperature of the largest deviation.
+    ratio : dict
+        Ratio ``b/a`` of all compared rates (both positive): ``median``, ``p05``,
+        ``p95`` (5th and 95th percentile); empty if nothing was compared.
+    ratio_by_temperature : list of dict
+        The same per common temperature: ``temperature``, ``median``, ``p05``, ``p95``,
+        ``max_factor``.
+    changed_transitions : list of dict
+        Transitions with at least one rate beyond ``rtol``: ``transition``, ``ratio`` (b/a
+        of its largest deviation), ``temperature`` of it, ``n_changed`` (temperatures
+        beyond ``rtol``); sorted by deviation, largest first.
     reference_changed : bool
         Whether the reference text differs.
     """
@@ -571,9 +585,14 @@ class PartnerDiff:
     temperatures_removed: list[float] = field(default_factory=list)
     transitions_added: list[str] = field(default_factory=list)
     transitions_removed: list[str] = field(default_factory=list)
+    n_rates_compared: int = 0
     n_rates_changed: int = 0
     max_rate_change: float = 0.0
+    max_rate_factor: float = 1.0
     max_rate_change_at: str = ""
+    ratio: dict = field(default_factory=dict)
+    ratio_by_temperature: list[dict] = field(default_factory=list)
+    changed_transitions: list[dict] = field(default_factory=list)
     reference_changed: bool = False
 
     def __bool__(self) -> bool:
@@ -609,12 +628,16 @@ class LamdaDiff:
         Matched transitions whose A differs by more than ``rtol``.
     max_a_change : float
         Largest relative change of A.
+    max_a_factor : float
+        Largest deviation of A as a factor, ``max(b/a, a/b)``.
     n_freq_changed : int
         Matched transitions whose frequency differs by more than ``rtol``.
     partners_added, partners_removed : list of str
         Collision partners only in ``b`` / only in ``a``.
     partners : dict of str to PartnerDiff
         Differences per common partner (only partners with differences).
+    rtol : float
+        The relative tolerance used (see :func:`compare_lamda`).
     """
 
     header: list[str] = field(default_factory=list)
@@ -629,10 +652,12 @@ class LamdaDiff:
     lines_removed: list[str] = field(default_factory=list)
     n_a_changed: int = 0
     max_a_change: float = 0.0
+    max_a_factor: float = 1.0
     n_freq_changed: int = 0
     partners_added: list[str] = field(default_factory=list)
     partners_removed: list[str] = field(default_factory=list)
     partners: dict[str, PartnerDiff] = field(default_factory=dict)
+    rtol: float = 1e-6
 
     def __bool__(self) -> bool:
         return bool(self.header or self.n_levels[0] != self.n_levels[1] or self.levels_added
@@ -669,7 +694,8 @@ class LamdaDiff:
             if self.lines_removed:
                 out.append(f"  removed: {items(self.lines_removed)}")
             if self.n_a_changed:
-                out.append(f"  A changed for {self.n_a_changed} (max {self.max_a_change:.3g} relative)")
+                out.append(f"  A differs for {self.n_a_changed} by more than {self.rtol:g} (relative), "
+                           f"up to a factor {self.max_a_factor:.3g}")
             if self.n_freq_changed:
                 out.append(f"  frequency changed for {self.n_freq_changed}")
         for p in self.partners_added:
@@ -689,8 +715,22 @@ class LamdaDiff:
             if d.transitions_removed:
                 out.append(f"  transitions removed: {items(d.transitions_removed)}")
             if d.n_rates_changed:
-                out.append(f"  {d.n_rates_changed} rates changed (max {d.max_rate_change:.3g} relative, "
-                           f"{d.max_rate_change_at})")
+                r = d.ratio
+                n_t = len(d.ratio_by_temperature)
+                out.append(f"  rates b/a ({d.n_rates_compared} compared on {n_t} common temperatures): "
+                           f"median {r['median']:.3g}, 90% within {r['p05']:.3g}-{r['p95']:.3g}")
+                if n_t > 1:
+                    out.append("  by temperature (median [5%-95%]): " + "; ".join(
+                        f"{x['temperature']:g} K {x['median']:.2f} [{x['p05']:.2f}-{x['p95']:.2f}]"
+                        for x in d.ratio_by_temperature))
+                n = d.n_rates_changed
+                out.append(f"  {n} rate{'s' if n != 1 else ''} differ{'' if n != 1 else 's'} by more than "
+                           f"{self.rtol:g} (relative), up to a factor {d.max_rate_factor:.3g} "
+                           f"({d.max_rate_change_at})")
+                out.append(f"  in {len(d.changed_transitions)} transition"
+                           f"{'s' if len(d.changed_transitions) != 1 else ''}: " + items(
+                               [f"{c['transition']} (b/a {c['ratio']:.3g} at {c['temperature']:g} K)"
+                                for c in d.changed_transitions]))
             if d.reference_changed:
                 out.append("  reference changed")
         return out
@@ -742,6 +782,41 @@ def _match_levels(a: LamdaData, b: LamdaData, match: str, atol: float, rtol_e: f
     raise ValueError(f"match must be 'auto', 'quanta', 'energy' or 'index', not {match!r}")
 
 
+def _compare_rates(pd: PartnerDiff, ra: np.ndarray, rb: np.ndarray, labels: list[str],
+                   temps: list[float], rtol: float) -> None:
+    """Fill the rate fields of ``pd`` from matched rates ``ra``, ``rb`` (transitions x T)."""
+    rel = np.abs(rb - ra) / np.maximum(np.abs(ra), 1e-300)
+    changed = rel > rtol
+    pd.n_rates_compared = int(rel.size)
+    pd.n_rates_changed = int(changed.sum())
+    pos = (ra > 0) & (rb > 0)
+    q = np.where(pos, rb / np.where(pos, ra, 1.0), 1.0)
+    factor = np.where(pos, np.maximum(q, 1.0 / q), 1.0)
+    if pos.any():
+        pd.ratio = {"median": float(np.median(q[pos])), "p05": float(np.percentile(q[pos], 5)),
+                    "p95": float(np.percentile(q[pos], 95))}
+    for j, t in enumerate(temps):
+        col = pos[:, j]
+        if col.any():
+            pd.ratio_by_temperature.append({
+                "temperature": float(t), "median": float(np.median(q[col, j])),
+                "p05": float(np.percentile(q[col, j], 5)), "p95": float(np.percentile(q[col, j], 95)),
+                "max_factor": float(factor[col, j].max())})
+    if not pd.n_rates_changed:
+        return
+    k, j = np.unravel_index(int(np.argmax(np.where(changed, factor, 0.0))), rel.shape)
+    pd.max_rate_change = float(rel.max())
+    pd.max_rate_factor = float(factor[k, j])
+    pd.max_rate_change_at = f"{labels[k]} at {temps[j]:g} K"
+    rows = []
+    for k in np.flatnonzero(changed.any(axis=1)):
+        j = int(np.argmax(np.where(changed[k], factor[k], 0.0)))
+        rows.append({"transition": labels[k], "ratio": float(q[k, j]), "temperature": float(temps[j]),
+                     "n_changed": int(changed[k].sum()), "_f": float(factor[k, j])})
+    rows.sort(key=lambda r: -r["_f"])
+    pd.changed_transitions = [{k_: v for k_, v in r.items() if k_ != "_f"} for r in rows]
+
+
 def compare_lamda(
     a: LamdaData | str | os.PathLike,
     b: LamdaData | str | os.PathLike,
@@ -782,7 +857,7 @@ def compare_lamda(
     """
     a = a if isinstance(a, LamdaData) else read_lamda(a)
     b = b if isinstance(b, LamdaData) else read_lamda(b)
-    d = LamdaDiff(n_levels=(a.n_levels, b.n_levels), n_lines=(a.n_lines, b.n_lines))
+    d = LamdaDiff(n_levels=(a.n_levels, b.n_levels), n_lines=(a.n_lines, b.n_lines), rtol=rtol)
     for attr, what in (("molecule", "molecule"), ("mass", "mass"), ("dataset_doi", "dataset DOI"),
                        ("level_type", "level type"), ("level_reference", "level reference")):
         va, vb = getattr(a, attr), getattr(b, attr)
@@ -836,6 +911,9 @@ def compare_lamda(
         if ra > rtol:
             d.n_a_changed += 1
             d.max_a_change = max(d.max_a_change, float(ra))
+            if a.line_a[ka] > 0 and b.line_a[kb] > 0:
+                q = b.line_a[kb] / a.line_a[ka]
+                d.max_a_factor = max(d.max_a_factor, float(max(q, 1 / q)))
         fa, fb = a.line_freq[ka], b.line_freq[kb]
         if math.isfinite(fa) and math.isfinite(fb) and abs(fb - fa) > rtol * abs(fa):
             d.n_freq_changed += 1
@@ -867,15 +945,9 @@ def compare_lamda(
             ib = [tb[t] for t in common_t]
             pairs = [(xa[key], xb[key], key) for key in xa if key in xb]
             if pairs:
-                ra_rows = ca.rates[[p_[0] for p_ in pairs]][:, ia]
-                rb_rows = cb.rates[[p_[1] for p_ in pairs]][:, ib]
-                rel = np.abs(rb_rows - ra_rows) / np.maximum(np.abs(ra_rows), 1e-300)
-                changed = rel > rtol
-                pd.n_rates_changed = int(changed.sum())
-                if pd.n_rates_changed:
-                    k, t = np.unravel_index(int(np.argmax(rel)), rel.shape)
-                    pd.max_rate_change = float(rel[k, t])
-                    pd.max_rate_change_at = f"{tlabel(b, *pairs[k][2][:2])} at {common_t[t]:g} K"
+                _compare_rates(pd, ca.rates[[p_[0] for p_ in pairs]][:, ia],
+                               cb.rates[[p_[1] for p_ in pairs]][:, ib],
+                               [tlabel(b, *p_[2][:2]) for p_ in pairs], common_t, rtol)
         if pd:
             d.partners[p] = pd
     return d

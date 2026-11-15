@@ -100,7 +100,8 @@ astrolinedata download HCN --db emaa --dataset all   # all transition types: __r
 Output: `<output>/<db>/<molecule>/[<isomer>-]<iso_slug>__<dataset>.dat` (LAMDA format,
 references in EMAA's `-- Ref:` style; only the standard collision partners H2, p-H2,
 o-H2, e, H, He, H+), plus `.json` and `.kv`. `ald.read_lamda(path)` reads any LAMDA file,
-`ald.compare_lamda(a, b)` reports what differs. Details: `docs/nlte.rst`.
+`ald.compare_lamda(a, b)` (CLI: `astrolinedata compare a.dat b.dat --rtol 0.3`)
+reports what differs, including rate ratios per temperature. Details: `docs/nlte.rst`.
 
 ## Python
 

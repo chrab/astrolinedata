@@ -139,7 +139,29 @@ Reading and comparing in Python
 :func:`~astrolinedata.formats.lamda.read_lamda` reads LAMDA, EMAA and our files (also
 ProDiMo's). :func:`~astrolinedata.formats.lamda.compare_lamda` matches levels by quantum
 numbers (or energy and weight), so renumbered levels do not show as changes, and reports
-levels, lines, collision partners, temperature grids and rates that differ.
+levels, lines, collision partners, temperature grids and rates that differ. For the
+rates of each common partner it gives the ratio b/a (median and 5–95 % range, overall
+and per common temperature) and the transitions that differ by more than ``rtol``,
+largest deviation first.
+
+The same from the command line (exit status 1 if the data differ):
+
+.. code-block:: bash
+
+   astrolinedata compare lamda/CO/12C-16O__co.dat emaa/CO/12C-16O__rot.dat --rtol 0.3
+
+.. code-block:: text
+
+   levels: 41 -> 14 (matched by quanta)
+     removed: 14, 15, 16, 17, 18, ... (27 in all)
+   ...
+   p-H2: 820 -> 91 transitions, T 2-3000 K -> 5-400 K
+     rates b/a (819 compared on 9 common temperatures): median 0.995, 90% within 0.943-1.2
+     by temperature (median [5%-95%]): 5 K 1.00 [0.94-2.59]; 10 K 1.00 [0.95-1.79]; ...
+     33 rates differ by more than 0.3 (relative), up to a factor 3.38 (13 -> 0 at 5 K)
+     in 14 transitions: 13 -> 0 (b/a 3.38 at 5 K), 13 -> 2 (b/a 3.11 at 5 K), ...
+
+``--json`` prints the full result, ``--max-items`` sets how many items are listed.
 
 Updates
 -------

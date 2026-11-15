@@ -203,7 +203,7 @@ def test_check_updates(seeded_cache, served):
     (upd,) = [r for r in reports if "changed" in r.title]
     assert upd.title == "LAMDA datafile catom.dat changed" and upd.remote_version == "2026-11-02"
     assert upd.local_version == "2013-02-08" and upd.species == ["12C__catom"]
-    assert "H: 3 -> 3 transitions" in upd.details and "1 rates changed (max 1 relative" in upd.details
+    assert "H: 3 -> 3 transitions" in upd.details and "1 rate differs by more than 1e-06 (relative), up to a factor 2" in upd.details
 
 
 # ------------------------------------------------------------------- download options

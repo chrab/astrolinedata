@@ -64,6 +64,7 @@ Command line
    astrolinedata datasets SiO                    # ExoMol datasets per isotopologue
    astrolinedata download CO --db lamda          # NLTE data: levels, A, collision rates
    astrolinedata download HCN --db emaa --dataset all   # all EMAA transition types
+   astrolinedata compare a.dat b.dat --rtol 0.3  # what differs between two LAMDA files
    astrolinedata local                           # converted data on disk
    astrolinedata updates                         # changes since the downloads
    astrolinedata refs references.bib             # BibTeX for all local data

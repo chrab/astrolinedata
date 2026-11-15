@@ -17,6 +17,9 @@ The CLI is a thin layer over :mod:`astrolinedata.api`. Sub-commands:
 ``refs``
     Write the references of all local data to a BibTeX file
     (:func:`~astrolinedata.api.export_references`).
+``compare``
+    Compare two LAMDA/RADEX files (NLTE data) and print what differs
+    (:func:`~astrolinedata.formats.lamda.compare_lamda`).
 ``cache-clear``
     Delete the raw-data cache of a database (:func:`~astrolinedata.api.clear_cache`).
 ``fortran``
@@ -27,7 +30,7 @@ The CLI is a thin layer over :mod:`astrolinedata.api`. Sub-commands:
 
 Global options: ``-c FILE`` reads an additional config file, ``-v`` shows debug
 messages and third-party output. The exit status is 0 on success, 1 on errors,
-when nothing was found or when the user aborted, 2 for invalid arguments or an
+when nothing was found, when ``compare`` found differences or when the user aborted, 2 for invalid arguments or an
 unreadable configuration, and 130 on keyboard interrupt.
 """
 
@@ -164,6 +167,24 @@ def cmd_local(args, cfg: Config) -> int:
             f"  downloaded {date[:10]}"
         )
     return 0
+
+
+def cmd_compare(args, cfg: Config) -> int:
+    """Run ``astrolinedata compare``: print the differences of two LAMDA/RADEX files.
+
+    Exit status 0 if the files hold the same data (within ``--rtol``), 1 if they differ.
+    """
+    import json
+
+    from .formats.lamda import compare_lamda
+
+    diff = compare_lamda(args.a, args.b, match=args.match, rtol=args.rtol, atol=args.atol)
+    if args.json:
+        print(json.dumps(diff.as_dict(), indent=1))
+    else:
+        print(f"a: {args.a}\nb: {args.b}")
+        print("\n".join(diff.summary(max_items=args.max_items)) or "no differences")
+    return 1 if diff else 0
 
 
 def cmd_updates(args, cfg: Config) -> int:
@@ -324,6 +345,24 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("output", type=Path, help="output BibTeX file (overwritten if it exists)")
     s.add_argument("--db", action="append", choices=dbs, help="only this database (repeatable)")
     s.set_defaults(func=cmd_refs)
+
+    s = sub.add_parser(
+        "compare", help="compare two LAMDA/RADEX files (NLTE data): levels, lines, partners, rates",
+        description="Compare two LAMDA/RADEX files: what differs from a to b. Levels are matched by "
+                    "quantum numbers (or energy and weight), lines and collision rates through the "
+                    "levels. Exit status 0 if the data agree within --rtol, 1 otherwise.",
+    )
+    s.add_argument("a", type=Path, help="first file (e.g. the older version)")
+    s.add_argument("b", type=Path, help="second file")
+    s.add_argument("--rtol", type=float, default=1e-6,
+                   help="relative difference of A, frequency or a rate that counts (default 1e-6; "
+                        "e.g. 0.3 to list only differences above 30%%)")
+    s.add_argument("--atol", type=float, default=1e-3, help="energy tolerance [cm-1] for matching levels by energy")
+    s.add_argument("--match", choices=["auto", "quanta", "energy", "index"], default="auto",
+                   help="how levels are matched (default: by quanta if unique, otherwise by energy)")
+    s.add_argument("--max-items", type=int, default=5, metavar="N", help="items listed per category (default 5)")
+    s.add_argument("--json", action="store_true", help="print the full comparison as JSON")
+    s.set_defaults(func=cmd_compare)
 
     s = sub.add_parser("cache-clear", help="delete a raw-data cache (converted files are kept)")
     s.add_argument("database", choices=[*dbs, "all"], help="database to clear, or all")
