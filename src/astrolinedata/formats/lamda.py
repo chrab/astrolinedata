@@ -66,12 +66,37 @@ _REF = re.compile(r"\s*-*\s*Ref:\s*", re.I)
 
 
 def partner_name(text: str) -> str | None:
-    """Canonical partner name of a spelling (``"para-H2"`` -> ``"p-H2"``), or None."""
+    """Canonical partner name of a spelling (``"para-H2"`` -> ``"p-H2"``).
+
+    Parameters
+    ----------
+    text : str
+        A partner name as written in LAMDA or EMAA files (``"pH2"``, ``"para-H2"``,
+        ``"electron"``, ``"H+"``, ...); case and surrounding blanks are ignored.
+
+    Returns
+    -------
+    str or None
+        The canonical name (a :data:`STANDARD_PARTNERS` name, or ``"p-H2O"``,
+        ``"o-H2O"``, ``"CO"``), or None if the spelling is unknown.
+    """
     return _PARTNER_ALIASES.get(text.strip().casefold())
 
 
 def find_dois(text: str) -> list[str]:
-    """DOIs in a reference text (``https://doi.org/10...``, ``doi:10...``, ``DOI 10...``)."""
+    """DOIs in a reference text (``https://doi.org/10...``, ``doi:10...``, ``DOI 10...``).
+
+    Parameters
+    ----------
+    text : str or None
+        Reference text.
+
+    Returns
+    -------
+    list of str
+        The DOIs (``10.xxxx/...``) in the order found, without trailing ``.`` or ``)``;
+        empty if there are none.
+    """
     return [m.rstrip(".)") for m in _DOI.findall(text or "")]
 
 
@@ -128,6 +153,11 @@ class CollisionSet:
         -------
         numpy.ndarray
             Rate coefficients [cm3 s-1], shape (ncol,), in the order of ``up``/``low``.
+
+        Raises
+        ------
+        ValueError
+            If ``temperature`` is outside the grid and ``clamp`` is False.
         """
         t = self.temperatures
         if not clamp and not t[0] <= temperature <= t[-1]:
@@ -222,6 +252,16 @@ class LamdaData:
     def partner(self, name: str) -> CollisionSet:
         """The collision data of partner ``name`` (any known spelling, e.g. ``"pH2"``).
 
+        Parameters
+        ----------
+        name : str
+            Partner name (:func:`partner_name` spellings, or the name as stored).
+
+        Returns
+        -------
+        CollisionSet
+            The data of that partner.
+
         Raises
         ------
         KeyError
@@ -234,15 +274,32 @@ class LamdaData:
         raise KeyError(f"{self.molecule}: no collision partner {name!r} (have: {', '.join(self.partners)})")
 
     def select_partners(self, names: Iterable[str]) -> LamdaData:
-        """A copy with only the collision partners ``names`` (missing ones are ignored)."""
+        """A copy with only some collision partners.
+
+        Parameters
+        ----------
+        names : iterable of str
+            Partner names (any spelling of :func:`partner_name`); names the data does
+            not have are ignored.
+
+        Returns
+        -------
+        LamdaData
+            A shallow copy with the collision sets of these partners, in file order.
+        """
         keep = {partner_name(n) or n for n in names}
         return replace(self, collisions=[c for c in self.collisions if c.partner in keep])
 
     def references(self) -> list[dict]:
-        """References in the data, as dicts ``role``, ``partner``, ``text``, ``dois``.
+        """References in the data.
 
-        ``role`` is ``"dataset"`` (dataset DOI), ``"levels"`` (levels and radiative
-        data) or ``"collisions"`` (one entry per partner with a reference text).
+        Returns
+        -------
+        list of dict
+            One dict per reference with ``role``: ``"dataset"`` (dataset DOI),
+            ``"levels"`` (levels and radiative data) or ``"collisions"`` (one entry per
+            partner with a reference text); ``partner`` (name or None); ``text`` (the
+            reference text); ``dois`` (list of DOIs found in it).
         """
         refs = []
         if self.dataset_doi:
@@ -720,6 +777,11 @@ class LamdaDiff:
         ----------
         max_items : int, optional
             How many added/removed items to name before "...". Default: 5.
+
+        Returns
+        -------
+        list of str
+            One line per difference (partner details indented by two blanks).
         """
         def items(xs):
             return ", ".join(xs[:max_items]) + (f", ... ({len(xs)} in all)" if len(xs) > max_items else "")
@@ -793,7 +855,14 @@ class LamdaDiff:
         return out
 
     def as_dict(self) -> dict:
-        """The differences as a JSON-compatible dict."""
+        """The differences as a JSON-compatible dict.
+
+        Returns
+        -------
+        dict
+            All fields of the dataclass (partners as dicts of :class:`PartnerDiff`
+            fields), as written by ``astrolinedata compare --json``.
+        """
         from dataclasses import asdict
 
         return asdict(self)

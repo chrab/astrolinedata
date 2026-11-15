@@ -87,13 +87,36 @@ def load_lamda_table() -> list[dict]:
 
 
 def parse_index(text: str) -> list[str]:
-    """Molecule page names linked from the LAMDA index page (``CO``, ``H2O``, ...)."""
+    """Molecule page names linked from the LAMDA index page.
+
+    Parameters
+    ----------
+    text : str
+        HTML of the index page.
+
+    Returns
+    -------
+    list of str
+        Page names without ``.html`` (``CO``, ``H2O``, ``H2D+``, ...), in page order,
+        each once; links to pages that are not molecule pages are left out.
+    """
     pages = re.findall(r'href=["\']([^"\'/:#?]+)\.html["\']', text, flags=re.I)
     return list(dict.fromkeys(p for p in pages if p.lower() not in _NOT_MOLECULE_PAGES))
 
 
 def parse_page(text: str) -> dict[str, str]:
-    """Datafiles linked from a LAMDA molecule page: ``{file: link text}``."""
+    """Datafiles linked from a LAMDA molecule page.
+
+    Parameters
+    ----------
+    text : str
+        HTML of the molecule page.
+
+    Returns
+    -------
+    dict of str to str
+        File name (``oh2o@daniel.dat``) -> link text without HTML tags, in page order.
+    """
     out: dict[str, str] = {}
     for href, label in re.findall(r'<a[^>]+href=["\'][^"\']*datafiles/([^"\'/]+\.dat)["\'][^>]*>(.*?)</a>',
                                   text, flags=re.S | re.I):
@@ -123,7 +146,19 @@ _MONTHS = {m: i for i, m in enumerate(("jan", "feb", "mar", "apr", "may", "jun",
 
 
 def parse_history(text: str) -> list[HistoryEntry]:
-    """Entries of LAMDA's ``database.history`` (``17feb2005   FLS   text``, then indented lines)."""
+    """Entries of LAMDA's ``database.history``.
+
+    Parameters
+    ----------
+    text : str
+        The history file: dated lines (``17feb2005   FLS   text``), each followed by
+        indented continuation lines.
+
+    Returns
+    -------
+    list of HistoryEntry
+        The entries in file order; lines with an invalid date are skipped.
+    """
     entries: list[HistoryEntry] = []
     for line in text.splitlines():
         m = _HISTORY_LINE.match(line)
@@ -139,7 +174,21 @@ def parse_history(text: str) -> list[HistoryEntry]:
 
 
 def mentions(text: str, names: list[str]) -> bool:
-    """Whether ``text`` names one of ``names`` as a word (``OH`` does not match ``OH+``)."""
+    """Whether a text names one of some molecules or files as a word.
+
+    Parameters
+    ----------
+    text : str
+        The text (e.g. a history entry).
+    names : list of str
+        Names to look for (molecule, page, file name); empty names are ignored.
+
+    Returns
+    -------
+    bool
+        True if a name occurs not preceded or followed by a word character or ``+``
+        (``OH`` does not match ``OH+``).
+    """
     for name in names:
         if name and re.search(rf"(?<![\w+]){re.escape(name)}(?![\w+])", text):
             return True
@@ -239,6 +288,12 @@ class LamdaBackend(NlteBackend):
         not in the table are added with molecule = page name and no iso slug. Without
         network access the table alone is used (with a warning).
 
+        Parameters
+        ----------
+        refresh : bool, optional
+            Read the index and molecule pages again even if the cached copies are
+            recent.
+
         Returns
         -------
         list of Isotopologue
@@ -275,7 +330,21 @@ class LamdaBackend(NlteBackend):
         return current
 
     def list_species(self, molecule: str | None = None, refresh: bool = False) -> list[Isotopologue]:
-        """Current datafiles of a molecule (also matched by LAMDA page name, e.g. ``H2D+``)."""
+        """Current datafiles of a molecule.
+
+        Parameters
+        ----------
+        molecule : str or None, optional
+            Molecule (``"H3+"``) or LAMDA page name (``"H2D+"``); exact case first,
+            then case-insensitive. None lists all datafiles.
+        refresh : bool, optional
+            Passed to :meth:`catalogue`.
+
+        Returns
+        -------
+        list of Isotopologue
+            Matching catalogue entries; empty if the molecule is unknown.
+        """
         entries = self.catalogue(refresh)
         if molecule is None:
             return entries
@@ -384,6 +453,15 @@ class LamdaBackend(NlteBackend):
         Writes ``<file>`` and ``<file>.json`` (``url``, ``date``, ``last_modified``,
         ``etag``, ``bytes``).
 
+        Parameters
+        ----------
+        iso : Isotopologue
+            The datafile (from :meth:`find`).
+        force : bool, optional
+            Download again even if the file is cached.
+        nu_range : None
+            Not available for NLTE data.
+
         Raises
         ------
         DownloadError
@@ -422,6 +500,18 @@ class LamdaBackend(NlteBackend):
         The file is read with collision partners identified by their LAMDA ID; the
         version is the file's ``Last-Modified`` date.
 
+        Parameters
+        ----------
+        iso : Isotopologue
+            The datafile (from :meth:`find`).
+        nu_range, smin : None
+            Not available for NLTE data.
+
+        Returns
+        -------
+        pathlib.Path
+            Path of the ``.json`` metadata file.
+
         Raises
         ------
         FileNotFoundError
@@ -458,6 +548,12 @@ class LamdaBackend(NlteBackend):
         new files on its page. Then the ``database.history`` entries dated after the
         earliest download that name a local molecule, page or file. Empty if there is
         no local LAMDA data (nothing is fetched).
+
+        Returns
+        -------
+        list of UpdateInfo
+            One report per finding; pages, files or the history that cannot be read
+            are reported as "Could not ..." (never compared with cached copies).
         """
         local = self.local_metadata()
         if not local:

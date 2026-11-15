@@ -70,7 +70,19 @@ _ISOMER_PREFIXES = {"ortho": "ortho", "para": "para", "meta": "meta", "A": "A", 
 
 
 def type_name(label: str) -> str:
-    """Dataset name of an EMAA transition type (``"Hyperfine Structure"`` -> ``"hfs"``)."""
+    """Dataset name of an EMAA transition type (``"Hyperfine Structure"`` -> ``"hfs"``).
+
+    Parameters
+    ----------
+    label : str
+        EMAA transition type, e.g. ``"Rotation"``.
+
+    Returns
+    -------
+    str
+        The short name of :data:`TYPE_NAMES`; for other types the label in lower case
+        with runs of other characters replaced by ``-`` (``"some-new-type"``).
+    """
     return TYPE_NAMES.get(label.strip(), re.sub(r"[^a-z0-9]+", "-", label.strip().lower()).strip("-"))
 
 
@@ -113,6 +125,17 @@ class EmaaSpecies:
 
 def parse_species_name(name: str) -> EmaaSpecies:
     """Parse an EMAA species name (``ortho-c-[13C]C2H2``, ``D[13C]O+``, ``meta-ND3``).
+
+    Parameters
+    ----------
+    name : str
+        EMAA species name: optional spin isomer prefix, optional structure prefix
+        (``c-``), isotopes in brackets, ``D`` for deuterium, charge at the end.
+
+    Returns
+    -------
+    EmaaSpecies
+        Spin isomer, formula, molecule key and iso slug of the species.
 
     Raises
     ------
@@ -172,7 +195,19 @@ def parse_species_name(name: str) -> EmaaSpecies:
 
 
 def parse_species_list(text: str) -> list[str]:
-    """Species names linked from the EMAA species list (``details/<name>``)."""
+    """Species names linked from the EMAA species list.
+
+    Parameters
+    ----------
+    text : str
+        HTML of the species-list page.
+
+    Returns
+    -------
+    list of str
+        EMAA species names from the ``details/<name>`` links (URL-decoded), in page
+        order, each once.
+    """
     names = re.findall(r'href=["\'](?:https?://[^"\']*)?/?details/([^"\'?#]+)["\']', text)
     return list(dict.fromkeys(unquote(n) for n in names))
 
@@ -214,7 +249,19 @@ class EmaaType:
 
 
 def parse_details(text: str) -> list[EmaaType]:
-    """Transition types (current and archived versions) on an EMAA details page."""
+    """Transition types (current and archived versions) on an EMAA details page.
+
+    Parameters
+    ----------
+    text : str
+        HTML of the details page of one species.
+
+    Returns
+    -------
+    list of EmaaType
+        One entry per version in page order; versions after the "Archives" heading
+        have ``archived`` set.
+    """
     archives = text.find('id="archives"')
     out = []
     for block in re.finditer(r'class="trans-block">(.*?)</p>\s*</div>', text, flags=re.S):
@@ -239,14 +286,34 @@ def parse_details(text: str) -> list[EmaaType]:
 
 @dataclass
 class NewsEntry:
-    """One entry of the EMAA news page (``date``, ``text`` without HTML tags)."""
+    """One entry of the EMAA news page.
+
+    Attributes
+    ----------
+    date : datetime.date
+        Date of the entry.
+    text : str
+        The entry text without HTML tags.
+    """
 
     date: date
     text: str
 
 
 def parse_whatsnew(text: str) -> list[NewsEntry]:
-    """Entries of https://emaa.osug.fr/whatsnew (``<h2>October 12th, 2026</h2><p>...</p>``)."""
+    """Entries of the EMAA news page (https://emaa.osug.fr/whatsnew).
+
+    Parameters
+    ----------
+    text : str
+        HTML of the page: ``<div class="news"><h2>October 12th, 2026</h2><p>...</p>``
+        per entry.
+
+    Returns
+    -------
+    list of NewsEntry
+        The entries in page order; entries with an unreadable date are skipped.
+    """
     out = []
     for day, body in re.findall(r'<div class="news">\s*<h2>(.*?)</h2>\s*<p>(.*?)</p>', text, flags=re.S | re.I):
         clean = re.sub(r"(\d+)(st|nd|rd|th),", r"\1,", re.sub(r"\s+", " ", day.strip()))
@@ -264,7 +331,20 @@ def crossref_reference(bibtex: str, note: str) -> dict | None:
     Crossref keys (``Faure_2007``, ``M_ller_2005``) are not unique across papers; the
     key gets the first 6 hex digits of the SHA-1 of the DOI appended (also in the
     BibTeX text), so that :func:`~astrolinedata.references.export_bibtex` never drops a
-    different paper with the same key. None if the entry has no key.
+    different paper with the same key.
+
+    Parameters
+    ----------
+    bibtex : str
+        One BibTeX entry as returned by Crossref.
+    note : str
+        What the reference is for (stored as ``note``).
+
+    Returns
+    -------
+    dict or None
+        ``key``, ``doi`` (or None), ``note`` and ``bibtex`` (with the new key); None if
+        the entry has no key.
     """
     import hashlib
 
@@ -328,6 +408,17 @@ class EmaaBackend(NlteBackend):
         for ``ortho-H2D+``). ``extra["species"]`` is the EMAA name. The species list is
         cached for :data:`CATALOGUE_MAX_AGE_DAYS`.
 
+        Parameters
+        ----------
+        refresh : bool, optional
+            Read the species list again even if the cached copy is recent.
+
+        Returns
+        -------
+        list of Isotopologue
+            One entry per species, with molecule, iso slug, spin isomer and
+            ``extra["species"]``.
+
         Raises
         ------
         DownloadError
@@ -377,7 +468,25 @@ class EmaaBackend(NlteBackend):
         return parse_details(text)
 
     def colliders(self, type_id: str, refresh: bool = False) -> dict:
-        """The ``getColliders`` answer of a version (colliders, temperatures, references)."""
+        """The ``getColliders`` answer of a version (colliders, temperatures, references).
+
+        Parameters
+        ----------
+        type_id : str
+            EMAA id of the version (:attr:`EmaaType.id`).
+        refresh : bool, optional
+            Ask EMAA again even if the cached answer is recent.
+
+        Returns
+        -------
+        dict
+            The JSON answer of ``/API/details/getColliders/<type_id>``.
+
+        Raises
+        ------
+        DownloadError
+            If the answer cannot be fetched (and is not cached) or is not JSON.
+        """
         text = self._cached(f"{BASE_URL}/API/details/getColliders/{type_id}", f"api/{type_id}.json", refresh)
         try:
             return json.loads(text)
@@ -399,6 +508,22 @@ class EmaaBackend(NlteBackend):
         The molecule matches our molecule name (``H3+``) or the EMAA name without spin
         isomer (``H2D+``). With a molecule, the details pages of the matching species
         are read (cached) to list their transition types.
+
+        Parameters
+        ----------
+        molecule : str or None, optional
+            Molecule or EMAA name without spin isomer. None lists all species, without
+            transition types (no details page is read).
+        refresh : bool, optional
+            Read the species list and details pages again even if cached copies are
+            recent.
+
+        Returns
+        -------
+        list of Isotopologue
+            One entry per species and current transition type (``dataset`` = type
+            name); species whose details page cannot be read are skipped with a
+            warning. Empty if the molecule is unknown.
         """
         entries = self.catalogue(refresh)
         if molecule is None:
@@ -417,6 +542,18 @@ class EmaaBackend(NlteBackend):
 
         For a slug, only the species with that slug are expanded into their transition
         types, so that no other details page is read.
+
+        Parameters
+        ----------
+        query : str
+            Molecule (as for :meth:`list_species`) or iso slug, optionally with spin
+            isomer prefix (``"ortho-1H2-16O"``).
+
+        Returns
+        -------
+        list of Isotopologue
+            One entry per matching species and current transition type; empty if
+            nothing matches.
         """
         hits = self.list_species(query)
         if hits:
@@ -574,6 +711,15 @@ class EmaaBackend(NlteBackend):
         Writes ``<cache>/emaa/data/<species>/<id>.radex`` and ``<id>.json`` (URL, date,
         partner codes, the ``getColliders`` answer, the BibTeX of the references).
 
+        Parameters
+        ----------
+        iso : Isotopologue
+            The version (from :meth:`find`).
+        force : bool, optional
+            Download again even if the file is cached.
+        nu_range : None
+            Not available for NLTE data.
+
         Raises
         ------
         DownloadError
@@ -610,6 +756,18 @@ class EmaaBackend(NlteBackend):
         """Write the normalised ``.dat``, ``.json`` and ``.kv`` of a downloaded version.
 
         The file is read with collision partners identified by name (EMAA reuses IDs).
+
+        Parameters
+        ----------
+        iso : Isotopologue
+            The version (from :meth:`find`).
+        nu_range, smin : None
+            Not available for NLTE data.
+
+        Returns
+        -------
+        pathlib.Path
+            Path of the ``.json`` metadata file.
 
         Raises
         ------
@@ -651,6 +809,12 @@ class EmaaBackend(NlteBackend):
         new file is downloaded to a temporary file and compared), and transition types
         not downloaded are listed. The news page entries after the download that name a
         local species are reported too. Empty if there is no local EMAA data.
+
+        Returns
+        -------
+        list of UpdateInfo
+            One report per finding; details pages or the news page that cannot be read
+            are reported as "Could not ..." (never compared with cached copies).
         """
         local = self.local_metadata()
         if not local:

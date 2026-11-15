@@ -54,10 +54,22 @@ class DatasetOption:
 
 
 def split_spin_isomer(isotopologue: str | None) -> tuple[str | None, str | None]:
-    """Split an isotopologue request into (iso slug or None, spin isomer or None).
+    """Split an isotopologue request into iso slug and spin isomer prefix.
 
     ``"ortho-1H2-16O"`` -> ``("1H2-16O", "ortho")``, ``"p-1H2-16O"`` -> ``("1H2-16O", "para")``,
     ``"para"`` -> ``(None, "para")``, ``"12C-16O"`` -> ``("12C-16O", None)``.
+
+    Parameters
+    ----------
+    isotopologue : str or None
+        Iso slug, optionally with a spin isomer prefix (any spelling of
+        :data:`SPIN_ISOMERS` except ``none``) followed by ``-`` and a digit.
+
+    Returns
+    -------
+    tuple of (str or None, str or None)
+        The iso slug (None if not given) and the spin isomer (None if there is no
+        prefix).
     """
     if isotopologue is None:
         return None, None
@@ -98,21 +110,55 @@ def parse_spin_isomer(spin_isomer: str | None) -> str | None:
 
 
 def isomer_matches(entry_isomer: str | None, isomer: str | None) -> bool:
-    """Whether a dataset's spin isomer fits a request from :func:`parse_spin_isomer`.
+    """Whether a dataset's spin isomer fits a request.
 
-    None (any) matches all datasets, ``""`` those without spin isomer.
+    Parameters
+    ----------
+    entry_isomer : str or None
+        Spin isomer of the dataset (:attr:`Isotopologue.spin_isomer`).
+    isomer : str or None
+        The request, from :func:`parse_spin_isomer`: None (any) matches all datasets,
+        ``""`` those without spin isomer.
+
+    Returns
+    -------
+    bool
+        Whether the dataset fits.
     """
     return isomer is None or (entry_isomer or "") == isomer
 
 
 def is_main_slug(slug: str) -> bool:
-    """Whether an iso slug uses only the main isotope of each element (``12C-16O``)."""
+    """Whether an iso slug uses only the main isotope of each element (``12C-16O``).
+
+    Parameters
+    ----------
+    slug : str
+        Iso slug (``"13C-16O"``, ``"1H2-16O"``).
+
+    Returns
+    -------
+    bool
+        True if every isotope is the main one of its element
+        (:data:`~astrolinedata.species.DEFAULT_MASS_NUMBER`); False for an empty slug.
+    """
     parts = re.findall(r"(\d+)([A-Z][a-z]?)", slug)
     return bool(parts) and all(DEFAULT_MASS_NUMBER.get(el) == int(a) for a, el in parts)
 
 
 def format_options(options: list[DatasetOption]) -> str:
-    """The options of a :class:`DatasetChoiceError`, one per line."""
+    """The options of a :class:`DatasetChoiceError`, one per line.
+
+    Parameters
+    ----------
+    options : list of DatasetOption
+        The options.
+
+    Returns
+    -------
+    str
+        One indented line per option, names aligned, then the description.
+    """
     width = max((len(o.name) for o in options), default=0)
     return "\n".join(f"  {o.name:<{width}}  {o.description}" for o in options)
 
@@ -281,10 +327,20 @@ class NlteBackend(Backend):
 def nlte_metadata(data: LamdaData, dropped: list[str]) -> dict:
     """The NLTE part of the metadata of one dataset.
 
-    Returns ``kind`` ("nlte"), ``n_levels``, ``n_lines``, ``e_max`` [cm-1],
-    ``level_type``, ``level_reference``, ``dataset_doi``, ``collision_partners`` (per
-    partner: ``name``, ``id``, ``n_transitions``, ``t_min``, ``t_max`` [K],
-    ``reference``, ``dois``) and ``dropped_partners``.
+    Parameters
+    ----------
+    data : LamdaData
+        The data as written (standard partners only).
+    dropped : list of str
+        Names of the collision partners that were dropped.
+
+    Returns
+    -------
+    dict
+        ``kind`` ("nlte"), ``n_levels``, ``n_lines``, ``e_max`` [cm-1] (None without
+        levels), ``level_type``, ``level_reference``, ``dataset_doi``,
+        ``collision_partners`` (per partner: ``name``, ``id``, ``n_transitions``,
+        ``t_min``, ``t_max`` [K], ``reference``, ``dois``) and ``dropped_partners``.
     """
     from ..formats.lamda import find_dois
 
@@ -315,9 +371,23 @@ def nlte_metadata(data: LamdaData, dropped: list[str]) -> dict:
 def data_references(iso: Isotopologue, data: LamdaData) -> list[dict]:
     """References with a DOI found in the data (dataset, levels, collision partners).
 
-    One entry per DOI (for :func:`~astrolinedata.api.export_references`); the note says
-    what the reference is for. References without a DOI stay as text in the metadata
-    (``level_reference``, ``collision_partners[].reference``).
+    References without a DOI stay as text in the metadata (``level_reference``,
+    ``collision_partners[].reference``).
+
+    Parameters
+    ----------
+    iso : Isotopologue
+        The dataset (database and name go into the keys and notes).
+    data : LamdaData
+        The data.
+
+    Returns
+    -------
+    list of dict
+        One reference per DOI (:func:`~astrolinedata.references.dataset_reference`, for
+        :func:`~astrolinedata.api.export_references`). The key of an EMAA dataset DOI
+        is its suffix (``EMAA_CO_Rotation_3d0e1a5c``), others are
+        ``<database>_<name>_<n>``; the note says what the reference is for.
     """
     by_doi: dict[str, list[str]] = {}
     for ref in data.references():
