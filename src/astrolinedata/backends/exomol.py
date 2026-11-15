@@ -1007,7 +1007,8 @@ class ExomolBackend(Backend):
         -------
         list of UpdateInfo
             One item per new dataset version (``local_version``, ``remote_version``
-            and ``date`` = remote version), per changed recommendation
+            and ``date`` = remote version), per local dataset without a recorded
+            version (``remote_version`` only), per changed recommendation
             (``remote_version`` = version of the recommended dataset), and per check
             that failed (exomol.all or a ``.def.json`` not readable). Empty if there is
             no local ExoMol data (then nothing is fetched).
@@ -1039,15 +1040,26 @@ class ExomolBackend(Backend):
                     UpdateInfo(database=self.name, title=f"Could not check {name}", details=str(exc), species=[name])
                 )
                 continue
-            local_version = str(meta.get("database_version"))
-            if remote_version != local_version:
+            local_version = meta.get("database_version")
+            if local_version in (None, ""):
+                # nothing to compare with: say so instead of claiming a new version
+                reports.append(
+                    UpdateInfo(
+                        database=self.name,
+                        title=f"Unknown local version of the ExoMol dataset {dataset} for {slug}",
+                        details="the metadata has no database_version; download it again to record it",
+                        species=[name],
+                        remote_version=remote_version,
+                    )
+                )
+            elif str(local_version) != remote_version:
                 reports.append(
                     UpdateInfo(
                         database=self.name,
                         title=f"New version of the ExoMol dataset {dataset} for {slug}",
                         date=remote_version,
                         species=[name],
-                        local_version=local_version,
+                        local_version=str(local_version),
                         remote_version=remote_version,
                     )
                 )

@@ -98,6 +98,23 @@ def test_check_updates(seeded_cache, data_dir, monkeypatch):
     assert any("recommends the dataset SiOUVenIR" in r.title for r in reports)
 
 
+def test_check_updates_unknown_local_version(seeded_cache, monkeypatch):
+    """No database_version in the metadata: reported as unknown, not as a new version."""
+    be = get_backend("exomol", seeded_cache)
+    out = be.output_dir / "SiO"
+    out.mkdir(parents=True)
+    write_metadata(
+        out / "28Si-16O__SiOUVenIR.json",
+        {"database": "exomol", "molecule": "SiO", "isotopologue": "28Si-16O", "dataset": "SiOUVenIR"},
+    )
+    monkeypatch.setattr(exomol_mod, "get_json", lambda url: {"dataset": {"version": "20240101"}})
+    monkeypatch.setattr(exomol_mod, "get_text", lambda url: "")  # exomol.all not readable
+    reports = [r for r in be.check_updates() if r.species]
+    assert len(reports) == 1
+    assert reports[0].title.startswith("Unknown local version")
+    assert reports[0].local_version is None and reports[0].remote_version == "20240101"
+
+
 def test_check_updates_several_recommended(seeded_cache, data_dir, monkeypatch):
     """exomol.all recommends 4thplus and Li2015 for 12C-16O: either one is up to date."""
     be = get_backend("exomol", seeded_cache)
