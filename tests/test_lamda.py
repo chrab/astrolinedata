@@ -106,6 +106,30 @@ def test_read_errors(tmp_path):
         read_lamda(EMAA_CO, partners="guess")
 
 
+def test_level_numbers_checked(tmp_path):
+    """Transitions must refer to levels 1..NLEV when reading, writing and comparing."""
+    co = read_lamda(LAMDA / "catom.dat")
+    good = tmp_path / "good.dat"
+    write_lamda(co, good)
+    lines = good.read_text().splitlines()
+    k = lines.index("!NUMBER OF RADIATIVE TRANSITIONS") + 3  # first line row
+    bad = tmp_path / "bad.dat"
+    for up_low in (f"{co.n_levels + 1} 1", "2 0"):
+        rows = lines.copy()
+        rows[k] = f"1 {up_low} {co.line_a[0]!r}"
+        bad.write_text("\n".join(rows) + "\n")
+        with pytest.raises(ValueError, match=r"bad.dat: radiative transitions: 1 transition\(s\) refer to levels "
+                                             r"outside 1\.\.\d+, the first is transition 1"):
+            read_lamda(bad)
+    c = co.collisions[0]
+    c.low[-1] = co.n_levels + 5
+    with pytest.raises(ValueError, match=f"{c.partner} collisional transitions"):
+        write_lamda(co, tmp_path / "out.dat")
+    assert not (tmp_path / "out.dat").exists()
+    with pytest.raises(ValueError, match="outside 1"):
+        compare_lamda(good, co)
+
+
 # ------------------------------------------------------------------- writing
 @pytest.mark.parametrize("path", ALL_FILES, ids=lambda p: p.name)
 def test_round_trip(path, tmp_path):

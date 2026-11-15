@@ -339,6 +339,24 @@ def _partner(line: str, mode: str, path, lineno: int) -> tuple[str, int, str]:
     return named, pid, ref
 
 
+def _check_level_numbers(nlev: int, up: np.ndarray, low: np.ndarray, what: str) -> None:
+    """Raise ValueError if a transition refers to a level outside 1..NLEV."""
+    bad = np.flatnonzero((up < 1) | (up > nlev) | (low < 1) | (low > nlev))
+    if bad.size:
+        k = int(bad[0])
+        raise ValueError(
+            f"{what}: {bad.size} transition(s) refer to levels outside 1..{nlev}, "
+            f"the first is transition {k + 1} ({int(up[k])} -> {int(low[k])})"
+        )
+
+
+def _check_data_levels(data: "LamdaData") -> None:
+    """Raise ValueError if a transition of ``data`` refers to a level outside 1..NLEV."""
+    _check_level_numbers(data.n_levels, data.line_up, data.line_low, "radiative transitions")
+    for c in data.collisions:
+        _check_level_numbers(data.n_levels, c.up, c.low, f"{c.partner} collisional transitions")
+
+
 def read_lamda(path: str | os.PathLike, partners: str = "auto") -> LamdaData:
     """Read a LAMDA/RADEX file (LAMDA, EMAA or our normalised files).
 
@@ -366,7 +384,8 @@ def read_lamda(path: str | os.PathLike, partners: str = "auto") -> LamdaData:
     ------
     ValueError
         If the file is shorter than its counts require, a number cannot be read, the
-        levels are not numbered 1..NLEV, or a collision partner cannot be identified.
+        levels are not numbered 1..NLEV, a transition refers to a level outside
+        1..NLEV, or a collision partner cannot be identified.
     """
     if partners not in ("auto", "id", "name"):
         raise ValueError(f"partners must be 'auto', 'id' or 'name', not {partners!r}")
@@ -424,6 +443,7 @@ def read_lamda(path: str | os.PathLike, partners: str = "auto") -> LamdaData:
             freq[i] = _float(parts[4])
         if len(parts) > 5:
             eup[i] = _float(parts[5])
+    _check_level_numbers(nlev, up, low, f"{path}: radiative transitions")
 
     lineno, text = tok.line("the number of collision partners")
     npart = _int(text, path, lineno, "the number of collision partners")
@@ -447,6 +467,7 @@ def read_lamda(path: str | os.PathLike, partners: str = "auto") -> LamdaData:
             n_surplus += surplus
             cup[k], clow[k] = int(vals[1]), int(vals[2])
             rates[k] = [_float(v) for v in vals[3:]]
+        _check_level_numbers(nlev, cup, clow, f"{path}: {pname} collisional transitions")
         if n_surplus:
             logger.warning("%s: %s: %d rate rows have more than %d values; the rest is ignored",
                            path, pname, n_surplus, ntemp)
@@ -503,7 +524,13 @@ def write_lamda(data: LamdaData, path: str | os.PathLike) -> None:
         The data.
     path : str or os.PathLike
         Output file (overwritten).
+
+    Raises
+    ------
+    ValueError
+        If a transition refers to a level outside 1..NLEV (nothing is written).
     """
+    _check_data_levels(data)
     out = ["!MOLECULE"]
     line2 = data.molecule + (f" {data.title}" if data.title else "")
     if data.dataset_doi:
@@ -902,9 +929,17 @@ def compare_lamda(
     -------
     LamdaDiff
         The differences.
+
+    Raises
+    ------
+    ValueError
+        If a file cannot be read (:func:`read_lamda`), a transition refers to a level
+        outside 1..NLEV, or ``match`` is unknown or cannot be used.
     """
     a = a if isinstance(a, LamdaData) else read_lamda(a)
     b = b if isinstance(b, LamdaData) else read_lamda(b)
+    _check_data_levels(a)
+    _check_data_levels(b)
     d = LamdaDiff(n_levels=(a.n_levels, b.n_levels), n_lines=(a.n_lines, b.n_lines), rtol=rtol)
     for attr, what in (("molecule", "molecule"), ("mass", "mass"), ("dataset_doi", "dataset DOI"),
                        ("level_type", "level type"), ("level_reference", "level reference")):
