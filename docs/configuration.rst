@@ -33,11 +33,19 @@ Configuration file
    q_source = "hapi"  # "hapi" (TIPS_2025 via HAPI) or "qfile" (hitran.org/data/Q/q<N>.txt)
    api_key = ""       # not needed for the current HITRAN line API
 
+   [exomol]
+   max_transitions = 100000000   # larger datasets need --allow-large; 0 = no limit
+
    [output]
    format = "par"     # "par" (.par/.pf/.kv), "fits" (one .fits file) or "both"
 
    [logging]
    verbose = false
+
+Some ExoMol datasets are huge (CH\ :sub:`3` AYYJ: 2 billion transitions, 18 GB to
+download, about 330 GB as ``.par``). Before downloading, the number of transitions is
+read from the dataset's ``.def.json``; above ``max_transitions`` the download stops with
+the expected size. ``--allow-large`` (Python: ``allow_large=True``) downloads it anyway.
 
 For HITRAN the partition-function grid is cut at the maximum temperature of TIPS for
 that isotopologue.

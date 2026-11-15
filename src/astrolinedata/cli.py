@@ -103,6 +103,7 @@ def cmd_download(args, cfg: Config) -> int:
         all_isotopologues=args.all_isos,
         force=args.force,
         output_format=args.output_format,
+        allow_large=args.allow_large,
         config=cfg,
     )
     for path in paths:
@@ -264,6 +265,10 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument(
         "--format", choices=OUTPUT_FORMATS, dest="output_format",
         help="output format: par (.par/.pf/.kv), fits (one .fits file) or both; default from the config",
+    )
+    s.add_argument(
+        "--allow-large", action="store_true",
+        help="download ExoMol datasets above [exomol] max_transitions (default 100 million)",
     )
     s.set_defaults(func=cmd_download)
 

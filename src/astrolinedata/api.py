@@ -304,6 +304,7 @@ def download(
     all_isotopologues: bool = False,
     force: bool = False,
     output_format: str | None = None,
+    allow_large: bool = False,
     config: Config | None = None,
 ) -> list[Path]:
     """Download isotopologues and convert them to the common format.
@@ -337,6 +338,9 @@ def download(
     output_format : str or None, optional
         ``"par"`` (``.par``, ``.pf``, ``.kv``), ``"fits"`` (one ``.fits`` file) or
         ``"both"``. Default: from the configuration.
+    allow_large : bool, optional
+        Download ExoMol datasets with more transitions than
+        ``config.exomol_max_transitions`` (default 100 million). Default: False.
     config : Config or None, optional
         Configuration. Default: from :func:`~astrolinedata.config.load_config`.
 
@@ -357,6 +361,9 @@ def download(
         If ``database`` or ``output_format`` is invalid.
     ImportError
         If FITS output is requested and astropy is not installed.
+    TooLargeError
+        If an ExoMol dataset has more transitions than the limit and ``allow_large``
+        is False (checked before its download).
     DownloadError
         If a download fails.
 
@@ -368,6 +375,8 @@ def download(
     cfg = _config(config)
     if output_format is not None:
         cfg = dataclasses.replace(cfg, output_format=output_format)
+    if allow_large:
+        cfg = dataclasses.replace(cfg, exomol_max_transitions=0)
     if all_isotopologues:
         if database is None:
             database = resolve(molecule, None, None, dataset=dataset, config=cfg).database

@@ -28,6 +28,9 @@ Unknown sections or keys in a file are an error. Example file::
     q_source = "hapi"     # or "qfile"
     api_key = ""
 
+    [exomol]
+    max_transitions = 100000000   # larger datasets need allow_large; 0 = no limit
+
     [output]
     format = "par"        # "par", "fits" or "both"
 
@@ -73,6 +76,7 @@ _KEYS = {
     ("partition_function", "tstep"): "pf_tstep",
     ("hitran", "q_source"): "hitran_q_source",
     ("hitran", "api_key"): "hitran_api_key",
+    ("exomol", "max_transitions"): "exomol_max_transitions",
     ("output", "format"): "output_format",
     ("logging", "verbose"): "verbose",
 }
@@ -109,6 +113,10 @@ class Config:
     hitran_api_key : str or None
         HITRAN API key (``[hitran] api_key``); not needed by the current HITRAN line
         API. Default: None.
+    exomol_max_transitions : int
+        Largest number of transitions an ExoMol download may have without
+        ``allow_large`` (``[exomol] max_transitions``); 0 means no limit.
+        Default: 100 000 000.
     output_format : str
         Output format, one of :data:`OUTPUT_FORMATS` (``[output] format``).
         Default: ``"par"``.
@@ -131,6 +139,7 @@ class Config:
     pf_tstep: float = 5.0
     hitran_q_source: str = "hapi"
     hitran_api_key: str | None = None
+    exomol_max_transitions: int = 100_000_000
     output_format: str = "par"
     verbose: bool = False
     # config files that were read, in order (documented in the class docstring)
@@ -150,7 +159,8 @@ class Config:
         ValueError
             If ``hitran_q_source`` is not in :data:`Q_SOURCES`, ``output_format`` is not
             in :data:`OUTPUT_FORMATS`, or the partition-function grid does not satisfy
-            ``0 < pf_tmin <= pf_tmax`` and ``pf_tstep > 0``.
+            ``0 < pf_tmin <= pf_tmax`` and ``pf_tstep > 0``, or
+            ``exomol_max_transitions`` is negative.
         """
         if self.hitran_q_source not in Q_SOURCES:
             raise ValueError(
@@ -164,6 +174,10 @@ class Config:
             raise ValueError(
                 "partition_function needs 0 < tmin <= tmax and tstep > 0 "
                 f"(got tmin={self.pf_tmin}, tmax={self.pf_tmax}, tstep={self.pf_tstep})"
+            )
+        if not isinstance(self.exomol_max_transitions, int) or self.exomol_max_transitions < 0:
+            raise ValueError(
+                f"exomol.max_transitions must be an integer >= 0, not {self.exomol_max_transitions!r}"
             )
 
     def cache_for(self, database: str) -> Path:
@@ -231,6 +245,8 @@ class Config:
             "[hitran]\n"
             f'q_source = "{self.hitran_q_source}"\n'
             f'api_key = "{key}"\n\n'
+            "[exomol]\n"
+            f"max_transitions = {self.exomol_max_transitions}\n\n"
             "[output]\n"
             f'format = "{self.output_format}"\n\n'
             "[logging]\n"

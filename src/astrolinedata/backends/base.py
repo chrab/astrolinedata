@@ -40,6 +40,14 @@ class NotFoundError(LookupError):
     """
 
 
+class TooLargeError(RuntimeError):
+    """A dataset has more transitions than the configured limit.
+
+    Raised before a download (ExoMol: ``Config.exomol_max_transitions``). The message
+    gives the size and how to proceed: a wavenumber range or ``allow_large``.
+    """
+
+
 #: Data files written per output format (``Config.output_format``: ``"par"``, ``"fits"``
 #: or ``"both"``), as file extensions. The ``.json`` metadata is always written in
 #: addition. ``par``: line list, partition function and ``key = value`` metadata;

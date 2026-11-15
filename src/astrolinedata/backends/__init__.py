@@ -16,7 +16,7 @@ This package re-exports the backend classes, the exceptions and
 from __future__ import annotations
 
 from ..config import Config
-from .base import Backend, DatasetChoiceError, NotFoundError, UpdateInfo
+from .base import Backend, DatasetChoiceError, NotFoundError, TooLargeError, UpdateInfo
 from .exomol import ExomolBackend
 from .hitran import HitranBackend
 
@@ -62,4 +62,4 @@ def get_backend(database: str, config: Config) -> Backend:
     return cls(config)
 
 
-__all__ = ["BACKENDS", "Backend", "DatasetChoiceError", "ExomolBackend", "HitranBackend", "NotFoundError", "UpdateInfo", "get_backend"]
+__all__ = ["BACKENDS", "Backend", "DatasetChoiceError", "ExomolBackend", "HitranBackend", "NotFoundError", "TooLargeError", "UpdateInfo", "get_backend"]

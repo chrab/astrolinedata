@@ -160,6 +160,7 @@ def test_raw_cache_completeness(seeded_cache, monkeypatch):
             (raw / f"{iso.name}__01000-02000.trans.bz2").write_bytes(b"")
 
     monkeypatch.setattr(exomol_mod, "_pyexocross", lambda: FakePyExoCross)
+    monkeypatch.setattr(exomol_mod, "get_json", lambda url: {})  # size check: no network
     with pytest.raises(exomol_mod.DownloadError, match="2 of 3 transition files"):
         be.download(iso)
     assert len(calls) == 1
@@ -168,6 +169,36 @@ def test_raw_cache_completeness(seeded_cache, monkeypatch):
     assert be._raw_problem(iso) is None
     be.download(iso)  # complete: nothing to do
     assert len(calls) == 1
+
+
+def test_size_limit_before_download(seeded_cache, monkeypatch):
+    """Datasets above exomol_max_transitions are refused before PyExoCross runs."""
+    import dataclasses
+
+    from astrolinedata.backends import TooLargeError
+
+    definition = {"dataset": {"transitions": {"number_of_transitions": 2_058_655_166}}}
+    urls = []
+    monkeypatch.setattr(exomol_mod, "get_json", lambda url: urls.append(url) or definition)
+
+    def no_pyexocross():
+        raise AssertionError("PyExoCross must not run")
+
+    monkeypatch.setattr(exomol_mod, "_pyexocross", no_pyexocross)
+    be = get_backend("exomol", seeded_cache)
+    iso = be.find("SiO", "29Si-16O")
+    with pytest.raises(TooLargeError, match=r"2,058,655,166 transitions .*--allow-large"):
+        be.download(iso)
+    assert urls == [f"{exomol_mod.DB_URL}/SiO/29Si-16O/EBJT/29Si-16O__EBJT.def.json"]
+
+    # no limit, or the remote .def.json not readable: the download goes ahead
+    for cfg, get_json in [
+        (dataclasses.replace(seeded_cache, exomol_max_transitions=0), lambda url: definition),
+        (seeded_cache, lambda url: (_ for _ in ()).throw(exomol_mod.DownloadError("offline"))),
+    ]:
+        monkeypatch.setattr(exomol_mod, "get_json", get_json)
+        with pytest.raises(AssertionError, match="must not run"):
+            get_backend("exomol", cfg).download(iso)
 
 
 def test_select_quanta():

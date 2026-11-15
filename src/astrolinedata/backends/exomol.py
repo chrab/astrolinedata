@@ -52,12 +52,14 @@ from ..metadata import base_metadata, now_iso
 from ..net import DownloadError, cached_text, get_json, get_text
 from ..references import dataset_reference, reference
 from ..species import Isotopologue, molecule_dirname, molecule_matches
-from .base import Backend, DatasetChoiceError, NotFoundError, UpdateInfo
+from .base import Backend, DatasetChoiceError, NotFoundError, TooLargeError, UpdateInfo
 
 #: ExoMol master file: all molecules and isotopologues with their recommended dataset.
 MASTER_URL = "https://www.exomol.com/db/exomol.all"
 #: Base URL of the ExoMol data files (``<DB_URL>/<molecule>/<iso_slug>/<dataset>/``).
 DB_URL = "https://www.exomol.com/db"
+#: Bytes per line of a ``.par`` file (160 characters + newline), for size estimates.
+PAR_BYTES_PER_LINE = 161
 #: ExoMol API that lists all line-list datasets of a molecule.
 API_URL = "https://exomol.com/api/?molecule={molecule}&datatype=linelist"
 #: Maximum age [days] of the cached master file and API answers before they are fetched
@@ -833,6 +835,33 @@ class ExomolBackend(Backend):
             return f"{n_files} of {max(expected, 1)} transition files"
         return None
 
+    def _check_size(self, iso: Isotopologue) -> None:
+        """Stop before downloading a dataset with more than ``exomol_max_transitions``.
+
+        The number of transitions is read from the remote ``.def.json`` (a few kB). If
+        it cannot be read, a warning is logged and the download goes ahead.
+
+        Raises
+        ------
+        TooLargeError
+            If the dataset has more transitions than the limit (0 = no limit).
+        """
+        limit = self.config.exomol_max_transitions
+        if not limit:
+            return
+        url = f"{DB_URL}/{iso.molecule}/{iso.iso_slug}/{iso.dataset}/{iso.name}.def.json"
+        try:
+            n = int(get_json(url)["dataset"]["transitions"]["number_of_transitions"])
+        except (DownloadError, KeyError, TypeError, ValueError) as exc:
+            logger.warning("ExoMol %s: cannot check the size before the download (%s)", iso.name, exc)
+            return
+        if n > limit:
+            raise TooLargeError(
+                f"{iso.name} has {n:,} transitions (about {n * PAR_BYTES_PER_LINE / 1e9:,.0f} GB "
+                f"as .par), more than the limit of {limit:,} ([exomol] max_transitions). "
+                "Download it anyway with --allow-large (Python: allow_large=True)."
+            )
+
     def download(self, iso: Isotopologue, force: bool = False) -> None:
         """Download the raw ExoMol data of ``iso`` with PyExoCross into the cache.
 
@@ -854,6 +883,9 @@ class ExomolBackend(Backend):
 
         Raises
         ------
+        TooLargeError
+            If a download is needed and the dataset has more transitions than
+            ``config.exomol_max_transitions`` (see :meth:`_check_size`).
         ImportError
             If PyExoCross is not installed (only checked when a download is needed).
         astrolinedata.net.DownloadError
@@ -866,6 +898,7 @@ class ExomolBackend(Backend):
             return
         if problem is not None and raw.is_dir() and any(raw.iterdir()):
             logger.info("ExoMol %s: cache incomplete (%s), downloading again", iso.name, problem)
+        self._check_size(iso)
         px = _pyexocross()
         log = self.log_path(f"download_{iso.name}")
         logger.info("ExoMol %s: downloading with PyExoCross ...", iso.name)
