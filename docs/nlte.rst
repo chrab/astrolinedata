@@ -38,7 +38,9 @@ Downloading
 
 - LAMDA: the datafiles (``co``, ``oh2o@daniel``, ``hcn@hfs``, ...). Their isotopologue,
   spin isomer and variant come from a table in the package, because LAMDA's file names
-  do not say this reliably.
+  do not say this reliably. A new file that is not in the table yet is listed without
+  isotopologue (output ``<molecule>__<file>``); ``--all-isos`` includes it, with
+  ``--dataset all`` it is only named in a warning.
 - EMAA: the transition types: ``rot`` (Rotation), ``hfs`` (Hyperfine Structure), ``fs``
   (Fine Structure), ``rovib`` (Rovibration), ``rot-hot``, ``hfs-hot``. An archived
   version is selected with its date, e.g. ``rot-2021-12-21``.

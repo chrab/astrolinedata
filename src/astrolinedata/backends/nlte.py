@@ -138,6 +138,10 @@ class NlteBackend(Backend):
             the dataset cannot be chosen (several and none given) are skipped with a
             warning.
 
+        Datasets not assigned to an isotopologue (LAMDA files that are not in the table
+        of the package) are included with ``all_isotopologues``, and when the molecule
+        has no others; otherwise they are named in a warning.
+
         Returns
         -------
         list of Isotopologue
@@ -155,10 +159,22 @@ class NlteBackend(Backend):
         isomer = prefix or (None if spin_isomer is None else SPIN_ISOMERS.get(str(spin_isomer).casefold()))
         if spin_isomer is not None and isomer is None:
             raise NotFoundError(f"unknown spin isomer {spin_isomer!r} (ortho, para, meta, A, E)")
-        entries = [e for e in self.list_species(molecule) if e.iso_slug]
-        if not entries:
+        listed = self.list_species(molecule)
+        if not listed:
             self.find(molecule)  # raises a helpful NotFoundError
             raise NotFoundError(f"{self.name}: no datasets for {molecule}")
+        entries = [e for e in listed if e.iso_slug]
+        # datasets not assigned to an isotopologue (LAMDA files missing from the table):
+        # each is its own dataset; they are all the molecule has if nothing is assigned
+        unmapped = [e for e in listed if not e.iso_slug and (isomer is None or e.spin_isomer == isomer)]
+        if not entries and slug is None:
+            all_isotopologues = True
+        elif unmapped and not all_isotopologues:
+            logger.warning(
+                "%s %s: not assigned to an isotopologue, so not included: %s (choose one with --dataset NAME)",
+                self.name, molecule, ", ".join(e.dataset for e in unmapped),
+            )
+            unmapped = []
         if not all_isotopologues:
             if slug is None:
                 mains = [e for e in entries if is_main_slug(e.iso_slug)]
@@ -166,10 +182,12 @@ class NlteBackend(Backend):
             entries = [e for e in entries if e.iso_slug.casefold() == slug.casefold()]
         if isomer is not None:
             entries = [e for e in entries if e.spin_isomer == isomer]
-        if not entries:
+        if dataset is not None and not want_all:
+            unmapped = [e for e in unmapped if e.dataset.casefold() == str(dataset).strip().casefold()]
+        if not entries and not unmapped:
             raise NotFoundError(f"{self.name}: no {isomer + '-' if isomer else ''}{slug or ''} datasets for {molecule}")
         if want_all:
-            return entries
+            return entries + unmapped
         out, skipped = [], []
         for slug_, isomer_ in dict.fromkeys((e.iso_slug, e.spin_isomer) for e in entries):
             try:
@@ -177,6 +195,7 @@ class NlteBackend(Backend):
             except (DatasetChoiceError, NotFoundError) as exc:
                 logger.warning("skipping %s%s: %s", f"{isomer_}-" if isomer_ else "", slug_, str(exc).splitlines()[0])
                 skipped.append(exc)
+        out += unmapped
         if not out:
             raise skipped[0]
         return out

@@ -229,6 +229,25 @@ def test_download_dataset_all_and_isomers(seeded_cache, served):
     assert len(every) == 5
 
 
+def test_download_unmapped_files(seeded_cache, served, caplog):
+    """Files missing from the table: in --all-isos, named with --dataset all, alone if all there is."""
+    import astrolinedata as ald
+
+    web = seeded_cache.cache_for("lamda") / "web"
+    (web / "OH.html").write_text((web / "OH.html").read_text().replace("oh@zeno.dat", "oh@new.dat"))
+    for f in ("oh@hfs.dat", "oh@new.dat", "oh@new2.dat"):
+        served["files"][f] = DATA / "lamda" / "s-h.dat"
+    (hfs,) = ald.download("OH", database="lamda", dataset="all", config=seeded_cache)
+    assert hfs.name == "16O-1H__oh@hfs.json"
+    assert "not assigned to an isotopologue, so not included: oh@new" in caplog.text
+    every = ald.download("OH", database="lamda", all_isotopologues=True, config=seeded_cache)
+    assert sorted(p.name for p in every) == ["16O-1H__oh@hfs.json", "OH__oh@new.json"]
+    # a molecule with unmapped files only
+    (web / "OH.html").write_text((web / "OH.html").read_text().replace("oh@hfs.dat", "oh@new2.dat"))
+    only = ald.download("OH", database="lamda", dataset="all", config=seeded_cache)
+    assert sorted(p.name for p in only) == ["OH__oh@new.json", "OH__oh@new2.json"]
+
+
 def test_download_option_errors(seeded_cache):
     import astrolinedata as ald
 
