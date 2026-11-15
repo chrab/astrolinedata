@@ -330,6 +330,8 @@ def download(
     all_isotopologues : bool, optional
         Download all isotopologues of the molecule in the database (one dataset per
         isotopologue: ``dataset`` if given, otherwise the recommended or only one).
+        Isotopologues without such a dataset (``dataset`` not available, or several
+        datasets and none recommended) are skipped with a warning.
     force : bool, optional
         Download the raw data again even if it is cached.
     output_format : str or None, optional
@@ -346,9 +348,11 @@ def download(
     Raises
     ------
     NotFoundError
-        If the molecule, isotopologue or dataset is not found.
+        If the molecule, isotopologue or dataset is not found (with
+        ``all_isotopologues``: only if no isotopologue is left to download).
     DatasetChoiceError
-        If ExoMol has several datasets for an isotopologue and none is recommended.
+        If ExoMol has several datasets for an isotopologue and none is recommended
+        (with ``all_isotopologues``: only if no isotopologue is left to download).
     ValueError
         If ``database`` or ``output_format`` is invalid.
     ImportError
@@ -371,8 +375,26 @@ def download(
         slugs = list(dict.fromkeys(e.iso_slug for e in be.list_species(molecule)))
         if not slugs:
             be.find(molecule)  # raises a helpful NotFoundError
-        # one dataset per isotopologue: the given one, else the recommended/only one
-        isos = list({iso.name: iso for iso in (be.find(molecule, s, dataset) for s in slugs)}.values())
+        # one dataset per isotopologue: the given one, else the recommended/only one.
+        # An isotopologue without such a dataset is skipped, not the whole download.
+        found: dict[str, Isotopologue] = {}
+        skipped: list[Exception] = []
+        for slug in slugs:
+            try:
+                iso = be.find(molecule, slug, dataset)
+            except (DatasetChoiceError, NotFoundError) as exc:
+                logger.warning("skipping %s: %s", slug, exc)
+                skipped.append(exc)
+                continue
+            found.setdefault(iso.name, iso)
+        if not found:
+            raise skipped[0]
+        if skipped:
+            logger.warning(
+                "%d of %d isotopologues skipped (see above); download them one by one, "
+                "with a dataset if needed", len(skipped), len(slugs)
+            )
+        isos = list(found.values())
     else:
         isos = [resolve(molecule, isotopologue, database, dataset=dataset, config=cfg)]
     return [get_backend(iso.database, cfg).fetch(iso, force=force) for iso in isos]

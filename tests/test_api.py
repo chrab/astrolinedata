@@ -57,3 +57,37 @@ def test_search(seeded_cache):
     (co,) = ald.search("13C-16O", "hitran", config=seeded_cache)["hitran"]
     assert co.local_iso_id == 2
     assert ald.search("99Si-16O", config=seeded_cache) == {"hitran": [], "exomol": []}
+
+
+def _fake_fetch(monkeypatch):
+    """Record the isotopologues download() would fetch, without downloading."""
+    from astrolinedata.backends.exomol import ExomolBackend
+
+    fetched = []
+    monkeypatch.setattr(ExomolBackend, "fetch", lambda self, iso, force=False: fetched.append(iso.name) or iso.name)
+    return fetched
+
+
+def test_download_all_isotopologues_skips_unresolvable(seeded_cache, data_dir, monkeypatch):
+    """One isotopologue that needs a dataset choice must not stop the others."""
+    import json
+
+    data = json.loads((data_dir / "exomol_api_SiO.json").read_text())
+    linelist = data["(29Si)(16O)"]["linelist"]
+    linelist["TEST2"] = json.loads(json.dumps(linelist["EBJT"]).replace("EBJT", "TEST2"))
+    (seeded_cache.cache_for("exomol") / "api" / "SiO.json").write_text(json.dumps(data))
+    fetched = _fake_fetch(monkeypatch)
+
+    ald.download("SiO", database="exomol", all_isotopologues=True, config=seeded_cache)
+    assert "28Si-16O__SiOUVenIR" in fetched
+    assert not any(name.startswith("29Si-16O") for name in fetched)  # skipped: choice needed
+    assert len(fetched) == len(set(fetched)) >= 2
+
+    # a dataset only some isotopologues have: the others are skipped
+    fetched.clear()
+    ald.download("SiO", database="exomol", dataset="SiOUVenIR", all_isotopologues=True, config=seeded_cache)
+    assert fetched == ["28Si-16O__SiOUVenIR"]
+
+    # nothing left to download: the first error is raised
+    with pytest.raises(NotFoundError, match="NOPE"):
+        ald.download("SiO", database="exomol", dataset="NOPE", all_isotopologues=True, config=seeded_cache)
