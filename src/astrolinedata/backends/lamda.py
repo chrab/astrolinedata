@@ -182,24 +182,41 @@ class LamdaBackend(NlteBackend):
             extra={k: row.get(k, "") for k in ("file", "page", "variant", "label", "comment")},
         )
 
-    def linked_files(self, refresh: bool = False) -> dict[str, dict[str, str]]:
+    def linked_files(self, refresh: bool = False, fallback: bool = True) -> dict[str, dict[str, str]]:
         """Datafiles linked from the LAMDA molecule pages: ``{page: {file: label}}``.
 
         The index and every molecule page are cached for :data:`CATALOGUE_MAX_AGE_DAYS`
         (about 60 small pages on the first call).
 
+        Parameters
+        ----------
+        refresh : bool, optional
+            Read the pages again even if the cached copies are recent.
+        fallback : bool, optional
+            Use cached copies of pages that cannot be read, and skip unreadable
+            molecule pages with a warning (default). False raises instead (update check).
+
+        Returns
+        -------
+        dict of str to dict of str to str
+            Per molecule page, the linked file names and their link texts.
+
         Raises
         ------
         DownloadError
-            If the index cannot be fetched and is not cached.
+            If the index cannot be fetched and is not cached; with ``fallback=False``,
+            if any page cannot be fetched.
         """
         web = self.cache_dir / "web"
-        index = cached_text(BASE_URL, web / "index.html", CATALOGUE_MAX_AGE_DAYS, refresh)
+        index = cached_text(BASE_URL, web / "index.html", CATALOGUE_MAX_AGE_DAYS, refresh, fallback)
         out: dict[str, dict[str, str]] = {}
         for page in parse_index(index):
             try:
-                text = cached_text(f"{BASE_URL}{page}.html", web / f"{page}.html", CATALOGUE_MAX_AGE_DAYS, refresh)
+                text = cached_text(f"{BASE_URL}{page}.html", web / f"{page}.html", CATALOGUE_MAX_AGE_DAYS, refresh,
+                                   fallback)
             except DownloadError as exc:
+                if not fallback:
+                    raise
                 logger.warning("LAMDA page %s not readable: %s", page, exc)
                 continue
             out[page] = parse_page(text)
@@ -440,7 +457,7 @@ class LamdaBackend(NlteBackend):
             return []
         reports: list[UpdateInfo] = []
         try:
-            linked = self.linked_files(refresh=True)
+            linked = self.linked_files(refresh=True, fallback=False)
         except DownloadError as exc:
             linked = {}
             reports.append(UpdateInfo(database=self.name, title="Could not read the LAMDA pages", details=str(exc)))

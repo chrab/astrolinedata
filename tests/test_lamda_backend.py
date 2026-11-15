@@ -199,6 +199,8 @@ def test_check_updates(seeded_cache, served):
     be = get_backend("lamda", seeded_cache)
     assert be.check_updates() == []  # no local data: nothing fetched
     be.fetch(be.find("C"))
+    # LAMDA pages not reachable: reported, the cached pages are not used
+    assert "Could not read the LAMDA pages" in [r.title for r in be.check_updates()]
     for page in ("index.html", "CO.html", "H2O.html", "OH.html", "HCN.html"):
         url = lamda_mod.BASE_URL + ("" if page == "index.html" else page)
         served["texts"][url] = (DATA / "lamda_web" / page).read_text()
