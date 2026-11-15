@@ -224,7 +224,9 @@ def test_compare_partners_rates_and_grid():
     assert f"in 1 transition: 1 -> 0 (b/a 1.1 at {p.temperatures[2]:g} K)" in text
     assert pd.n_rates_compared == p.n_transitions * len(p.temperatures) and pd.max_rate_factor == pytest.approx(1.1)
     assert pd.changed_transitions == [{"transition": "1 -> 0", "ratio": pytest.approx(1.1),
-                                       "temperature": p.temperatures[2], "n_changed": 1}]
+                                       "temperature": p.temperatures[2], "rate_a": p.rates[0, 2],
+                                       "rate_b": pytest.approx(1.1 * p.rates[0, 2]), "n_changed": 1}]
+    assert pd.max_rate_change == pytest.approx(0.1) and pd.n_rates_zero_changed == 0
     assert pd.ratio["median"] == 1.0 and len(pd.ratio_by_temperature) == len(p.temperatures)
     assert diff.as_dict()["partners"]["p-H2"]["n_rates_changed"] == 1
 
@@ -342,3 +344,43 @@ def test_compare_command(tmp_path, capsys):
 
     data = json.loads(capsys.readouterr().out)
     assert data["partners"]["p-H2"]["n_rates_changed"] == 1 and data["rtol"] == 1e-6
+
+
+def test_compare_zero_rates_summary():
+    """Old rates all 0: no ratios exist; the summary must still work (was a KeyError)."""
+    d = read_lamda(EMAA_CO).select_partners(["p-H2"])
+    p = d.partner("p-H2")
+    zero = dataclasses.replace(d, collisions=[dataclasses.replace(p, rates=p.rates * 0.0)])
+    diff = compare_lamda(zero, d)
+    pd = diff.partners["p-H2"]
+    assert pd.n_rates_changed == p.rates.size and pd.ratio == {} and pd.ratio_by_temperature == []
+    text = "\n".join(diff.summary())
+    assert f"{p.rates.size} compared on {len(p.temperatures)} common temperatures): no pair with both rates > 0" in text
+    assert "all to or from a zero rate" in text and "up to a factor" not in text
+    assert pd.n_rates_zero_changed == p.rates.size and pd.max_rate_factor == 1.0 and pd.max_rate_change == 0.0
+    first = pd.changed_transitions[0]
+    assert first["ratio"] is None and first["rate_a"] == 0.0 and first["rate_b"] == p.rates[0, 0]
+    assert f"1 -> 0 (0 -> {p.rates[0, 0]:.3g} at {p.temperatures[0]:g} K)" in text
+    assert "b/a 1 " not in text
+
+
+def test_compare_mixed_zero_and_ratio_changes():
+    """One rate appears (0 -> value), one is tripled, one halved: one consistent maximum."""
+    d = read_lamda(EMAA_CO).select_partners(["p-H2"])
+    p = d.partner("p-H2")
+    a_rates = p.rates.copy()
+    a_rates[5, 3] = 0.0                     # appears in b
+    b_rates = p.rates.copy()
+    b_rates[0, 0] *= 3.0                    # factor 3, relative change 2
+    b_rates[2, 1] *= 0.25                   # factor 4, relative change 0.75
+    a = dataclasses.replace(d, collisions=[dataclasses.replace(p, rates=a_rates)])
+    b = dataclasses.replace(d, collisions=[dataclasses.replace(p, rates=b_rates)])
+    pd = compare_lamda(a, b, rtol=0.1).partners["p-H2"]
+    assert (pd.n_rates_changed, pd.n_rates_zero_changed) == (3, 1)
+    # the largest deviation is the factor 4 decrease; all three fields refer to it
+    assert pd.max_rate_factor == pytest.approx(4.0) and pd.max_rate_change == pytest.approx(0.75)
+    assert pd.max_rate_change_at.endswith(f"at {p.temperatures[1]:g} K")
+    assert [c["ratio"] for c in pd.changed_transitions] == [None, pytest.approx(0.25), pytest.approx(3.0)]
+    text = "\n".join(compare_lamda(a, b, rtol=0.1).summary())
+    assert "3 rates differ by more than 0.1 (relative), up to a factor 4" in text
+    assert "; 1 to or from a zero rate" in text

@@ -557,24 +557,32 @@ class PartnerDiff:
     n_rates_compared : int
         Number of (transition, temperature) rates compared: common transitions on the
         common temperatures.
+    n_temperatures_compared : int
+        Number of common temperatures.
     n_rates_changed : int
-        Number of compared rates that differ by more than ``rtol`` (relative to ``a``).
-    max_rate_change : float
-        Largest relative change ``|b - a| / a`` of a compared rate (0 if none).
+        Number of compared rates that differ: by more than ``rtol`` relative to ``a``
+        where both are positive, and every difference where one of them is 0.
+    n_rates_zero_changed : int
+        How many of these go from 0 to a value or from a value to 0 (no ratio exists).
     max_rate_factor : float
-        Largest deviation as a factor, ``max(b/a, a/b)`` (1 if none).
+        Largest deviation of a rate with both values positive, as a factor
+        ``max(b/a, a/b)`` (1 if none).
+    max_rate_change : float
+        The relative change ``|b - a| / a`` of that same rate (0 if none).
     max_rate_change_at : str
-        Transition and temperature of the largest deviation.
+        Transition and temperature of that rate ("" if none).
     ratio : dict
         Ratio ``b/a`` of all compared rates (both positive): ``median``, ``p05``,
-        ``p95`` (5th and 95th percentile); empty if nothing was compared.
+        ``p95`` (5th and 95th percentile); empty if no compared pair has both rates
+        positive (e.g. all rates of ``a`` are 0).
     ratio_by_temperature : list of dict
         The same per common temperature: ``temperature``, ``median``, ``p05``, ``p95``,
         ``max_factor``.
     changed_transitions : list of dict
-        Transitions with at least one rate beyond ``rtol``: ``transition``, ``ratio`` (b/a
-        of its largest deviation), ``temperature`` of it, ``n_changed`` (temperatures
-        beyond ``rtol``); sorted by deviation, largest first.
+        Transitions with at least one changed rate: ``transition``, ``ratio`` (b/a of its
+        largest deviation; None if the change is to or from 0), ``temperature``,
+        ``rate_a`` and ``rate_b`` there, ``n_changed`` (changed temperatures). Changes to
+        or from 0 come first, then by deviation, largest first.
     reference_changed : bool
         Whether the reference text differs.
     """
@@ -586,7 +594,9 @@ class PartnerDiff:
     transitions_added: list[str] = field(default_factory=list)
     transitions_removed: list[str] = field(default_factory=list)
     n_rates_compared: int = 0
+    n_temperatures_compared: int = 0
     n_rates_changed: int = 0
+    n_rates_zero_changed: int = 0
     max_rate_change: float = 0.0
     max_rate_factor: float = 1.0
     max_rate_change_at: str = ""
@@ -716,21 +726,30 @@ class LamdaDiff:
                 out.append(f"  transitions removed: {items(d.transitions_removed)}")
             if d.n_rates_changed:
                 r = d.ratio
-                n_t = len(d.ratio_by_temperature)
-                out.append(f"  rates b/a ({d.n_rates_compared} compared on {n_t} common temperatures): "
-                           f"median {r['median']:.3g}, 90% within {r['p05']:.3g}-{r['p95']:.3g}")
-                if n_t > 1:
+                where = f"{d.n_rates_compared} compared on {d.n_temperatures_compared} common temperatures"
+                if r:
+                    out.append(f"  rates b/a ({where}): median {r['median']:.3g}, "
+                               f"90% within {r['p05']:.3g}-{r['p95']:.3g}")
+                else:  # no pair with both rates > 0 (e.g. all old rates 0): no ratios
+                    out.append(f"  rates b/a ({where}): no pair with both rates > 0")
+                if len(d.ratio_by_temperature) > 1:
                     out.append("  by temperature (median [5%-95%]): " + "; ".join(
                         f"{x['temperature']:g} K {x['median']:.2f} [{x['p05']:.2f}-{x['p95']:.2f}]"
                         for x in d.ratio_by_temperature))
-                n = d.n_rates_changed
-                out.append(f"  {n} rate{'s' if n != 1 else ''} differ{'' if n != 1 else 's'} by more than "
-                           f"{self.rtol:g} (relative), up to a factor {d.max_rate_factor:.3g} "
-                           f"({d.max_rate_change_at})")
+                n, z = d.n_rates_changed, d.n_rates_zero_changed
+                line = f"  {n} rate{'s' if n != 1 else ''} differ{'' if n != 1 else 's'}"
+                if n > z:
+                    line += (f" by more than {self.rtol:g} (relative), up to a factor {d.max_rate_factor:.3g} "
+                             f"({d.max_rate_change_at})")
+                if z:
+                    line += (f"{';' if n > z else ':'} {'all' if z == n else z} to or from a zero rate")
+                out.append(line)
                 out.append(f"  in {len(d.changed_transitions)} transition"
                            f"{'s' if len(d.changed_transitions) != 1 else ''}: " + items(
                                [f"{c['transition']} (b/a {c['ratio']:.3g} at {c['temperature']:g} K)"
-                                for c in d.changed_transitions]))
+                                if c["ratio"] is not None else
+                                f"{c['transition']} ({c['rate_a']:.3g} -> {c['rate_b']:.3g} at "
+                                f"{c['temperature']:g} K)" for c in d.changed_transitions]))
             if d.reference_changed:
                 out.append("  reference changed")
         return out
@@ -784,14 +803,23 @@ def _match_levels(a: LamdaData, b: LamdaData, match: str, atol: float, rtol_e: f
 
 def _compare_rates(pd: PartnerDiff, ra: np.ndarray, rb: np.ndarray, labels: list[str],
                    temps: list[float], rtol: float) -> None:
-    """Fill the rate fields of ``pd`` from matched rates ``ra``, ``rb`` (transitions x T)."""
-    rel = np.abs(rb - ra) / np.maximum(np.abs(ra), 1e-300)
-    changed = rel > rtol
-    pd.n_rates_compared = int(rel.size)
-    pd.n_rates_changed = int(changed.sum())
+    """Fill the rate fields of ``pd`` from matched rates ``ra``, ``rb`` (transitions x T).
+
+    Ratios and factors are only defined where both rates are positive. A change to or
+    from a zero rate is counted separately (``n_rates_zero_changed``) and listed with
+    its two values; the largest deviation (``max_rate_factor``, ``max_rate_change``,
+    ``max_rate_change_at``) refers to one and the same rate with both values positive.
+    """
     pos = (ra > 0) & (rb > 0)
-    q = np.where(pos, rb / np.where(pos, ra, 1.0), 1.0)
-    factor = np.where(pos, np.maximum(q, 1.0 / q), 1.0)
+    q = np.where(pos, rb / np.where(pos, ra, 1.0), np.nan)  # b/a, NaN where undefined
+    factor = np.where(pos, np.maximum(q, 1.0 / np.where(pos, q, 1.0)), 1.0)
+    # a change: relative to a where both are positive; any difference where one is 0
+    changed = np.where(pos, np.abs(q - 1.0) > rtol, ra != rb)
+    zero_changed = changed & ~pos
+    pd.n_rates_compared = int(ra.size)
+    pd.n_temperatures_compared = len(temps)
+    pd.n_rates_changed = int(changed.sum())
+    pd.n_rates_zero_changed = int(zero_changed.sum())
     if pos.any():
         pd.ratio = {"median": float(np.median(q[pos])), "p05": float(np.percentile(q[pos], 5)),
                     "p95": float(np.percentile(q[pos], 95))}
@@ -804,17 +832,26 @@ def _compare_rates(pd: PartnerDiff, ra: np.ndarray, rb: np.ndarray, labels: list
                 "max_factor": float(factor[col, j].max())})
     if not pd.n_rates_changed:
         return
-    k, j = np.unravel_index(int(np.argmax(np.where(changed, factor, 0.0))), rel.shape)
-    pd.max_rate_change = float(rel.max())
-    pd.max_rate_factor = float(factor[k, j])
-    pd.max_rate_change_at = f"{labels[k]} at {temps[j]:g} K"
+    pos_changed = changed & pos
+    if pos_changed.any():
+        k, j = np.unravel_index(int(np.argmax(np.where(pos_changed, factor, 0.0))), q.shape)
+        pd.max_rate_factor = float(factor[k, j])
+        pd.max_rate_change = float(abs(q[k, j] - 1.0))
+        pd.max_rate_change_at = f"{labels[k]} at {temps[j]:g} K"
     rows = []
     for k in np.flatnonzero(changed.any(axis=1)):
-        j = int(np.argmax(np.where(changed[k], factor[k], 0.0)))
-        rows.append({"transition": labels[k], "ratio": float(q[k, j]), "temperature": float(temps[j]),
-                     "n_changed": int(changed[k].sum()), "_f": float(factor[k, j])})
-    rows.sort(key=lambda r: -r["_f"])
-    pd.changed_transitions = [{k_: v for k_, v in r.items() if k_ != "_f"} for r in rows]
+        if zero_changed[k].any():  # appearing or vanishing rates first, with their values
+            j = int(np.flatnonzero(zero_changed[k])[0])
+            rows.append((np.inf, {"transition": labels[k], "ratio": None, "temperature": float(temps[j]),
+                                  "rate_a": float(ra[k, j]), "rate_b": float(rb[k, j]),
+                                  "n_changed": int(changed[k].sum())}))
+        else:
+            j = int(np.argmax(np.where(pos_changed[k], factor[k], 0.0)))
+            rows.append((float(factor[k, j]), {"transition": labels[k], "ratio": float(q[k, j]),
+                                               "temperature": float(temps[j]), "rate_a": float(ra[k, j]),
+                                               "rate_b": float(rb[k, j]), "n_changed": int(changed[k].sum())}))
+    rows.sort(key=lambda r: -r[0])
+    pd.changed_transitions = [r for _, r in rows]
 
 
 def compare_lamda(
