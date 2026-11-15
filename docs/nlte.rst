@@ -102,6 +102,10 @@ references in EMAA's ``-- Ref:`` style:
 - Many EMAA datasets have p-H2 but no o-H2.
 - In LAMDA's ``hcn@hfs.dat`` and ``no+.dat`` the ID says H2 but the text says para-H2;
   the ID is used, as the format defines it.
+- The ID written on a partner line is always the LAMDA ID of the partner's name. Files
+  that number their partners 1, 2, 3 in file order (as ProDiMo's own data files do)
+  are corrected when written with :func:`~astrolinedata.formats.lamda.write_lamda`, with
+  a warning.
 
 **Metadata** (``.json``): besides the common fields (database, dataset, version, molecule,
 isotopologue, ``spin_isomer``, mass, download date, references):

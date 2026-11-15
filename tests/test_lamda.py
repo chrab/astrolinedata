@@ -384,3 +384,26 @@ def test_compare_mixed_zero_and_ratio_changes():
     text = "\n".join(compare_lamda(a, b, rtol=0.1).summary())
     assert "3 rates differ by more than 0.1 (relative), up to a factor 4" in text
     assert "; 1 to or from a zero rate" in text
+
+
+def test_written_partner_ids_follow_the_names(tmp_path, caplog):
+    """A partner numbered in file order (e.g. '1 CN + He', as in ProDiMo's own files) is
+    written with its LAMDA ID, with a warning; the data object is not changed."""
+    d = read_lamda(LAMDA / "catom.dat")
+    he = d.partner("He")
+    he.partner_id = 1                           # as if read from '1 C + He ! ...'
+    with caplog.at_level(logging.WARNING, logger="astrolinedata"):
+        write_lamda(d, tmp_path / "c.dat")
+    assert "collision partner He had ID 1; written with its LAMDA ID 6" in caplog.text
+    assert he.partner_id == 1
+    text = (tmp_path / "c.dat").read_text()
+    assert "\n6 C + He -- Ref: " in text and "\n1 C + He" not in text
+    back = read_lamda(tmp_path / "c.dat", partners="id")  # RADEX's view: by ID
+    assert back.partners == d.partners
+    # partners outside the format keep their ID (EMAA's reuse for H2O/CO)
+    co = read_lamda(EMAA_CO)
+    caplog.clear()
+    with caplog.at_level(logging.WARNING, logger="astrolinedata"):
+        write_lamda(co, tmp_path / "co.dat")
+    assert "had ID" not in caplog.text
+    assert "\n2 CO + p-H2O -- Ref:" in (tmp_path / "co.dat").read_text()

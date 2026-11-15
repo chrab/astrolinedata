@@ -490,6 +490,13 @@ def write_lamda(data: LamdaData, path: str | os.PathLike) -> None:
     ``!NOTES``), which RADEX, ProDiMo and :func:`read_lamda` do not read as data. All
     values are written so that they read back unchanged.
 
+    The partner ID written is the LAMDA ID of the partner's name (:data:`PARTNER_IDS`):
+    RADEX identifies partners by ID, and so does ProDiMo when the name cannot be read
+    (as with ``-- Ref:``). If ``partner_id`` differs (e.g. files that number their
+    partners 1, 2, 3 in file order), the LAMDA ID is written and a warning is logged;
+    ``data`` is not changed. Partners outside the format (EMAA's p-H2O, o-H2O, CO) keep
+    their ``partner_id``.
+
     Parameters
     ----------
     data : LamdaData
@@ -523,7 +530,11 @@ def write_lamda(data: LamdaData, path: str | os.PathLike) -> None:
         out.append(row)
     out += ["!NUMBER OF COLL PARTNERS", str(len(data.collisions))]
     for c in data.collisions:
-        pline = f"{c.partner_id} {data.molecule} + {c.partner}"
+        pid = PARTNER_IDS.get(c.partner, c.partner_id)
+        if pid != c.partner_id:
+            logger.warning("%s: collision partner %s had ID %d; written with its LAMDA ID %d",
+                           path, c.partner, c.partner_id, pid)
+        pline = f"{pid} {data.molecule} + {c.partner}"
         if c.reference:
             pline += f" -- Ref: {c.reference}"
         out += ["!COLLISIONS BETWEEN", pline, "!NUMBER OF COLL TRANS", str(c.n_transitions),
