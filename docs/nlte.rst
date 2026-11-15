@@ -150,7 +150,8 @@ rates of each common partner it gives the ratio b/a (median and 5–95 % range, 
 and per common temperature) and the transitions that differ by more than ``rtol``,
 largest deviation first.
 
-The same from the command line (exit status 1 if the data differ):
+The same from the command line (exit status 0 if the data agree, 1 if they differ,
+2 if a file cannot be read, as for ``diff``):
 
 .. code-block:: bash
 

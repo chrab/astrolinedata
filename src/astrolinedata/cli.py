@@ -30,8 +30,9 @@ The CLI is a thin layer over :mod:`astrolinedata.api`. Sub-commands:
 
 Global options: ``-c FILE`` reads an additional config file, ``-v`` shows debug
 messages and third-party output. The exit status is 0 on success, 1 on errors,
-when nothing was found, when ``compare`` found differences or when the user aborted, 2 for invalid arguments or an
-unreadable configuration, and 130 on keyboard interrupt.
+when nothing was found or when the user aborted, 2 for invalid arguments or an
+unreadable configuration, and 130 on keyboard interrupt. ``compare`` exits as
+``diff(1)`` does: 0 if the data agree, 1 if they differ, 2 if a file cannot be read.
 """
 
 from __future__ import annotations
@@ -172,13 +173,19 @@ def cmd_local(args, cfg: Config) -> int:
 def cmd_compare(args, cfg: Config) -> int:
     """Run ``astrolinedata compare``: print the differences of two LAMDA/RADEX files.
 
-    Exit status 0 if the files hold the same data (within ``--rtol``), 1 if they differ.
+    Exit status as for ``diff(1)``: 0 if the files hold the same data (within
+    ``--rtol``), 1 if they differ, 2 if a file cannot be read or compared.
     """
     import json
 
     from .formats.lamda import compare_lamda
 
-    diff = compare_lamda(args.a, args.b, match=args.match, rtol=args.rtol, atol=args.atol)
+    try:
+        diff = compare_lamda(args.a, args.b, match=args.match, rtol=args.rtol, atol=args.atol)
+    except (OSError, ValueError) as exc:
+        logger.debug("details", exc_info=True)
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
     if args.json:
         print(json.dumps(diff.as_dict(), indent=1))
     else:
@@ -350,7 +357,8 @@ def build_parser() -> argparse.ArgumentParser:
         "compare", help="compare two LAMDA/RADEX files (NLTE data): levels, lines, partners, rates",
         description="Compare two LAMDA/RADEX files: what differs from a to b. Levels are matched by "
                     "quantum numbers (or energy and weight), lines and collision rates through the "
-                    "levels. Exit status 0 if the data agree within --rtol, 1 otherwise.",
+                    "levels. Exit status 0 if the data agree within --rtol, 1 if they differ, 2 if a "
+                    "file cannot be read.",
     )
     s.add_argument("a", type=Path, help="first file (e.g. the older version)")
     s.add_argument("b", type=Path, help="second file")
@@ -400,7 +408,8 @@ def main(argv: list[str] | None = None) -> int:
     int
         Exit status: 0 on success, 1 on errors, when nothing was found or when the
         user aborted, 2 if the configuration cannot be read, 130 on keyboard
-        interrupt.
+        interrupt. ``compare``: 0 if the data agree, 1 if they differ, 2 if a file
+        cannot be read.
 
     Raises
     ------

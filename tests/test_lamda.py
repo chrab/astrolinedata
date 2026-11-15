@@ -351,7 +351,7 @@ def test_compare_statistics_and_decrease():
 
 
 def test_compare_command(tmp_path, capsys):
-    """astrolinedata compare: summary or JSON; exit status 1 if the data differ."""
+    """astrolinedata compare: summary or JSON; exit status 1 if the data differ, 2 on errors."""
     from astrolinedata.cli import main
 
     d = read_lamda(EMAA_CO)
@@ -368,6 +368,11 @@ def test_compare_command(tmp_path, capsys):
 
     data = json.loads(capsys.readouterr().out)
     assert data["partners"]["p-H2"]["n_rates_changed"] == 1 and data["rtol"] == 1e-6
+    # errors: 2, not 1 (as diff)
+    assert main(["compare", str(tmp_path / "a.dat"), str(tmp_path / "missing.dat")]) == 2
+    (tmp_path / "bad.dat").write_text("!MOLECULE\nCO\n")
+    assert main(["compare", str(tmp_path / "a.dat"), str(tmp_path / "bad.dat")]) == 2
+    assert "error:" in capsys.readouterr().err
 
 
 def test_compare_zero_rates_summary():
