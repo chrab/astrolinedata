@@ -88,6 +88,51 @@ REFERENCES: dict[str, dict] = {
   doi     = {10.1093/rasti/rzae016},
 }""",
     },
+    "Schoier2005": {
+        "doi": "10.1051/0004-6361:20041729",
+        "note": "LAMDA database (Leiden Atomic and Molecular Database)",
+        "bibtex": """@article{Schoier2005,
+  author  = {Sch{\\"o}ier, F. L. and van der Tak, F. F. S. and van Dishoeck, E. F.
+             and Black, J. H.},
+  title   = {{An atomic and molecular database for analysis of submillimetre line
+             observations}},
+  journal = {Astronomy and Astrophysics},
+  volume  = {432},
+  pages   = {369--379},
+  year    = {2005},
+  doi     = {10.1051/0004-6361:20041729},
+}""",
+    },
+    "vanderTak2020": {
+        "doi": "10.3390/atoms8020015",
+        "note": "LAMDA database (current status)",
+        "bibtex": """@article{vanderTak2020,
+  author  = {van der Tak, F. F. S. and Lique, F. and Faure, A. and Black, J. H.
+             and van Dishoeck, E. F.},
+  title   = {{The Leiden Atomic and Molecular Database (LAMDA): Current Status,
+             Recent Updates, and Future Plans}},
+  journal = {Atoms},
+  volume  = {8},
+  number  = {2},
+  pages   = {15},
+  year    = {2020},
+  doi     = {10.3390/atoms8020015},
+}""",
+    },
+    "Faure2025": {
+        "doi": "10.1051/0004-6361/202554403",
+        "note": "EMAA database (Excitation of Molecules and Atoms for Astrophysics)",
+        "bibtex": """@article{Faure2025,
+  author  = {Faure, A. and Bacmann, A. and Jacquot, R.},
+  title   = {{Excitation of Molecules and Atoms for Astrophysics (EMAA): A spectroscopic
+             and collisional database}},
+  journal = {Astronomy and Astrophysics},
+  volume  = {700},
+  pages   = {A266},
+  year    = {2025},
+  doi     = {10.1051/0004-6361/202554403},
+}""",
+    },
 }
 
 

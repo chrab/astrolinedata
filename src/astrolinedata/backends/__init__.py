@@ -7,6 +7,9 @@ Each supported database is one subclass of :class:`~astrolinedata.backends.base.
   q files.
 * :class:`~astrolinedata.backends.exomol.ExomolBackend` (``"exomol"``): ExoMol line lists
   and partition functions, downloaded and converted with PyExoCross.
+* :class:`~astrolinedata.backends.lamda.LamdaBackend` (``"lamda"``): NLTE data (levels,
+  Einstein A, collision rates) from the Leiden Atomic and Molecular Database, based on
+  :class:`~astrolinedata.backends.nlte.NlteBackend`.
 
 This package re-exports the backend classes, the exceptions and
 :class:`~astrolinedata.backends.base.UpdateInfo`, and provides :data:`BACKENDS` and
@@ -19,12 +22,14 @@ from ..config import Config
 from .base import Backend, DatasetChoiceError, NotFoundError, TooLargeError, UpdateInfo
 from .exomol import ExomolBackend
 from .hitran import HitranBackend
+from .lamda import LamdaBackend
 
 #: Backend class per database name (lower case). A new backend must be registered here to
 #: be found by :func:`get_backend`, the high-level API and the command line.
 BACKENDS: dict[str, type[Backend]] = {
     "hitran": HitranBackend,
     "exomol": ExomolBackend,
+    "lamda": LamdaBackend,
 }
 
 
@@ -34,8 +39,8 @@ def get_backend(database: str, config: Config) -> Backend:
     Parameters
     ----------
     database : str
-        Database name, a key of :data:`BACKENDS` (``"hitran"`` or ``"exomol"``); case is
-        ignored.
+        Database name, a key of :data:`BACKENDS` (``"hitran"``, ``"exomol"``,
+        ``"lamda"``); case is ignored.
     config : Config
         Configuration passed to the backend (:class:`~astrolinedata.config.Config`).
 
@@ -62,4 +67,4 @@ def get_backend(database: str, config: Config) -> Backend:
     return cls(config)
 
 
-__all__ = ["BACKENDS", "Backend", "DatasetChoiceError", "ExomolBackend", "HitranBackend", "NotFoundError", "TooLargeError", "UpdateInfo", "get_backend"]
+__all__ = ["BACKENDS", "Backend", "DatasetChoiceError", "ExomolBackend", "HitranBackend", "LamdaBackend", "NotFoundError", "TooLargeError", "UpdateInfo", "get_backend"]

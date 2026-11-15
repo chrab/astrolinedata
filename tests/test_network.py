@@ -78,3 +78,15 @@ def test_exomol_intensity_cutoff_close_to_hitran(config):
     for nu in h_nu[h_sw >= strong]:
         i = np.clip(np.searchsorted(e_nu, nu), 1, len(e_nu) - 1)
         assert min(abs(e_nu[i] - nu), abs(e_nu[i - 1] - nu)) < 1.0, nu
+
+
+def test_lamda_download_and_convert(config):
+    """LAMDA: catalogue from the live pages, one small datafile, update check."""
+    entries = ald.list_species("lamda", "CO", config=config, refresh=True)
+    assert {e.dataset for e in entries} >= {"co", "13co"}
+    (meta_path,) = ald.download("HCO+", database="lamda", config=config)
+    meta = json.loads(meta_path.read_text())
+    assert meta["kind"] == "nlte" and meta["n_levels"] > 10 and meta["database_version"]
+    data = ald.read_lamda(meta_path.with_suffix(".dat"))
+    assert data.partners and data.n_lines == meta["n_lines"]
+    assert isinstance(ald.check_updates("lamda", config=config), list)

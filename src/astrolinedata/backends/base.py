@@ -308,6 +308,9 @@ class Backend(ABC):
     """
 
     name: str = ""
+    #: ``"lines"`` (line lists: HITRAN, ExoMol) or ``"nlte"`` (levels, Einstein A and
+    #: collision rates in the LAMDA format: LAMDA, EMAA).
+    kind: str = "lines"
 
     def __init__(self, config: Config):
         self.config = config

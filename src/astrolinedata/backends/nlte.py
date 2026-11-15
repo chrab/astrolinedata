@@ -1,0 +1,204 @@
+"""Common base of the NLTE backends (LAMDA, EMAA).
+
+NLTE data are energy levels, Einstein A coefficients and collision rate coefficients in
+the LAMDA/RADEX format (:mod:`astrolinedata.formats.lamda`). Per dataset, the backends
+write
+
+* ``<name>.dat``: the data in one normalised LAMDA layout (:func:`write_lamda`), with
+  the references in EMAA's ``-- Ref:`` style and the source after the data;
+* ``<name>.json``: the metadata (as for line lists, plus levels, lines and collision
+  partners);
+* ``<name>.kv``: the scalar metadata for Fortran (:data:`~astrolinedata.metadata.NLTE_KV_KEYS`).
+
+``<name>`` is ``[<spin_isomer>-]<iso_slug>__<dataset>``
+(:attr:`~astrolinedata.species.Isotopologue.name`). Only the standard collision partners
+of the format (:data:`~astrolinedata.formats.lamda.STANDARD_PARTNERS`) are kept; others
+(EMAA's p-H2O, o-H2O, CO) are dropped and listed in the metadata. The original file
+stays in the download cache. There is no FITS output for NLTE data. Design:
+``docs/design_nlte.md``.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, replace
+from pathlib import Path
+
+from ..formats.lamda import STANDARD_PARTNERS, LamdaData, write_lamda
+from ..log import logger
+from ..metadata import base_metadata, write_kv, write_metadata
+from ..references import dataset_reference, reference
+from ..species import Isotopologue
+from .base import Backend, NuRange
+
+#: Short spellings of spin isomers -> the names used in :attr:`Isotopologue.spin_isomer`.
+SPIN_ISOMERS = {"ortho": "ortho", "o": "ortho", "para": "para", "p": "para", "meta": "meta", "m": "meta",
+                "a": "A", "e": "E"}
+
+
+@dataclass
+class DatasetOption:
+    """One dataset offered in a :class:`~astrolinedata.backends.base.DatasetChoiceError`.
+
+    Attributes
+    ----------
+    name : str
+        Dataset name to pass as ``dataset``.
+    description : str
+        What the dataset is (isotopologue, spin isomer, variant).
+    """
+
+    name: str
+    description: str
+
+
+def split_spin_isomer(isotopologue: str | None) -> tuple[str | None, str | None]:
+    """Split an isotopologue request into (iso slug or None, spin isomer or None).
+
+    ``"ortho-1H2-16O"`` -> ``("1H2-16O", "ortho")``, ``"p-1H2-16O"`` -> ``("1H2-16O", "para")``,
+    ``"para"`` -> ``(None, "para")``, ``"12C-16O"`` -> ``("12C-16O", None)``.
+    """
+    if isotopologue is None:
+        return None, None
+    text = str(isotopologue).strip()
+    head, sep, rest = text.partition("-")
+    isomer = SPIN_ISOMERS.get(head.casefold())
+    if isomer is not None and (sep == "" or rest[:1].isdigit()):
+        return (rest or None), isomer
+    return text, None
+
+
+def format_options(options: list[DatasetOption]) -> str:
+    """The options of a :class:`DatasetChoiceError`, one per line."""
+    width = max((len(o.name) for o in options), default=0)
+    return "\n".join(f"  {o.name:<{width}}  {o.description}" for o in options)
+
+
+class NlteBackend(Backend):
+    """Base class of the LAMDA and EMAA backends (LAMDA-format NLTE data).
+
+    Provides the output paths (``.dat``, ``.json``, ``.kv``), the metadata and the
+    writing of a :class:`~astrolinedata.formats.lamda.LamdaData`; subclasses implement
+    the catalogue, :meth:`find`, :meth:`download`, :meth:`convert` (reading the raw
+    file and calling :meth:`_write_nlte`) and :meth:`check_updates`.
+    """
+
+    kind = "nlte"
+    #: References of the database itself (keys of :data:`~astrolinedata.references.REFERENCES`).
+    database_references: tuple[str, ...] = ()
+
+    def output_paths(
+        self, iso: Isotopologue, nu_range: NuRange | None = None, smin: float | None = None
+    ) -> dict[str, Path]:
+        """Paths of the output files: ``"dat"``, ``"json"`` and ``"kv"``.
+
+        Parameters
+        ----------
+        iso : Isotopologue
+            The dataset.
+        nu_range, smin : None
+            Not available for NLTE data (ValueError otherwise).
+
+        Returns
+        -------
+        dict of str to pathlib.Path
+            ``<output_dir>/<molecule_dir>/<iso.name>.<ext>``.
+        """
+        self._no_selection(nu_range, smin)
+        directory = self.output_dir / iso.molecule_dir
+        return {ext: directory / f"{iso.name}.{ext}" for ext in ("dat", "json", "kv")}
+
+    @staticmethod
+    def _no_selection(nu_range, smin) -> None:
+        if nu_range is not None or smin is not None:
+            raise ValueError("a wavenumber range or intensity cutoff is not available for NLTE data")
+
+    def _write_nlte(self, iso: Isotopologue, data: LamdaData, meta_extra: dict) -> Path:
+        """Keep the standard partners, write ``.dat``, ``.kv`` and ``.json``; return the ``.json``.
+
+        Parameters
+        ----------
+        iso : Isotopologue
+            The dataset (``version`` set by the backend).
+        data : LamdaData
+            The data read from the raw file, with ``source`` set.
+        meta_extra : dict
+            Backend-specific metadata (``download``, ``source``, ...), merged last.
+        """
+        if self.config.output_format != "par":
+            logger.info("NLTE data are written as LAMDA .dat files (format %r does not apply)",
+                        self.config.output_format)
+        dropped = [c.partner for c in data.collisions if c.partner not in STANDARD_PARTNERS]
+        if dropped:
+            logger.info("%s: collision partners outside the LAMDA format dropped: %s", iso.name, ", ".join(dropped))
+            data = data.select_partners([p for p in data.partners if p in STANDARD_PARTNERS])
+        paths = self.output_paths(iso)
+        paths["dat"].parent.mkdir(parents=True, exist_ok=True)
+        write_lamda(data, paths["dat"])
+
+        if iso.mass is None:
+            iso = replace(iso, mass=data.mass)
+        meta = base_metadata(iso)
+        meta.update(nlte_metadata(data, dropped))
+        meta["references"] = [reference(k) for k in self.database_references] + data_references(iso, data)
+        meta.update(meta_extra)
+        meta["output_format"] = "lamda"
+        meta["files"] = {ext: paths[ext].name for ext in ("dat", "json", "kv")}
+        write_kv(paths["kv"], meta)
+        write_metadata(paths["json"], meta)
+        logger.info("%s %s: wrote %s", self.name, iso.name, paths["dat"])
+        return paths["json"]
+
+
+def nlte_metadata(data: LamdaData, dropped: list[str]) -> dict:
+    """The NLTE part of the metadata of one dataset.
+
+    Returns ``kind`` ("nlte"), ``n_levels``, ``n_lines``, ``e_max`` [cm-1],
+    ``level_type``, ``level_reference``, ``dataset_doi``, ``collision_partners`` (per
+    partner: ``name``, ``id``, ``n_transitions``, ``t_min``, ``t_max`` [K],
+    ``reference``, ``dois``) and ``dropped_partners``.
+    """
+    from ..formats.lamda import find_dois
+
+    return {
+        "kind": "nlte",
+        "n_levels": data.n_levels,
+        "n_lines": data.n_lines,
+        "e_max": float(data.level_energy.max()) if data.n_levels else None,
+        "level_type": data.level_type or None,
+        "level_reference": data.level_reference or None,
+        "dataset_doi": data.dataset_doi,
+        "collision_partners": [
+            {
+                "name": c.partner,
+                "id": c.partner_id,
+                "n_transitions": c.n_transitions,
+                "t_min": float(c.temperatures[0]),
+                "t_max": float(c.temperatures[-1]),
+                "reference": c.reference,
+                "dois": find_dois(c.reference),
+            }
+            for c in data.collisions
+        ],
+        "dropped_partners": dropped,
+    }
+
+
+def data_references(iso: Isotopologue, data: LamdaData) -> list[dict]:
+    """References with a DOI found in the data (dataset, levels, collision partners).
+
+    One entry per DOI (for :func:`~astrolinedata.api.export_references`); the note says
+    what the reference is for. References without a DOI stay as text in the metadata
+    (``level_reference``, ``collision_partners[].reference``).
+    """
+    by_doi: dict[str, list[str]] = {}
+    for ref in data.references():
+        what = {"dataset": "dataset", "levels": "levels and radiative data"}.get(
+            ref["role"], f"collision rates with {ref['partner']}"
+        )
+        for doi in ref["dois"]:
+            by_doi.setdefault(doi, []).append(what)
+    out = []
+    for i, (doi, whats) in enumerate(by_doi.items(), 1):
+        note = f"{iso.database} {iso.name}: {', '.join(dict.fromkeys(whats))}"
+        out.append(dataset_reference(f"{iso.database}_{iso.name}_{i}", doi, note))
+    return out

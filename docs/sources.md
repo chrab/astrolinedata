@@ -263,6 +263,37 @@ Used for: the ExoMol download and the ExoMol → HITRAN conversion, and Q(T).
   outer limits of the overlapping segments.
 - The cache layout is `<read_path>/<molecule>/<iso_slug>/<dataset>/<files>`.
 
+## LAMDA
+
+### Schöier et al. 2005: the database and the file format
+
+F. L. Schöier, F. F. S. van der Tak, E. F. van Dishoeck, J. H. Black, "An atomic and
+molecular database for analysis of submillimetre line observations", A&A 432 (2005)
+369–379, doi:[10.1051/0004-6361:20041729](https://doi.org/10.1051/0004-6361:20041729).
+Local: `refs/lamda_Schoeier_2018.pdf` (arXiv version). Update paper: van der Tak et al.
+2020, Atoms 8, 15, doi:10.3390/atoms8020015 (not local).
+Used for: what LAMDA files contain (`formats/lamda.py`, `backends/lamda.py`).
+
+- Levels up to E/k ≈ 1000 K, mostly the ground vibrational state. Ortho/para (and
+  A/E) forms are separate species (§2.1, p. 2).
+- Only downward rate coefficients are given; upward ones follow from detailed balance
+  (§3, p. 4). Collisional data are partly extrapolated in temperature and energy (§6).
+- For isotopologues the rates of the main isotopologue are used unless stated (§3).
+- The file format is described on <https://home.strw.leidenuniv.nl/~moldata/molformat.html>:
+  partner IDs 1 = H2, 2 = p-H2, 3 = o-H2, 4 = e, 5 = H, 6 = He, 7 = H+; outside the T
+  grid RADEX keeps the rates at the nearest grid temperature.
+- LAMDA asks to cite Schöier et al. 2005, the original papers, and the access date.
+- Website facts (2026-11-15): no API; 58 molecule pages, 97 datafiles; versions only as
+  HTTP Last-Modified/ETag and the text log `database.history`; pages are served as
+  UTF-8 but contain Latin-1 bytes. Details in `docs/design_nlte.md` §1.
+
+### EMAA file format
+
+`refs/lamda_file_format.pdf` (= <https://emaa.osug.fr/file_format>): the same layout,
+with partner IDs reused for RADEX: 2 = p-H2O, 3 = o-H2O, 5 = CO (besides p-H2, o-H2, H).
+In EMAA files only the partner name identifies the partner. Database paper: Faure,
+Bacmann & Jacquot 2025, A&A 700, A266, doi:10.1051/0004-6361/202554403 (not local).
+
 ## Open points found while writing these notes
 
 - **ExoMol Q(T) source (resolved 2026-11-15).** The code now uses the dataset's own `.pf`

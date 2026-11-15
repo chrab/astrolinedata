@@ -54,6 +54,9 @@ src/astrolinedata/
   formats/par.py    160-char .par writer/reader/checker (writer only for future sources/tests)
   formats/pf.py     .pf with line-count header
   formats/fits.py   FITS writer (streams the .par in chunks) and reader; layout in docs/design.md
+  backends/nlte.py  common base of the NLTE backends (.dat/.json/.kv output, metadata)
+  backends/lamda.py LAMDA: catalogue = curated table backends/lamda_species.json + molecule
+                    pages; versions = HTTP Last-Modified; updates incl. database.history
   formats/lamda.py  LAMDA/RADEX files (NLTE: levels, A, collision rates): positional reader,
                     writer (EMAA-style "-- Ref:"), compare_lamda; design in docs/design_nlte.md
   metadata.py       .json and Fortran-friendly .kv files

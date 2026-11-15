@@ -58,7 +58,7 @@ def base_metadata(iso: Isotopologue) -> dict:
         The keys ``schema_version``, ``created`` (current UTC time),
         ``astrolinedata_version``, ``database``, ``dataset``, ``database_version``,
         ``molecule``, ``isotopologue`` (iso slug), ``formula``, ``formula_hitran``,
-        ``mass``, ``abundance`` and ``g_i``, plus ``hitran_ids`` (``mol_id``,
+        ``mass``, ``abundance`` and ``g_i``, plus ``spin_isomer`` if set and ``hitran_ids`` (``mol_id``,
         ``local_iso_id``, ``global_id``, ``afgl``) if ``iso.global_id`` is set. Unknown
         values are None.
     """
@@ -77,6 +77,8 @@ def base_metadata(iso: Isotopologue) -> dict:
         "abundance": iso.abundance,
         "g_i": iso.g_i,
     }
+    if iso.spin_isomer is not None:
+        meta["spin_isomer"] = iso.spin_isomer
     if iso.global_id is not None:
         meta["hitran_ids"] = {
             "mol_id": iso.mol_id,
@@ -157,11 +159,29 @@ KV_KEYS = (
 )
 
 
+#: Keys of the ``.kv`` file of NLTE data (LAMDA, EMAA; ``meta["kind"] == "nlte"``), in the
+#: order they are written. ``partners`` is a comma-separated list of the collision partners.
+NLTE_KV_KEYS = (
+    "database",
+    "dataset",
+    "molecule",
+    "isotopologue",
+    "spin_isomer",
+    "mass",
+    "n_levels",
+    "n_lines",
+    "e_max",
+    "n_partners",
+    "partners",
+)
+
+
 def write_kv(path: str | os.PathLike, meta: dict) -> None:
     """Write the Fortran-friendly ``key = value`` file.
 
     The file starts with two ``#`` comment lines, followed by one line per key of
-    :data:`KV_KEYS`. ``pf_tmin`` and ``pf_tmax`` are taken from
+    :data:`KV_KEYS` (line lists) or :data:`NLTE_KV_KEYS` (NLTE data,
+    ``meta["kind"] == "nlte"``). ``pf_tmin`` and ``pf_tmax`` are taken from
     ``meta["partition_function"]``; booleans are written as ``T``/``F`` and unknown
     values as ``-1``. The file is ASCII; other characters are replaced by ``?``.
 
@@ -172,6 +192,18 @@ def write_kv(path: str | os.PathLike, meta: dict) -> None:
     meta : dict
         Metadata of the isotopologue (the content of the ``.json`` file).
     """
+    lines = [
+        "# astrolinedata metadata for Fortran readers (key = value; -1 = unknown)",
+        "# full metadata: the .json file with the same name",
+    ]
+    if meta.get("kind") == "nlte":
+        partners = meta.get("collision_partners", [])
+        values = {key: meta.get(key) for key in NLTE_KV_KEYS}
+        values["n_partners"] = len(partners)
+        values["partners"] = ",".join(p["name"] for p in partners) or None
+        lines += [f"{key} = {_kv_value(values[key])}" for key in NLTE_KV_KEYS]
+        Path(path).write_text("\n".join(lines) + "\n", encoding="ascii", errors="replace")
+        return
     pf = meta.get("partition_function", {})
     values = {
         "database": meta.get("database"),
@@ -186,10 +218,6 @@ def write_kv(path: str | os.PathLike, meta: dict) -> None:
         "pf_tmin": pf.get("tmin"),
         "pf_tmax": pf.get("tmax"),
     }
-    lines = [
-        "# astrolinedata metadata for Fortran readers (key = value; -1 = unknown)",
-        "# full metadata: the .json file with the same name",
-    ]
     lines += [f"{key} = {_kv_value(values[key])}" for key in KV_KEYS]
     Path(path).write_text("\n".join(lines) + "\n", encoding="ascii", errors="replace")
 

@@ -1,7 +1,8 @@
 # NLTE data: LAMDA and EMAA (proposal)
 
 Status: **proposal**, 2026-11-15, with the decisions of 2026-11-15 worked in (section 3).
-Implemented: step 1 (`formats/lamda.py`: reader, writer, comparison). Section 1 records what was found on the two websites and
+Implemented: step 1 (`formats/lamda.py`: reader, writer, comparison) and step 2
+(`backends/nlte.py`, `backends/lamda.py`, the table `backends/lamda_species.json`). Section 1 records what was found on the two websites and
 in the files, section 2 the design, section 3 the decisions.
 
 ## 1. Findings
@@ -310,6 +311,23 @@ as a prefix (decision 3.3):
   (`backends/lamda_species.json`, 97 entries: file → molecule, iso_slug, isomer,
   description). Files not in the table (new ones) are listed with `iso_slug = None` and
   can be downloaded by file name, with a warning to extend the table.
+- **Assumptions in the LAMDA table** (agreed 2026-11-15). Each entry has a `comment`,
+  which goes into the metadata of the converted file:
+  - **Isotopologues are listed under their parent molecule**, as in HITRAN/ExoMol:
+    | LAMDA file | parent molecule |
+    |---|---|
+    | HDO | H2O |
+    | DCO+ | HCO+ |
+    | ND | NH |
+    | HD | H2 |
+    | NH2D | NH3 |
+    | H2D+, D2H+ | **H3+** (output directory `H3_p`) |
+  - **C3H2 is the cyclic isomer** `c-C3H2` (LAMDA only says "C3H2"; its energies come from
+    JPL's c-C3H2).
+  - **CH3CN** keeps LAMDA's "ortho"/"para", strictly the A/E symmetry species.
+  - **Methyl formate is `HCOOCH3`**, as in EMAA (LAMDA's page: CH3OCHO; both names are
+    common), with slug `1H-12C-16O2-12C-1H3`. EMAA's `A-HCOOCH3` gives the same slug.
+  - **O++** has slug `16O_p2` (ExoMol's `_pZ` rule for charge Z).
 
 ### 2.4 Backends
 

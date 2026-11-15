@@ -1,0 +1,976 @@
+{
+ "description": "LAMDA datafiles (https://home.strw.leidenuniv.nl/~moldata/) mapped to molecule, iso slug and spin isomer. Curated by hand: LAMDA's file names do not encode this reliably. page = LAMDA molecule page that links the file, label = the link text there, variant = short description, comment = assumptions made. See docs/design_nlte.md (2.3).",
+ "updated": "2026-11-15",
+ "files": [
+  {
+   "file": "arh+.dat",
+   "page": "ArH+",
+   "molecule": "ArH+",
+   "iso_slug": "36Ar-1H_p",
+   "spin_isomer": null,
+   "variant": "",
+   "label": "ArH+-H2",
+   "comment": ""
+  },
+  {
+   "file": "catom.dat",
+   "page": "C",
+   "molecule": "C",
+   "iso_slug": "12C",
+   "spin_isomer": null,
+   "variant": "",
+   "label": "C (neutral atom)",
+   "comment": ""
+  },
+  {
+   "file": "c+.dat",
+   "page": "C+",
+   "molecule": "C+",
+   "iso_slug": "12C_p",
+   "spin_isomer": null,
+   "variant": "",
+   "label": "C+",
+   "comment": ""
+  },
+  {
+   "file": "c+@uv.dat",
+   "page": "C+",
+   "molecule": "C+",
+   "iso_slug": "12C_p",
+   "spin_isomer": null,
+   "variant": "with UV levels",
+   "label": "C+ (with UV)",
+   "comment": ""
+  },
+  {
+   "file": "o-c3h2.dat",
+   "page": "C3H2",
+   "molecule": "c-C3H2",
+   "iso_slug": "12C3-1H2",
+   "spin_isomer": "ortho",
+   "variant": "",
+   "label": "oC3H2-H2",
+   "comment": "assumed to be the cyclic isomer c-C3H2 (LAMDA: 'C3H2', energies from JPL)"
+  },
+  {
+   "file": "p-c3h2.dat",
+   "page": "C3H2",
+   "molecule": "c-C3H2",
+   "iso_slug": "12C3-1H2",
+   "spin_isomer": "para",
+   "variant": "",
+   "label": "pC3H2-H2",
+   "comment": "assumed to be the cyclic isomer c-C3H2 (LAMDA: 'C3H2', energies from JPL)"
+  },
+  {
+   "file": "c4h-.dat",
+   "page": "C4H-",
+   "molecule": "C4H-",
+   "iso_slug": "12C4-1H_m",
+   "spin_isomer": null,
+   "variant": "",
+   "label": "C4H--H2",
+   "comment": ""
+  },
+  {
+   "file": "cao.dat",
+   "page": "CaO",
+   "molecule": "CaO",
+   "iso_slug": "40Ca-16O",
+   "spin_isomer": null,
+   "variant": "",
+   "label": "CaO-H2",
+   "comment": ""
+  },
+  {
+   "file": "cas.dat",
+   "page": "CaS",
+   "molecule": "CaS",
+   "iso_slug": "40Ca-32S",
+   "spin_isomer": null,
+   "variant": "",
+   "label": "CaS-H2",
+   "comment": ""
+  },
+  {
+   "file": "cf+.dat",
+   "page": "CF+",
+   "molecule": "CF+",
+   "iso_slug": "12C-19F_p",
+   "spin_isomer": null,
+   "variant": "",
+   "label": "CF+-H2",
+   "comment": ""
+  },
+  {
+   "file": "ch-h.dat",
+   "page": "CH",
+   "molecule": "CH",
+   "iso_slug": "12C-1H",
+   "spin_isomer": null,
+   "variant": "hfs, collisions with H",
+   "label": "CH-H",
+   "comment": ""
+  },
+  {
+   "file": "ch-h2.dat",
+   "page": "CH",
+   "molecule": "CH",
+   "iso_slug": "12C-1H",
+   "spin_isomer": null,
+   "variant": "hfs, collisions with H2",
+   "label": "CH-H2",
+   "comment": ""
+  },
+  {
+   "file": "ch-nohfs.dat",
+   "page": "CH",
+   "molecule": "CH",
+   "iso_slug": "12C-1H",
+   "spin_isomer": null,
+   "variant": "no hfs",
+   "label": "CH-H2 (no HFS)",
+   "comment": ""
+  },
+  {
+   "file": "ch+.dat",
+   "page": "CH+",
+   "molecule": "CH+",
+   "iso_slug": "12C-1H_p",
+   "spin_isomer": null,
+   "variant": "",
+   "label": "CH+",
+   "comment": ""
+  },
+  {
+   "file": "o-ch3cn.dat",
+   "page": "CH3CN",
+   "molecule": "CH3CN",
+   "iso_slug": "12C-1H3-12C-14N",
+   "spin_isomer": "ortho",
+   "variant": "",
+   "label": "o-CH3CN-H2",
+   "comment": "ortho/para as named by LAMDA (strictly the A/E symmetry species of CH3CN)"
+  },
+  {
+   "file": "p-ch3cn.dat",
+   "page": "CH3CN",
+   "molecule": "CH3CN",
+   "iso_slug": "12C-1H3-12C-14N",
+   "spin_isomer": "para",
+   "variant": "",
+   "label": "p-CH3CN-H2",
+   "comment": "ortho/para as named by LAMDA (strictly the A/E symmetry species of CH3CN)"
+  },
+  {
+   "file": "ahcooch3.dat",
+   "page": "CH3OCHO",
+   "molecule": "HCOOCH3",
+   "iso_slug": "1H-12C-16O2-12C-1H3",
+   "spin_isomer": "A",
+   "variant": "",
+   "label": "a-CH3OCHO-H2",
+   "comment": "molecule named HCOOCH3 as in EMAA (LAMDA page: CH3OCHO)"
+  },
+  {
+   "file": "ch3oh_a.dat",
+   "page": "CH3OH",
+   "molecule": "CH3OH",
+   "iso_slug": "12C-1H3-16O-1H",
+   "spin_isomer": "A",
+   "variant": "",
+   "label": "a-CH3OH - H2",
+   "comment": ""
+  },
+  {
+   "file": "e-ch3oh.dat",
+   "page": "CH3OH",
+   "molecule": "CH3OH",
+   "iso_slug": "12C-1H3-16O-1H",
+   "spin_isomer": "E",
+   "variant": "",
+   "label": "e-CH3OH - H2",
+   "comment": ""
+  },
+  {
+   "file": "cn-hfs.dat",
+   "page": "CN",
+   "molecule": "CN",
+   "iso_slug": "12C-14N",
+   "spin_isomer": null,
+   "variant": "hfs",
+   "label": "CN-H2 (hfs)",
+   "comment": ""
+  },
+  {
+   "file": "cn.dat",
+   "page": "CN",
+   "molecule": "CN",
+   "iso_slug": "12C-14N",
+   "spin_isomer": null,
+   "variant": "",
+   "label": "CN-H2-e",
+   "comment": ""
+  },
+  {
+   "file": "13co.dat",
+   "page": "CO",
+   "molecule": "CO",
+   "iso_slug": "13C-16O",
+   "spin_isomer": null,
+   "variant": "",
+   "label": "13C16O-H2",
+   "comment": ""
+  },
+  {
+   "file": "c17o.dat",
+   "page": "CO",
+   "molecule": "CO",
+   "iso_slug": "12C-17O",
+   "spin_isomer": null,
+   "variant": "",
+   "label": "12C17O-H2",
+   "comment": ""
+  },
+  {
+   "file": "c18o.dat",
+   "page": "CO",
+   "molecule": "CO",
+   "iso_slug": "12C-18O",
+   "spin_isomer": null,
+   "variant": "",
+   "label": "12C18O-H2",
+   "comment": ""
+  },
+  {
+   "file": "co.dat",
+   "page": "CO",
+   "molecule": "CO",
+   "iso_slug": "12C-16O",
+   "spin_isomer": null,
+   "variant": "",
+   "label": "12C16O-H2",
+   "comment": ""
+  },
+  {
+   "file": "cs.dat",
+   "page": "CS",
+   "molecule": "CS",
+   "iso_slug": "12C-32S",
+   "spin_isomer": null,
+   "variant": "",
+   "label": "12CS-H2",
+   "comment": ""
+  },
+  {
+   "file": "oh2co-h2.dat",
+   "page": "H2CO",
+   "molecule": "H2CO",
+   "iso_slug": "1H2-12C-16O",
+   "spin_isomer": "ortho",
+   "variant": "",
+   "label": "oH2CO-H2",
+   "comment": ""
+  },
+  {
+   "file": "ph2co-h2.dat",
+   "page": "H2CO",
+   "molecule": "H2CO",
+   "iso_slug": "1H2-12C-16O",
+   "spin_isomer": "para",
+   "variant": "",
+   "label": "pH2CO-H2",
+   "comment": ""
+  },
+  {
+   "file": "oh2cs.dat",
+   "page": "H2CS",
+   "molecule": "H2CS",
+   "iso_slug": "1H2-12C-32S",
+   "spin_isomer": "ortho",
+   "variant": "",
+   "label": "oH2CS-H2",
+   "comment": ""
+  },
+  {
+   "file": "ph2cs.dat",
+   "page": "H2CS",
+   "molecule": "H2CS",
+   "iso_slug": "1H2-12C-32S",
+   "spin_isomer": "para",
+   "variant": "",
+   "label": "pH2CS-H2",
+   "comment": ""
+  },
+  {
+   "file": "o-d2h+.dat",
+   "page": "H2D+",
+   "molecule": "H3+",
+   "iso_slug": "2H2-1H_p",
+   "spin_isomer": "ortho",
+   "variant": "",
+   "label": "o-D2H+-H2",
+   "comment": "listed under the parent molecule H3+, as in HITRAN/ExoMol (LAMDA page: H2D+)"
+  },
+  {
+   "file": "o-h2d+.dat",
+   "page": "H2D+",
+   "molecule": "H3+",
+   "iso_slug": "1H2-2H_p",
+   "spin_isomer": "ortho",
+   "variant": "",
+   "label": "o-H2D+-H2",
+   "comment": "listed under the parent molecule H3+, as in HITRAN/ExoMol (LAMDA page: H2D+)"
+  },
+  {
+   "file": "p-d2h+.dat",
+   "page": "H2D+",
+   "molecule": "H3+",
+   "iso_slug": "2H2-1H_p",
+   "spin_isomer": "para",
+   "variant": "",
+   "label": "p-D2H+-H2",
+   "comment": "listed under the parent molecule H3+, as in HITRAN/ExoMol (LAMDA page: H2D+)"
+  },
+  {
+   "file": "p-h2d+.dat",
+   "page": "H2D+",
+   "molecule": "H3+",
+   "iso_slug": "1H2-2H_p",
+   "spin_isomer": "para",
+   "variant": "",
+   "label": "p-H2D+-H2",
+   "comment": "listed under the parent molecule H3+, as in HITRAN/ExoMol (LAMDA page: H2D+)"
+  },
+  {
+   "file": "oh2o@daniel.dat",
+   "page": "H2O",
+   "molecule": "H2O",
+   "iso_slug": "1H2-16O",
+   "spin_isomer": "ortho",
+   "variant": "rotational",
+   "label": "oH2O-H2",
+   "comment": ""
+  },
+  {
+   "file": "oh2o@rovib.dat",
+   "page": "H2O",
+   "molecule": "H2O",
+   "iso_slug": "1H2-16O",
+   "spin_isomer": "ortho",
+   "variant": "rovibrational",
+   "label": "oH2O (rovib)",
+   "comment": ""
+  },
+  {
+   "file": "ph2o@daniel.dat",
+   "page": "H2O",
+   "molecule": "H2O",
+   "iso_slug": "1H2-16O",
+   "spin_isomer": "para",
+   "variant": "rotational",
+   "label": "pH2O-H2",
+   "comment": ""
+  },
+  {
+   "file": "ph2o@rovib.dat",
+   "page": "H2O",
+   "molecule": "H2O",
+   "iso_slug": "1H2-16O",
+   "spin_isomer": "para",
+   "variant": "rovibrational",
+   "label": "pH2O (rovib)",
+   "comment": ""
+  },
+  {
+   "file": "oh2s.dat",
+   "page": "H2S",
+   "molecule": "H2S",
+   "iso_slug": "1H2-32S",
+   "spin_isomer": "ortho",
+   "variant": "",
+   "label": "oH2S-H2",
+   "comment": ""
+  },
+  {
+   "file": "ph2s.dat",
+   "page": "H2S",
+   "molecule": "H2S",
+   "iso_slug": "1H2-32S",
+   "spin_isomer": "para",
+   "variant": "",
+   "label": "pH2S-H2",
+   "comment": ""
+  },
+  {
+   "file": "oh3o+-h2.dat",
+   "page": "H3O+",
+   "molecule": "H3O+",
+   "iso_slug": "1H3-16O_p",
+   "spin_isomer": "ortho",
+   "variant": "",
+   "label": "oH3O+-H2",
+   "comment": ""
+  },
+  {
+   "file": "ph3o+-h2.dat",
+   "page": "H3O+",
+   "molecule": "H3O+",
+   "iso_slug": "1H3-16O_p",
+   "spin_isomer": "para",
+   "variant": "",
+   "label": "pH3O+-H2",
+   "comment": ""
+  },
+  {
+   "file": "hc3n-h2-hfs.dat",
+   "page": "HC3N",
+   "molecule": "HC3N",
+   "iso_slug": "1H-12C3-14N",
+   "spin_isomer": null,
+   "variant": "hfs",
+   "label": "HC3N-H2 (hfs)",
+   "comment": ""
+  },
+  {
+   "file": "hc3n-h2.dat",
+   "page": "HC3N",
+   "molecule": "HC3N",
+   "iso_slug": "1H-12C3-14N",
+   "spin_isomer": null,
+   "variant": "",
+   "label": "HC3N-H2",
+   "comment": ""
+  },
+  {
+   "file": "HC5N-cold.dat",
+   "page": "HC5N",
+   "molecule": "HC5N",
+   "iso_slug": "1H-12C5-14N",
+   "spin_isomer": null,
+   "variant": "cold",
+   "label": "HC5N-H2 (cold)",
+   "comment": ""
+  },
+  {
+   "file": "HC5N-warm.dat",
+   "page": "HC5N",
+   "molecule": "HC5N",
+   "iso_slug": "1H-12C5-14N",
+   "spin_isomer": null,
+   "variant": "warm",
+   "label": "HC5N-H2",
+   "comment": ""
+  },
+  {
+   "file": "HC7N-cold.dat",
+   "page": "HC7N",
+   "molecule": "HC7N",
+   "iso_slug": "1H-12C7-14N",
+   "spin_isomer": null,
+   "variant": "cold",
+   "label": "HC7N-H2 (cold)",
+   "comment": ""
+  },
+  {
+   "file": "HC7N-warm.dat",
+   "page": "HC7N",
+   "molecule": "HC7N",
+   "iso_slug": "1H-12C7-14N",
+   "spin_isomer": null,
+   "variant": "warm",
+   "label": "HC7N-H2",
+   "comment": ""
+  },
+  {
+   "file": "hcl.dat",
+   "page": "HCl",
+   "molecule": "HCl",
+   "iso_slug": "1H-35Cl",
+   "spin_isomer": null,
+   "variant": "hfs",
+   "label": "HCl-H2",
+   "comment": ""
+  },
+  {
+   "file": "h13cn@xpol.dat",
+   "page": "HCN",
+   "molecule": "HCN",
+   "iso_slug": "1H-13C-14N",
+   "spin_isomer": null,
+   "variant": "xpol",
+   "label": "H13CN-H2",
+   "comment": ""
+  },
+  {
+   "file": "hc15n@xpol.dat",
+   "page": "HCN",
+   "molecule": "HCN",
+   "iso_slug": "1H-12C-15N",
+   "spin_isomer": null,
+   "variant": "xpol",
+   "label": "HC15N-H2",
+   "comment": ""
+  },
+  {
+   "file": "hcn.dat",
+   "page": "HCN",
+   "molecule": "HCN",
+   "iso_slug": "1H-12C-14N",
+   "spin_isomer": null,
+   "variant": "",
+   "label": "HCN-H2",
+   "comment": ""
+  },
+  {
+   "file": "hcn@hfs.dat",
+   "page": "HCN",
+   "molecule": "HCN",
+   "iso_slug": "1H-12C-14N",
+   "spin_isomer": null,
+   "variant": "hfs",
+   "label": "HCN-H2 (hfs)",
+   "comment": ""
+  },
+  {
+   "file": "hcn@xpol.dat",
+   "page": "HCN",
+   "molecule": "HCN",
+   "iso_slug": "1H-12C-14N",
+   "spin_isomer": null,
+   "variant": "xpol",
+   "label": "HCN-H2 (xpol)",
+   "comment": ""
+  },
+  {
+   "file": "dco+.dat",
+   "page": "HCO+",
+   "molecule": "HCO+",
+   "iso_slug": "2H-12C-16O_p",
+   "spin_isomer": null,
+   "variant": "",
+   "label": "DCO+-H2",
+   "comment": "listed under the parent molecule HCO+, as in HITRAN/ExoMol (LAMDA page: HCO+)"
+  },
+  {
+   "file": "hco+.dat",
+   "page": "HCO+",
+   "molecule": "HCO+",
+   "iso_slug": "1H-12C-16O_p",
+   "spin_isomer": null,
+   "variant": "",
+   "label": "HCO+-H2",
+   "comment": ""
+  },
+  {
+   "file": "hcs+.dat",
+   "page": "HCS+",
+   "molecule": "HCS+",
+   "iso_slug": "1H-12C-32S_p",
+   "spin_isomer": null,
+   "variant": "",
+   "label": "HCS+-H2",
+   "comment": ""
+  },
+  {
+   "file": "hd.dat",
+   "page": "HD",
+   "molecule": "H2",
+   "iso_slug": "1H-2H",
+   "spin_isomer": null,
+   "variant": "",
+   "label": "HD-H2",
+   "comment": "listed under the parent molecule H2, as in HITRAN/ExoMol (LAMDA page: HD)"
+  },
+  {
+   "file": "hdo.dat",
+   "page": "HDO",
+   "molecule": "H2O",
+   "iso_slug": "1H-2H-16O",
+   "spin_isomer": null,
+   "variant": "",
+   "label": "HDO-H2",
+   "comment": "listed under the parent molecule H2O, as in HITRAN/ExoMol (LAMDA page: HDO)"
+  },
+  {
+   "file": "hf.dat",
+   "page": "HF",
+   "molecule": "HF",
+   "iso_slug": "1H-19F",
+   "spin_isomer": null,
+   "variant": "",
+   "label": "HF-H2",
+   "comment": ""
+  },
+  {
+   "file": "hnc.dat",
+   "page": "HNC",
+   "molecule": "HNC",
+   "iso_slug": "1H-14N-12C",
+   "spin_isomer": null,
+   "variant": "",
+   "label": "HNC-H2",
+   "comment": ""
+  },
+  {
+   "file": "hnco.dat",
+   "page": "HNCO",
+   "molecule": "HNCO",
+   "iso_slug": "1H-14N-12C-16O",
+   "spin_isomer": null,
+   "variant": "",
+   "label": "HNCO-H2",
+   "comment": ""
+  },
+  {
+   "file": "n+.dat",
+   "page": "N+",
+   "molecule": "N+",
+   "iso_slug": "14N_p",
+   "spin_isomer": null,
+   "variant": "",
+   "label": "N+",
+   "comment": ""
+  },
+  {
+   "file": "n2h+@xpol.dat",
+   "page": "N2H+",
+   "molecule": "N2H+",
+   "iso_slug": "14N2-1H_p",
+   "spin_isomer": null,
+   "variant": "xpol",
+   "label": "N2H+-H2",
+   "comment": ""
+  },
+  {
+   "file": "n2h+_hfs.dat",
+   "page": "N2H+",
+   "molecule": "N2H+",
+   "iso_slug": "14N2-1H_p",
+   "spin_isomer": null,
+   "variant": "hfs",
+   "label": "N2H+-H2",
+   "comment": ""
+  },
+  {
+   "file": "nd.dat",
+   "page": "NH",
+   "molecule": "NH",
+   "iso_slug": "14N-2H",
+   "spin_isomer": null,
+   "variant": "",
+   "label": "ND-H2",
+   "comment": "listed under the parent molecule NH, as in HITRAN/ExoMol (LAMDA page: NH)"
+  },
+  {
+   "file": "nh.dat",
+   "page": "NH",
+   "molecule": "NH",
+   "iso_slug": "14N-1H",
+   "spin_isomer": null,
+   "variant": "",
+   "label": "NH-H2",
+   "comment": ""
+  },
+  {
+   "file": "o-nh2d.dat",
+   "page": "NH3",
+   "molecule": "NH3",
+   "iso_slug": "14N-1H2-2H",
+   "spin_isomer": "ortho",
+   "variant": "",
+   "label": "oNH2D-H2",
+   "comment": "listed under the parent molecule NH3, as in HITRAN/ExoMol (LAMDA page: NH3)"
+  },
+  {
+   "file": "o-nh3@demes.dat",
+   "page": "NH3",
+   "molecule": "NH3",
+   "iso_slug": "14N-1H3",
+   "spin_isomer": "ortho",
+   "variant": "",
+   "label": "oNH3-H2",
+   "comment": ""
+  },
+  {
+   "file": "o-nh3@loreau.dat",
+   "page": "NH3",
+   "molecule": "NH3",
+   "iso_slug": "14N-1H3",
+   "spin_isomer": "ortho",
+   "variant": "hfs",
+   "label": "oNH3-H2(hfs)",
+   "comment": ""
+  },
+  {
+   "file": "p-nh2d.dat",
+   "page": "NH3",
+   "molecule": "NH3",
+   "iso_slug": "14N-1H2-2H",
+   "spin_isomer": "para",
+   "variant": "",
+   "label": "pNH2D-H2",
+   "comment": "listed under the parent molecule NH3, as in HITRAN/ExoMol (LAMDA page: NH3)"
+  },
+  {
+   "file": "p-nh3@demes.dat",
+   "page": "NH3",
+   "molecule": "NH3",
+   "iso_slug": "14N-1H3",
+   "spin_isomer": "para",
+   "variant": "",
+   "label": "pNH3-H2",
+   "comment": ""
+  },
+  {
+   "file": "p-nh3@loreau.dat",
+   "page": "NH3",
+   "molecule": "NH3",
+   "iso_slug": "14N-1H3",
+   "spin_isomer": "para",
+   "variant": "hfs",
+   "label": "pNH3-H2(hfs)",
+   "comment": ""
+  },
+  {
+   "file": "no.dat",
+   "page": "NO",
+   "molecule": "NO",
+   "iso_slug": "14N-16O",
+   "spin_isomer": null,
+   "variant": "",
+   "label": "NO-H2",
+   "comment": ""
+  },
+  {
+   "file": "no+.dat",
+   "page": "NO+",
+   "molecule": "NO+",
+   "iso_slug": "14N-16O_p",
+   "spin_isomer": null,
+   "variant": "",
+   "label": "NO+-H2",
+   "comment": ""
+  },
+  {
+   "file": "ns+.dat",
+   "page": "NS+",
+   "molecule": "NS+",
+   "iso_slug": "14N-32S_p",
+   "spin_isomer": null,
+   "variant": "",
+   "label": "NS+-H2",
+   "comment": ""
+  },
+  {
+   "file": "oatom@lique.dat",
+   "page": "O",
+   "molecule": "O",
+   "iso_slug": "16O",
+   "spin_isomer": null,
+   "variant": "",
+   "label": "O (neutral atom)",
+   "comment": ""
+  },
+  {
+   "file": "o++.dat",
+   "page": "O++",
+   "molecule": "O++",
+   "iso_slug": "16O_p2",
+   "spin_isomer": null,
+   "variant": "",
+   "label": "O++",
+   "comment": "iso slug with charge 2 written _p2 (ExoMol rule _pZ)"
+  },
+  {
+   "file": "o2.dat",
+   "page": "O2",
+   "molecule": "O2",
+   "iso_slug": "16O2",
+   "spin_isomer": null,
+   "variant": "",
+   "label": "O2-H2",
+   "comment": ""
+  },
+  {
+   "file": "ocs-h2.dat",
+   "page": "OCS",
+   "molecule": "OCS",
+   "iso_slug": "16O-12C-32S",
+   "spin_isomer": null,
+   "variant": "",
+   "label": "OCS-H2",
+   "comment": ""
+  },
+  {
+   "file": "oh@hfs.dat",
+   "page": "OH",
+   "molecule": "OH",
+   "iso_slug": "16O-1H",
+   "spin_isomer": null,
+   "variant": "hfs",
+   "label": "OH-H2 (hfs)",
+   "comment": ""
+  },
+  {
+   "file": "oh@zeno.dat",
+   "page": "OH",
+   "molecule": "OH",
+   "iso_slug": "16O-1H",
+   "spin_isomer": null,
+   "variant": "",
+   "label": "OH-H2",
+   "comment": ""
+  },
+  {
+   "file": "oh+@lique.dat",
+   "page": "OH+",
+   "molecule": "OH+",
+   "iso_slug": "16O-1H_p",
+   "spin_isomer": null,
+   "variant": "hfs",
+   "label": "OH+",
+   "comment": ""
+  },
+  {
+   "file": "o-ph3.dat",
+   "page": "PH3",
+   "molecule": "PH3",
+   "iso_slug": "31P-1H3",
+   "spin_isomer": "ortho",
+   "variant": "",
+   "label": "o-PH3-H2",
+   "comment": ""
+  },
+  {
+   "file": "p-ph3.dat",
+   "page": "PH3",
+   "molecule": "PH3",
+   "iso_slug": "31P-1H3",
+   "spin_isomer": "para",
+   "variant": "",
+   "label": "p-PH3-H2",
+   "comment": ""
+  },
+  {
+   "file": "pn-h2.dat",
+   "page": "PN",
+   "molecule": "PN",
+   "iso_slug": "31P-14N",
+   "spin_isomer": null,
+   "variant": "",
+   "label": "PN-H2",
+   "comment": ""
+  },
+  {
+   "file": "PO_hfs.dat",
+   "page": "PO",
+   "molecule": "PO",
+   "iso_slug": "31P-16O",
+   "spin_isomer": null,
+   "variant": "hfs",
+   "label": "PO-H2",
+   "comment": ""
+  },
+  {
+   "file": "po+.dat",
+   "page": "PO+",
+   "molecule": "PO+",
+   "iso_slug": "31P-16O_p",
+   "spin_isomer": null,
+   "variant": "",
+   "label": "PO+-H2",
+   "comment": ""
+  },
+  {
+   "file": "s-h.dat",
+   "page": "S",
+   "molecule": "S",
+   "iso_slug": "32S",
+   "spin_isomer": null,
+   "variant": "",
+   "label": "S-H",
+   "comment": ""
+  },
+  {
+   "file": "si-h.dat",
+   "page": "Si",
+   "molecule": "Si",
+   "iso_slug": "28Si",
+   "spin_isomer": null,
+   "variant": "",
+   "label": "Si-H",
+   "comment": ""
+  },
+  {
+   "file": "o-sic2.dat",
+   "page": "SiC2",
+   "molecule": "SiC2",
+   "iso_slug": "28Si-12C2",
+   "spin_isomer": "ortho",
+   "variant": "",
+   "label": "oSiC2-H2",
+   "comment": ""
+  },
+  {
+   "file": "sio-h2-highT.dat",
+   "page": "SiO",
+   "molecule": "SiO",
+   "iso_slug": "28Si-16O",
+   "spin_isomer": null,
+   "variant": "high T",
+   "label": "SiO-H2(high T)",
+   "comment": ""
+  },
+  {
+   "file": "sio-h2.dat",
+   "page": "SiO",
+   "molecule": "SiO",
+   "iso_slug": "28Si-16O",
+   "spin_isomer": null,
+   "variant": "",
+   "label": "SiO-H2",
+   "comment": ""
+  },
+  {
+   "file": "sis@klos.dat",
+   "page": "SiS",
+   "molecule": "SiS",
+   "iso_slug": "28Si-32S",
+   "spin_isomer": null,
+   "variant": "",
+   "label": "28Si32S-H2",
+   "comment": ""
+  },
+  {
+   "file": "so@lique.dat",
+   "page": "SO",
+   "molecule": "SO",
+   "iso_slug": "32S-16O",
+   "spin_isomer": null,
+   "variant": "",
+   "label": "SO-H2",
+   "comment": ""
+  },
+  {
+   "file": "so2@highT.dat",
+   "page": "SO2",
+   "molecule": "SO2",
+   "iso_slug": "32S-16O2",
+   "spin_isomer": null,
+   "variant": "high T",
+   "label": "SO2-H2 (high T)",
+   "comment": ""
+  },
+  {
+   "file": "so2@lowT.dat",
+   "page": "SO2",
+   "molecule": "SO2",
+   "iso_slug": "32S-16O2",
+   "spin_isomer": null,
+   "variant": "low T",
+   "label": "SO2-H2 (low T)",
+   "comment": ""
+  }
+ ]
+}

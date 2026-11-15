@@ -54,6 +54,11 @@ def _iso_row(iso: Isotopologue) -> str:
             f"{iso.molecule:8s} {iso.iso_slug:22s} M={iso.mol_id:<3d} I={iso.local_iso_id:<3d}"
             f" AFGL={iso.afgl or '-':6s} abundance={abundance}"
         )
+    if iso.database in ("lamda", "emaa"):  # NLTE data: spin isomer, variant, notes
+        slug = f"{iso.spin_isomer}-{iso.iso_slug}" if iso.spin_isomer else (iso.iso_slug or "(not mapped)")
+        note = "; ".join(x for x in (iso.extra.get("variant"), iso.extra.get("label") and
+                                     f"LAMDA: {iso.extra['label']}") if x)
+        return f"{iso.molecule:10s} {slug:24s} {iso.dataset:16s} {note}"
     if iso.extra.get("recommended", True):
         note = "recommended"
         if iso.version:
@@ -110,7 +115,7 @@ def cmd_download(args, cfg: Config) -> int:
         config=cfg,
     )
     for path in paths:
-        for ext in (".par", ".fits"):
+        for ext in (".par", ".fits", ".dat"):
             if path.with_suffix(ext).is_file():
                 print(path.with_suffix(ext))
     return 0
@@ -139,6 +144,15 @@ def cmd_local(args, cfg: Config) -> int:
     for m in metas:
         pf = m.get("partition_function", {})
         date = (m.get("download") or {}).get("date") or ""
+        if m.get("kind") == "nlte":
+            slug = f"{m['spin_isomer']}-{m['isotopologue']}" if m.get("spin_isomer") else m["isotopologue"]
+            partners = ",".join(c["name"] for c in m.get("collision_partners", []))
+            print(
+                f"{m['database']:7s} {m['molecule']:8s} {slug:22s} {m['dataset']:14s}"
+                f" levels={m.get('n_levels')} lines={m.get('n_lines')} partners={partners}"
+                f"  downloaded {date[:10]}"
+            )
+            continue
         print(
             f"{m['database']:7s} {m['molecule']:8s} {m['isotopologue']:22s} {m['dataset']:14s}"
             f" {m.get('output_format', 'par'):4s} lines={m.get('n_lines')}  Q: {pf.get('tmin')}-{pf.get('tmax')} K"

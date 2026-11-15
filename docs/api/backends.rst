@@ -18,3 +18,13 @@ ExoMol
 ------
 
 .. automodule:: astrolinedata.backends.exomol
+
+NLTE base (LAMDA, EMAA)
+-----------------------
+
+.. automodule:: astrolinedata.backends.nlte
+
+LAMDA
+-----
+
+.. automodule:: astrolinedata.backends.lamda

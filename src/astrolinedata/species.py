@@ -70,6 +70,10 @@ class Isotopologue:
         HITRAN global isotopologue id. Default: None.
     afgl : str or None
         AFGL code of the isotopologue (HITRAN). Default: None.
+    spin_isomer : str or None
+        Nuclear-spin isomer or symmetry species of NLTE data (LAMDA, EMAA):
+        ``"ortho"``, ``"para"``, ``"meta"``, ``"A"`` or ``"E"``; None if the data
+        covers all levels (always for HITRAN/ExoMol). Default: None.
     extra : dict
         Further database-specific information, e.g. ``"q296"`` (HITRAN) or
         ``"names"`` and ``"recommended"`` (ExoMol). Default: empty.
@@ -89,12 +93,18 @@ class Isotopologue:
     local_iso_id: int | None = None
     global_id: int | None = None
     afgl: str | None = None
+    spin_isomer: str | None = None  # NLTE data: "ortho", "para", "meta", "A", "E"
     extra: dict = field(default_factory=dict)
 
     @property
     def name(self) -> str:
-        """str: File stem in the output directory, ``<iso_slug>__<dataset>``."""
-        return f"{self.iso_slug}__{self.dataset}"
+        """str: File stem in the output directory, ``[<spin_isomer>-]<iso_slug>__<dataset>``.
+
+        E.g. ``12C-16O__HITRAN2024``, ``ortho-1H2-16O__oh2o@daniel``. Without an iso
+        slug (an NLTE file not mapped to an isotopologue) the molecule is used.
+        """
+        prefix = f"{self.spin_isomer}-" if self.spin_isomer else ""
+        return f"{prefix}{self.iso_slug or molecule_dirname(self.molecule)}__{self.dataset}"
 
     @property
     def molecule_dir(self) -> str:
@@ -110,7 +120,8 @@ class Isotopologue:
             Database, molecule, iso slug and dataset, plus the HITRAN ids and the
             abundance when they are known.
         """
-        parts = [f"{self.database}: {self.molecule} {self.iso_slug} ({self.dataset})"]
+        isomer = f"{self.spin_isomer}-" if self.spin_isomer else ""
+        parts = [f"{self.database}: {self.molecule} {isomer}{self.iso_slug} ({self.dataset})"]
         if self.local_iso_id is not None:
             parts.append(f"M={self.mol_id} I={self.local_iso_id} global={self.global_id}")
         if self.abundance is not None:
@@ -253,7 +264,9 @@ def hitran_style_formula(slug: str) -> str:
 def molecule_dirname(molecule: str) -> str:
     """Return a directory-safe molecule name (ExoMol convention for charges).
 
-    ``+`` is replaced by ``_p`` and ``-`` by ``_m``, e.g. ``NO+`` -> ``NO_p``.
+    A trailing charge is written as ``_p``/``_m``, with the charge number if it is
+    larger than 1 (ExoMol's ``_pZ``): ``NO+`` -> ``NO_p``, ``C4H-`` -> ``C4H_m``,
+    ``O++`` -> ``O_p2``. A ``-`` inside the name is kept (``c-C3H2``).
 
     Parameters
     ----------
@@ -265,7 +278,8 @@ def molecule_dirname(molecule: str) -> str:
     str
         The directory name.
     """
-    return molecule.replace("+", "_p").replace("-", "_m")
+    body, charge = _split_charge(molecule)
+    return body + charge
 
 
 def _canonical(name: str) -> str:
@@ -324,14 +338,23 @@ _SLUG_PART = re.compile(r"(\d+)([A-Z][a-z]?)(\d*)")
 _FORMULA_PART = re.compile(r"([A-Z][a-z]?)(\d*)")
 
 
+_CHARGE_SUFFIX = re.compile(r"_([pm])(\d*)$")
+
+
 def _split_charge(name: str) -> tuple[str, str]:
-    """Strip a trailing charge (``+``/``-`` or ``_p``/``_m``); "-" inside a slug is a separator."""
+    """Strip a trailing charge and return it as ``_p``/``_m`` (``_p2`` for charge 2).
+
+    Accepts ``+``/``-`` signs (``O++``) and the ``_p``/``_m``/``_pZ`` suffixes; a
+    ``-`` inside a slug or name is a separator, not a charge.
+    """
     name = name.strip()
-    if name.endswith(("+", "-")):
-        return name[:-1], "_p" if name.endswith("+") else "_m"
-    for suffix in ("_p", "_m"):
-        if name.endswith(suffix):
-            return name[: -len(suffix)], suffix
+    signs = len(name) - len(name.rstrip("+-"))
+    if signs and len(set(name[-signs:])) == 1 and signs < len(name):
+        kind = "_p" if name.endswith("+") else "_m"
+        return name[:-signs], kind + (str(signs) if signs > 1 else "")
+    m = _CHARGE_SUFFIX.search(name)
+    if m and m.group(2) != "1":
+        return name[: m.start()], m.group(0)
     return name, ""
 
 
