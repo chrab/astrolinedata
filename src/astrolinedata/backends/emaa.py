@@ -308,8 +308,8 @@ class EmaaBackend(NlteBackend):
         resp.encoding = resp.encoding or "utf-8"
         return resp.text
 
-    def _cached(self, url: str, relpath: str, refresh: bool = False) -> str:
-        return cached_text(url, self.cache_dir / relpath, CATALOGUE_MAX_AGE_DAYS, refresh)
+    def _cached(self, url: str, relpath: str, refresh: bool = False, fallback: bool = True) -> str:
+        return cached_text(url, self.cache_dir / relpath, CATALOGUE_MAX_AGE_DAYS, refresh, fallback)
 
     # ------------------------------------------------------------ catalogue
     def catalogue(self, refresh: bool = False) -> list[Isotopologue]:
@@ -343,9 +343,29 @@ class EmaaBackend(NlteBackend):
         self._catalogue = out
         return out
 
-    def types(self, species: str, refresh: bool = False) -> list[EmaaType]:
-        """Transition types of an EMAA species (details page, cached)."""
-        text = self._cached(f"{BASE_URL}/details/{quote(species)}", f"details/{species}.html", refresh)
+    def types(self, species: str, refresh: bool = False, fallback: bool = True) -> list[EmaaType]:
+        """Transition types of an EMAA species (details page, cached).
+
+        Parameters
+        ----------
+        species : str
+            EMAA species name (``"HCN"``, ``"ortho-H2O"``).
+        refresh : bool, optional
+            Read the page again even if the cached copy is recent.
+        fallback : bool, optional
+            Use the cached page if it cannot be read (default); False raises instead.
+
+        Returns
+        -------
+        list of EmaaType
+            The transition types and versions on the page.
+
+        Raises
+        ------
+        DownloadError
+            If the page cannot be read (and is not cached, or ``fallback`` is False).
+        """
+        text = self._cached(f"{BASE_URL}/details/{quote(species)}", f"details/{species}.html", refresh, fallback)
         return parse_details(text)
 
     def colliders(self, type_id: str, refresh: bool = False) -> dict:
@@ -631,6 +651,8 @@ class EmaaBackend(NlteBackend):
             return []
         reports: list[UpdateInfo] = []
         seen_species: dict[str, set[str]] = {}
+        # details page per species, read once and never from a stale cache (or the error)
+        pages: dict[str, list[EmaaType] | DownloadError] = {}
         for json_path, meta in local:
             emaa = meta.get("emaa") or {}
             species, label = emaa.get("species"), emaa.get("type")
@@ -638,10 +660,14 @@ class EmaaBackend(NlteBackend):
                 continue
             name = json_path.stem
             seen_species.setdefault(species, set()).add(label)
-            try:
-                types = self.types(species, refresh=True)
-            except DownloadError as exc:
-                reports.append(UpdateInfo(database=self.name, title=f"Could not check {species}", details=str(exc),
+            if species not in pages:
+                try:
+                    pages[species] = self.types(species, refresh=True, fallback=False)
+                except DownloadError as exc:
+                    pages[species] = exc
+            types = pages[species]
+            if isinstance(types, DownloadError):
+                reports.append(UpdateInfo(database=self.name, title=f"Could not check {species}", details=str(types),
                                           species=[name]))
                 continue
             current = next((t for t in types if t.label == label and not t.archived), None)
@@ -659,9 +685,8 @@ class EmaaBackend(NlteBackend):
                     remote_version=current.date or None,
                 ))
         for species, labels in seen_species.items():
-            try:
-                types = self.types(species)
-            except DownloadError:
+            types = pages[species]
+            if isinstance(types, DownloadError):
                 continue
             others = sorted({t.label for t in types if not t.archived and t.label not in labels})
             if others:

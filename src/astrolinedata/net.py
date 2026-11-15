@@ -117,14 +117,14 @@ def content_length(url: str, timeout: float = TIMEOUT) -> int | None:
     return int(value) if value and value.isdigit() else None
 
 
-def cached_text(url: str, path: Path, max_age_days: float, refresh: bool = False) -> str:
+def cached_text(url: str, path: Path, max_age_days: float, refresh: bool = False, fallback: bool = True) -> str:
     """Return the text at a URL, using a local file as cache.
 
     The cached file is used while it is not older than ``max_age_days`` (by
     modification time), unless ``refresh`` is True. Otherwise the URL is fetched and
     the cache file is (re)written; its directory is created if necessary. If
     fetching fails and a cache file exists, the stale copy is returned and a
-    warning is logged.
+    warning is logged (unless ``fallback`` is False).
 
     Parameters
     ----------
@@ -136,6 +136,9 @@ def cached_text(url: str, path: Path, max_age_days: float, refresh: bool = False
         Maximum age of the cache file [days].
     refresh : bool, optional
         Fetch the URL even if the cache file is recent. Default: False.
+    fallback : bool, optional
+        Return a stale cache file if fetching fails. Default: True; False for
+        update checks, which must not compare with old data.
 
     Returns
     -------
@@ -145,7 +148,7 @@ def cached_text(url: str, path: Path, max_age_days: float, refresh: bool = False
     Raises
     ------
     DownloadError
-        If fetching fails and no cache file exists.
+        If fetching fails and no cache file exists (or ``fallback`` is False).
     """
     if path.is_file() and not refresh:
         age_days = (time.time() - path.stat().st_mtime) / 86400.0
@@ -154,7 +157,7 @@ def cached_text(url: str, path: Path, max_age_days: float, refresh: bool = False
     try:
         text = get_text(url)
     except DownloadError as exc:
-        if path.is_file():
+        if fallback and path.is_file():
             logger.warning("%s; using cached copy %s", exc, path)
             return path.read_text(encoding="utf-8")
         raise

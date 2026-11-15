@@ -167,6 +167,15 @@ def test_check_updates(seeded_cache, served):
     assert reports["EMAA news: Updated datafiles for HCN by He."].species == ["1H-12C-14N__rot"]
 
 
+def test_check_updates_unreachable(seeded_cache, served):
+    """EMAA not reachable: 'Could not check', not a silent comparison with the cached page."""
+    be = get_backend("emaa", seeded_cache)
+    be.fetch(be.find("HCN", dataset="rot"))
+    assert (seeded_cache.cache_for("emaa") / "details" / "HCN.html").is_file()  # nothing served
+    titles = [r.title for r in be.check_updates()]
+    assert titles == ["Could not check HCN", "Could not read the EMAA news"]
+
+
 def test_download_dataset_all(seeded_cache, served):
     """All current transition types of HCN side by side (contents served from one file)."""
     import astrolinedata as ald
