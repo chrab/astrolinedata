@@ -193,6 +193,23 @@ def test_output_formats(seeded_cache):
     assert set(meta["files"]) == {"par", "pf", "json", "kv"}
 
 
+def test_check_updates_page_not_readable(seeded_cache, monkeypatch):
+    """A failed fetch of hitran.org is reported as an item, as by the ExoMol backend."""
+    from astrolinedata.net import DownloadError
+
+    be = get_backend("hitran", seeded_cache)
+    iso = be.find("CO")
+    _seed_lines(be, iso)
+    be.convert(iso)
+
+    def fail(url):
+        raise DownloadError("no connection")
+
+    monkeypatch.setattr(hitran_mod, "get_text", fail)
+    (report,) = be.check_updates()
+    assert report.title == "Could not read hitran.org" and "no connection" in report.details
+
+
 def test_check_updates(seeded_cache, data_dir, monkeypatch):
     be = get_backend("hitran", seeded_cache)
     assert be.check_updates() == []  # nothing local yet

@@ -650,7 +650,8 @@ class HitranBackend(Backend):
           in which any local file was downloaded (download date, else creation date
           of the metadata). ``species`` lists the local files whose molecule the entry
           seems to mention (:func:`mentions_molecule`, best effort; may be empty);
-        * a warning item if the panel cannot be found (the layout may have changed).
+        * a warning item if the panel cannot be found (the layout may have changed);
+        * a single warning item if the home page cannot be fetched.
 
         Line data is never downloaded for the check.
 
@@ -659,16 +660,15 @@ class HitranBackend(Backend):
         list of UpdateInfo
             The items described above; empty if there is no local HITRAN data (then
             the page is not fetched).
-
-        Raises
-        ------
-        astrolinedata.net.DownloadError
-            If the home page cannot be fetched.
         """
         local = self.local_metadata()
         if not local:
             return []
-        text = get_text(HOME_URL)
+        try:
+            text = get_text(HOME_URL)
+        except DownloadError as exc:
+            # reported like the ExoMol backend does, instead of raising
+            return [UpdateInfo(database=self.name, title="Could not read hitran.org", details=str(exc))]
         reports: list[UpdateInfo] = []
 
         editions = parse_editions(text)
