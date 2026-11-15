@@ -185,6 +185,35 @@ Arrays as in `read_par` (one array per field). **Parser rules:**
     dropped, with an info message. The `.json` lists them under `dropped_partners`.
   - The IDs in the written files are therefore unambiguous again.
 
+**Comparison** (`compare_lamda(a, b) -> LamdaDiff`). The files are small (at most a few
+MB), so two datasets are compared in Python rather than by a text diff. A text diff
+breaks as soon as levels are renumbered or numbers are reformatted.
+
+- **Inputs**: two `LamdaData` objects or paths, e.g. the old and new version of a file,
+  or LAMDA's and EMAA's CO.
+- **Level matching** (`match="auto"`):
+  - by the quanta string (whitespace normalised), if it is unique in both files;
+  - otherwise by energy (within `atol`, default 1e-3 cm⁻¹) and g;
+  - `"index"` forces matching by level number.
+  - Lines and collisional transitions are matched through the matched levels, so
+    inserted levels do not show up as changes of everything after them.
+- **`LamdaDiff` reports**:
+  - molecule name and mass;
+  - levels: counts, added, removed, E or g changed;
+  - radiative lines: counts, added, removed, A changed (relative change > `rtol`,
+    default 1e-6, plus the largest change), frequency changed;
+  - collision partners: added, removed;
+  - per common partner:
+    - temperature grid (counts, T range, added and removed temperatures);
+    - transitions (counts, added, removed);
+    - rate changes on the common grid: number changed beyond `rtol`, largest relative
+      change, and where it is;
+  - references: changed.
+- **Uses**: `bool(diff)` (any change), `diff.summary()` (lines of text: "new collision
+  partner H", "levels 41 → 51 (10 added above 1000 K)", "p-H2: 820 → 1275 transitions,
+  T grid 2–3000 K unchanged, rates changed for 3 transitions (max 12 %)"), and
+  `diff.as_dict()` for the `.json` and tests.
+
 ### 2.2 Output: normalised `.dat` + `.json` + `.kv`
 
 `write_lamda` writes the object back in one layout:
@@ -297,7 +326,14 @@ A common base **`NlteBackend(Backend)`** (`backends/nlte.py`):
 - **`check_updates`** reports:
   - files whose `Last-Modified`/`ETag` changed (HEAD request);
   - files no longer linked from their page (superseded, like `oh.dat`);
-  - `database.history` entries after the download date that name the molecule or file.
+  - `database.history` entries after the download date that name the molecule or file
+    (<https://home.strw.leidenuniv.nl/~moldata/database.history>; dated free-text
+    lines `17feb2005  FLS  …`). Matching is by molecule name and file name.
+  - New files on the page of a molecule we have.
+  - **What changed**: for a changed file the new version is downloaded to a temporary
+    location and compared with the local data (`compare_lamda`). The `UpdateInfo`
+    details hold `diff.summary()`. These files are small, so this costs one download per
+    changed file.
 - **References**:
   - Schöier et al. 2005 (and van der Tak et al. 2020);
   - the partner-line texts, with any DOIs found in them;
@@ -324,8 +360,17 @@ A common base **`NlteBackend(Backend)`** (`backends/nlte.py`):
   - the POST download into `<cache>/emaa/<species>/<id>.radex`;
   - the Crossref BibTeX of every reference.
   - Requests are sequential and cached, with a generic User-Agent.
-- **`check_updates`**: the details page is read again. A different current id for the
-  same type means a new version; new types are reported too.
+- **`check_updates`**:
+  - The details page of each local species is read again. A different current id for a
+    local type means a new version; new types are reported too.
+  - The **news page** <https://emaa.osug.fr/whatsnew> is read as well. Its entries are
+    dated (`<div class="news"><h2>October 12th, 2026</h2><p>Added datafiles for …</p>`).
+    Entries after the download date that name a local species are reported. The formula
+    is HTML (`HN<SUP>13</SUP>C`); matching uses it without tags against the species name
+    without brackets (`HN[13C]`).
+  - **What changed**: as for LAMDA, a new version is downloaded to a temporary location
+    and compared with the local data (`compare_lamda`); the summary goes into the
+    `UpdateInfo` details.
 - **Robustness**: the interface is undocumented and may change. The parsing is kept in one
   function, and a network test checks it. Worth asking the EMAA team whether the `/API/`
   is meant to be public, or whether a bulk download exists.
@@ -341,20 +386,27 @@ A common base **`NlteBackend(Backend)`** (`backends/nlte.py`):
   - `spin_isomer=` / `--isomer ortho|para|meta|A|E`
   - `colliders=` / `--colliders p-H2,o-H2` (standard partners only; both backends,
     applied in `convert`)
-- **Python**: `ald.read_lamda(path)` returns a `LamdaData`; `ald.write_lamda`.
+- **Python**: `ald.read_lamda(path)` returns a `LamdaData`; `ald.write_lamda`;
+  `ald.compare_lamda(a, b)` returns a `LamdaDiff`.
+- **CLI**: `astrolinedata compare A.dat B.dat` prints `diff.summary()` (`--json` for
+  `as_dict()`). `astrolinedata updates` shows the summaries of changed NLTE files.
 - **Docs**: an output page for `.dat`; the LAMDA and EMAA sources in `docs/sources.md`;
   CLAUDE.md.
 - **Tests** (offline; data in `tests/data/`):
   - `co.dat`, `s-h.dat` (NTEMP quirk), `oatom@lique.dat` (surplus block) and EMAA's CO
     file (ID reuse; H₂O/CO blocks dropped);
   - read → write → read round trip;
+  - comparison: identical files give an empty diff. Edited copies give the expected
+    report: a level inserted (renumbering), a partner added, rates changed, the T grid
+    extended. LAMDA vs EMAA CO is compared via energy matching;
+  - the update check with saved `database.history` and `whatsnew` pages;
   - partner mapping;
   - parsing the species list and details page from saved HTML.
   - Network tests: one small file per backend.
 
 ### 2.6 Implementation order
 
-1. `formats/lamda.py` with read/write and tests. This is useful on its own, e.g. for
+1. `formats/lamda.py` with read/write, `compare_lamda` and tests. This is useful on its own, e.g. for
    ProDiMo's existing files.
 2. `NlteBackend` + `LamdaBackend`, with the curated table.
 3. `EmaaBackend`.
