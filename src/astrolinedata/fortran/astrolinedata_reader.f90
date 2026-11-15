@@ -89,9 +89,12 @@ contains
     if (present(errmsg)) errmsg = text
   end subroutine set_msg
 
+  !> HITRAN isotopologue code -> local id; a blank code is read as 1 (as in Python).
   integer function iso_number(c)
     character(len=1), intent(in) :: c
     select case (c)
+    case (' ')
+      iso_number = 1
     case ('0')
       iso_number = 10
     case ('1':'9')

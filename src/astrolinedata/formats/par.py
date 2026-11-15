@@ -119,7 +119,7 @@ def iso_number(code: str) -> int:
 
     Inverse of :func:`iso_code`: ``'0'`` is 10, ``'1'`` to ``'9'`` are 1-9, ``'A'`` is
     11, ``'B'`` 12, and so on. Surrounding blanks are ignored and letters may be lower
-    case.
+    case. A blank code is read as 1 (the Fortran reader does the same).
 
     Parameters
     ----------
@@ -137,6 +137,8 @@ def iso_number(code: str) -> int:
         If ``code`` is not a digit or a letter.
     """
     code = code.strip().upper()
+    if code == "":
+        return 1
     if code == "0":
         return 10
     if code.isdigit():

@@ -141,6 +141,20 @@ def test_fortran_reader_matches_python(tmp_path):
 
 
 @pytest.mark.fortran
+def test_fortran_reader_blank_iso_code(tmp_path):
+    """A blank isotopologue code is read as 1, as by the Python reader."""
+    from astrolinedata.formats import read_par
+
+    _write_species(tmp_path)
+    par = tmp_path / "species.par"
+    par.write_text(par.read_text().replace("99A", "99 "))
+    assert read_par(par)["local_iso_id"][0] == 1
+    write_fortran_module(tmp_path, fits=False)
+    (tmp_path / "driver.f90").write_text(DRIVER)
+    assert _run(tmp_path, [MODULE_FILE, "driver.f90"])["iso1"] == "1"
+
+
+@pytest.mark.fortran
 def test_fortran_fits_reader_matches_python(tmp_path, cfitsio_libdir):
     pytest.importorskip("astropy")
     from astrolinedata.formats.fits import write_fits

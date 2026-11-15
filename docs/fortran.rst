@@ -104,7 +104,7 @@ uses). All arrays have ``n`` elements, ``ierr``/``iref`` have ``(ald_ncodes, n)`
    * - ``mol_id``, ``iso_id``
      - ``integer``
      - HITRAN molecule and isotopologue id (``99``/``1`` for ExoMol; iso code ``0`` →
-       10, ``A`` → 11, …)
+       10, ``A`` → 11, …, blank → 1)
    * - ``nu``
      - ``real(ald_dp)``
      - wavenumber [cm\ :sup:`-1`]
