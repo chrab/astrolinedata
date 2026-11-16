@@ -178,6 +178,7 @@ that into -1 (numbers), `''` (strings) or `.false.`.
 | `NLINES` | number of lines | | |
 | `TREF` | reference temperature of S [K] | `296.0` | `296.0` |
 | `NUMIN`, `NUMAX` | wavenumber range [cm⁻¹] | | |
+| `WLMIN`, `WLMAX` | wavelength range [µm] (= `wl_min`, `wl_max` of the `.json`/`.kv`) | | |
 | `NUSORTED` | `T` if the lines are sorted by wavenumber | | |
 | `PFTMIN`, `PFTMAX` | first/last temperature of the partition function [K] | | |
 

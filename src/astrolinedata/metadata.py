@@ -154,6 +154,8 @@ KV_KEYS = (
     "g_i",
     "abundance_scaled",
     "n_lines",
+    "wl_min",
+    "wl_max",
     "pf_tmin",
     "pf_tmax",
 )
@@ -215,6 +217,8 @@ def write_kv(path: str | os.PathLike, meta: dict) -> None:
         "g_i": meta.get("g_i"),
         "abundance_scaled": bool(meta.get("abundance_scaled", False)),
         "n_lines": meta.get("n_lines"),
+        "wl_min": meta.get("wl_min"),
+        "wl_max": meta.get("wl_max"),
         "pf_tmin": pf.get("tmin"),
         "pf_tmax": pf.get("tmax"),
     }

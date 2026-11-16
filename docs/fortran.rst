@@ -80,6 +80,10 @@ Derived types
    * - ``abundance_scaled``
      - ``logical``
      - ``.true.`` if S includes the natural abundance (HITRAN)
+   * - ``wl_min``, ``wl_max``
+     - ``real(ald_dp)``
+     - wavelength range of the lines [µm] (``.kv``: ``wl_min``/``wl_max``, FITS:
+       ``WLMIN``/``WLMAX``); -1 = unknown
    * - ``lines``
      - ``ald_linelist``
      - line list

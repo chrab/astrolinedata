@@ -8,7 +8,7 @@ import pytest
 astropy_fits = pytest.importorskip("astropy.io.fits")
 
 from astrolinedata.backends.hitran import parse_iso_meta  # noqa: E402
-from astrolinedata.formats import format_par_line, read_par  # noqa: E402
+from astrolinedata.formats import check_par, format_par_line, read_par  # noqa: E402
 from astrolinedata.formats.fits import (  # noqa: E402
     LINE_COLUMNS,
     PF_KEYWORDS,
@@ -114,6 +114,10 @@ def test_primary_keywords(data_dir, tmp_path):
     assert h["MOLEC_ID"] == 99 and h["ISO_ID"] == 1  # from the .par lines
     assert h["NLINES"] == 5 and h["NUSORTED"] is True
     assert h["NUMIN"] == pytest.approx(0.145377) and h["NUMAX"] == pytest.approx(0.297874)
+    # same values as the .json/.kv get from check_par
+    check = check_par(data_dir / "exomol_sio_sample.par")
+    assert (h["WLMIN"], h["WLMAX"]) == (check.wl_min, check.wl_max)
+    assert h["WLMAX"] == pytest.approx(1e4 / 0.145377)
     assert h["PFTMIN"] == 5.0 and h["PFTMAX"] == 3000.0
     assert h["DATASET"] == "TEST" and h["FORMULA"] == "28Si16O"
     assert h["ABUNDANC"] is None and h["G_I"] is None and h["GLOBALID"] is None  # undefined

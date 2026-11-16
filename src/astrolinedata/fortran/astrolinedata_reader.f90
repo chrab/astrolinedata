@@ -93,6 +93,8 @@ module astrolinedata_reader
     real(ald_dp) :: abundance = -1.0_ald_dp   !< natural abundance; -1 = unknown
     real(ald_dp) :: g_i = -1.0_ald_dp         !< nuclear-spin degeneracy; -1 = unknown
     logical :: abundance_scaled = .false.     !< .true. if S includes the natural abundance (HITRAN)
+    real(ald_dp) :: wl_min = -1.0_ald_dp      !< smallest wavelength of the lines [micron]; -1 = unknown
+    real(ald_dp) :: wl_max = -1.0_ald_dp      !< largest wavelength of the lines [micron]; -1 = unknown
     type(ald_linelist) :: lines
     type(ald_partfunc) :: pf
   end type ald_species
@@ -447,6 +449,10 @@ contains
         read(val, *, iostat=ios) sp%g_i
       case ('abundance_scaled')
         read(val, *, iostat=ios) sp%abundance_scaled
+      case ('wl_min')
+        read(val, *, iostat=ios) sp%wl_min
+      case ('wl_max')
+        read(val, *, iostat=ios) sp%wl_max
       end select
     end do
     close(unit)

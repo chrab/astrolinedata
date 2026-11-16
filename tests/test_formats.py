@@ -55,6 +55,7 @@ def test_nu_range_helpers():
     import math
 
     from astrolinedata.backends.base import make_nu_range, nu_range_metadata, nu_range_suffix
+    from astrolinedata.formats.par import wavelength_range
 
     assert make_nu_range() is None
     assert make_nu_range(0, 2000) == (0.0, 2000.0)
@@ -67,6 +68,8 @@ def test_nu_range_helpers():
     assert nu_range_suffix((0.0, 2000.0)) == "__0-2000"
     assert nu_range_suffix((1000.5, math.inf)) == "__1000.5-inf"
     assert nu_range_metadata((1000.5, math.inf)) == [1000.5, None]
+    assert wavelength_range(2000.0, 3000.0) == (3.33333333, 5.0)
+    assert wavelength_range(0.0, None) == (None, None)
 
 
 def test_smin_helpers():
@@ -138,6 +141,7 @@ def test_par_roundtrip(tmp_path):
     check = check_par(path)
     assert check.ok and check.n_lines == 3
     assert (check.nu_min, check.nu_max) == (1000.0, 1002.0)
+    assert (check.wl_min, check.wl_max) == (9.98003992, 10.0)
     data = read_par(path)
     assert list(data["local_iso_id"]) == [10, 10, 10]
     assert data["nu"][2] == pytest.approx(1002.0)  # order of the records kept
@@ -166,6 +170,7 @@ def test_check_par_empty_file(tmp_path):
     path.write_text("")
     check = check_par(path)
     assert not check.ok and check.nu_min is None and check.nu_max is None
+    assert check.wl_min is None and check.wl_max is None
 
 
 def test_pf_roundtrip(tmp_path):

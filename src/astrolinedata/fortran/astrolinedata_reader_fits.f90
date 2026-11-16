@@ -30,6 +30,7 @@ module astrolinedata_reader_fits
 
   integer, parameter :: binary_tbl = 2       !< CFITSIO HDU type of a binary table
   integer, parameter :: value_undefined = 204 !< CFITSIO status: keyword has no value
+  integer, parameter :: key_missing = 202     !< CFITSIO status: keyword does not exist
   integer, parameter :: bad_code = 1001       !< own status: quanta code outside its lookup table
 
   public :: ald_read_fits
@@ -42,12 +43,14 @@ contains
     if (present(errmsg)) errmsg = text
   end subroutine set_msg
 
-  !> Real keyword; an undefined value gives -1.
-  subroutine key_real(unit, key, val, status)
+  !> Real keyword; an undefined value gives -1. With missing_ok, a keyword that does
+  !> not exist (files written by older versions) also gives -1 instead of an error.
+  subroutine key_real(unit, key, val, status, missing_ok)
     integer, intent(in) :: unit
     character(len=*), intent(in) :: key
     real(ald_dp), intent(out) :: val
     integer, intent(inout) :: status
+    logical, intent(in), optional :: missing_ok
     character(len=80) :: comment
     val = -1.0_ald_dp
     if (status /= 0) return
@@ -55,6 +58,12 @@ contains
     if (status == value_undefined) then
       status = 0
       val = -1.0_ald_dp
+    else if (status == key_missing .and. present(missing_ok)) then
+      if (missing_ok) then
+        status = 0
+        val = -1.0_ald_dp
+        call ftcmsg()
+      end if
     end if
   end subroutine key_real
 
@@ -285,6 +294,8 @@ contains
     call key_real(unit, 'ABUNDANC', sp%abundance, status)
     call key_real(unit, 'G_I', sp%g_i, status)
     call key_log(unit, 'ABUNSCAL', sp%abundance_scaled, status)
+    call key_real(unit, 'WLMIN', sp%wl_min, status, missing_ok=.true.)
+    call key_real(unit, 'WLMAX', sp%wl_max, status, missing_ok=.true.)
     call key_int(unit, 'MOLEC_ID', mol_id, status)
     call key_int(unit, 'ISO_ID', iso_id, status)
     call read_lines(unit, sp%lines, mol_id, iso_id, status)

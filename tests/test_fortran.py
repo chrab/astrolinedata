@@ -5,6 +5,7 @@ import subprocess
 import pytest
 
 from astrolinedata.formats import format_par_line, write_pf
+from astrolinedata.formats.par import wavelength_range
 from astrolinedata.fortran import FITS_MODULE_FILE, MODULE_FILE, module_source, write_fortran_module
 from astrolinedata.metadata import write_kv
 
@@ -40,6 +41,8 @@ program test_reader
   print '(A,ES17.9)', 'mass=', sp%mass
   print '(A,ES17.9)', 'abundance=', sp%abundance
   print '(A,L1)', 'scaled=', sp%abundance_scaled
+  print '(A,ES17.9)', 'wlmin=', sp%wl_min
+  print '(A,ES17.9)', 'wlmax=', sp%wl_max
   print '(A,A)', 'iso=', trim(sp%isotopologue)
   do i = 1, sp%lines%n
     print '(A,I0,3A)', 'gu', i, '=[', sp%lines%global_upper_quanta(i), ']'
@@ -64,6 +67,8 @@ def test_module_is_packaged(tmp_path):
 META = {
     "database": "exomol", "dataset": "TEST", "molecule": "CO", "isotopologue": "12C-16O",
     "mass": 27.994915, "abundance": None, "g_i": None, "abundance_scaled": True, "n_lines": 2,
+    # wavelength range of the two lines of _write_species (nu = 1000.5, 2143.271)
+    "wl_min": wavelength_range(1000.5, 2143.271)[0], "wl_max": wavelength_range(1000.5, 2143.271)[1],
     "partition_function": {"tmin": 5.0, "tmax": 15.0},
 }
 
@@ -115,6 +120,8 @@ def _check_output(out):
     assert float(out["mass"]) == pytest.approx(27.994915)
     assert float(out["abundance"]) == -1.0
     assert out["scaled"] == "T"
+    assert float(out["wlmin"]) == pytest.approx(1e4 / 2143.271)
+    assert float(out["wlmax"]) == pytest.approx(1e4 / 1000.5)
     assert out["iso"] == "12C-16O"
     # quanta: the raw 15-character .par fields, blanks included
     assert out["gu1"] == out["gu2"] == "[" + "1".rjust(15) + "]"
@@ -174,6 +181,16 @@ def test_fortran_fits_reader_matches_python(tmp_path, cfitsio_libdir):
                [f"-L{libdir}", "-lcfitsio", f"-Wl,-rpath,{libdir}"])
     _check_output(out)
     assert out["iso1"] == "1"
+
+    # a file of an older version without WLMIN/WLMAX: -1 (unknown), no error
+    from astropy.io import fits
+
+    with fits.open(tmp_path / "species.fits", mode="update") as hdul:
+        del hdul[0].header["WLMIN"], hdul[0].header["WLMAX"]
+    run = subprocess.run(["./driver"], cwd=tmp_path, check=True, capture_output=True, text=True)
+    out = dict(line.split("=", 1) for line in run.stdout.split("\n") if "=" in line)
+    assert float(out["wlmin"]) == float(out["wlmax"]) == -1.0
+    assert out["n"].strip() == "2"
 
 
 HELPER_DRIVER = """

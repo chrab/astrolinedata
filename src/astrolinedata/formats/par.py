@@ -331,6 +331,24 @@ def filter_par(
     return n
 
 
+def wavelength_range(nu_min: float | None, nu_max: float | None) -> tuple[float | None, float | None]:
+    """Wavelength range [micron] of lines with wavenumbers ``nu_min`` to ``nu_max`` [cm-1].
+
+    Used for every output format (``.json``, ``.kv``, FITS header), so they agree.
+
+    Returns
+    -------
+    tuple of float or None
+        ``(wl_min, wl_max) = (1e4/nu_max, 1e4/nu_min)``, rounded to 9 significant
+        digits; a value is None if the wavenumber is unknown or not positive.
+    """
+
+    def wl(nu: float | None) -> float | None:
+        return float(f"{1e4 / nu:.9g}") if nu is not None and nu > 0 else None
+
+    return wl(nu_max), wl(nu_min)
+
+
 @dataclass
 class ParCheck:
     """Result of :func:`check_par`.
@@ -347,6 +365,8 @@ class ParCheck:
     nu_min, nu_max : float or None
         Smallest and largest wavenumber [cm-1] of the lines with 160 characters;
         None if there is no such line.
+    wl_min, wl_max : float or None
+        The same range as wavelength [micron] (:func:`wavelength_range`).
     """
 
     n_lines: int = 0
@@ -359,6 +379,16 @@ class ParCheck:
     def ok(self) -> bool:
         """True if the file has at least one line and every line has 160 characters."""
         return self.n_lines > 0 and self.n_bad == 0
+
+    @property
+    def wl_min(self) -> float | None:
+        """Smallest wavelength [micron] (from :attr:`nu_max`)."""
+        return wavelength_range(self.nu_min, self.nu_max)[0]
+
+    @property
+    def wl_max(self) -> float | None:
+        """Largest wavelength [micron] (from :attr:`nu_min`)."""
+        return wavelength_range(self.nu_min, self.nu_max)[1]
 
 
 def check_par(path: str | os.PathLike) -> ParCheck:

@@ -20,7 +20,8 @@ HDU  EXTNAME    Content
 :data:`FITS_FORMAT_VERSION`), database, dataset and download date, the species
 (molecule, isotopologue, formula, mass, abundance, g_i, abundance scaling), HITRAN ids
 (``MOLEC_ID`` and ``ISO_ID`` are the M and I of the ``.par`` lines), the line statistics
-(``NLINES``, ``NUMIN``, ``NUMAX``, ``NUSORTED``) and the temperature range of Q(T).
+(``NLINES``, ``NUMIN``, ``NUMAX``, ``WLMIN``, ``WLMAX``, ``NUSORTED``) and the
+temperature range of Q(T).
 A keyword whose value is unknown or does not apply has no value (FITS "undefined");
 :func:`read_fits` returns it as ``None``.
 
@@ -62,7 +63,7 @@ from typing import Iterator, Sequence
 
 import numpy as np
 
-from .par import PAR_FIELDS, PAR_LINE_LENGTH, format_par_line, iso_number
+from .par import PAR_FIELDS, PAR_LINE_LENGTH, format_par_line, iso_number, wavelength_range
 
 try:
     from astropy.io import fits as _fits
@@ -204,6 +205,8 @@ PRIMARY_KEYWORDS: tuple[tuple[str, str], ...] = (
     ("TREF", "[K] reference temperature of S"),
     ("NUMIN", "[cm-1] smallest wavenumber"),
     ("NUMAX", "[cm-1] largest wavenumber"),
+    ("WLMIN", "[micron] smallest wavelength (1e4/NUMAX)"),
+    ("WLMAX", "[micron] largest wavelength (1e4/NUMIN)"),
     ("NUSORTED", "T if the lines are sorted by wavenumber"),
     ("PFTMIN", "[K] first temperature of the partition function"),
     ("PFTMAX", "[K] last temperature of the partition function"),
@@ -526,6 +529,7 @@ def _primary_header(meta: dict, stats: FitsStats | None, mol_iso: tuple, temps: 
     fits = _require_astropy()
     ids = meta.get("hitran_ids") or {}
     pf = meta.get("partition_function") or {}
+    wl_range = wavelength_range(stats.nu_min, stats.nu_max) if stats else (None, None)
     values = {
         "ORIGIN": "astrolinedata",
         "ALDVERS": meta.get("astrolinedata_version"),
@@ -553,6 +557,8 @@ def _primary_header(meta: dict, stats: FitsStats | None, mol_iso: tuple, temps: 
         "TREF": (meta.get("line_list") or {}).get("intensity_reference_temperature", 296.0),
         "NUMIN": stats.nu_min if stats else None,
         "NUMAX": stats.nu_max if stats else None,
+        "WLMIN": wl_range[0],
+        "WLMAX": wl_range[1],
         "NUSORTED": stats.nu_sorted if stats else False,
         "PFTMIN": float(temps[0]) if len(temps) else None,
         "PFTMAX": float(temps[-1]) if len(temps) else None,
@@ -673,8 +679,8 @@ def write_fits(
         text in the METADATA HDU. Most PRIMARY keywords and all PARTFUNC keywords are
         taken from it; a missing entry gives an undefined keyword (``ABUNSCAL`` is then
         false and ``TREF`` 296.0). ``MOLEC_ID``, ``ISO_ID``, ``NLINES``, ``NUMIN``,
-        ``NUMAX`` and ``NUSORTED`` come from the lines, ``PFTMIN`` and ``PFTMAX`` from
-        ``temperatures``.
+        ``NUMAX``, ``WLMIN``, ``WLMAX`` and ``NUSORTED`` come from the lines,
+        ``PFTMIN`` and ``PFTMAX`` from ``temperatures``.
     chunk_lines : int, optional
         Number of ``.par`` lines converted at a time (keyword-only). The file does not
         depend on it.
