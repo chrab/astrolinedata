@@ -12,7 +12,11 @@ code. The papers and manuals themselves are in `refs/` (not in git); full-text c
 for grep are in `refs/text/*.txt`. Search those instead of reading the PDFs (the
 HITRAN2024 paper has 72 pages). Regenerate a text copy with
 `osascript -l JavaScript refs/pdftext.js "$PWD/refs/<name>.pdf" > refs/text/<name>.txt`
-(macOS PDFKit; poppler/pypdf are not installed). The PyExoCross manual is online only:
+(macOS PDFKit). On Linux use poppler: `pdftotext -layout refs/<name>.pdf refs/text/<name>.txt`
+(pages are separated by form feeds instead of `===== PAGE n =====` lines). The ExoMol
+quantum-case page (https://www.exomol.com/data/quantum-cases/, quantum-number labels) is
+saved as `refs/exomol_quantum_cases.html` with a Markdown copy in
+`refs/text/exomol_quantum_cases.txt`. The PyExoCross manual is online only:
 https://pyexocross.readthedocs.io/en/latest/
 
 ## Environment and commands

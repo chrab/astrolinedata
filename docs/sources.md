@@ -225,7 +225,7 @@ Used for: the current `.states` layout, the `.def.json` keys, versions, partitio
     number_of_transition_files, max_wavenumber}}`
   - `partition_function{max_partition_function_temperature, partition_function_step_size}`
   - `broad{...}`
-  - Quantum-number fields are named `case:label`.
+  - Quantum-number fields are named `case:label` (see the quantum cases below).
 - **Partition functions** (§2.8, p. 16): ExoMol recommends the `.pf` file of the dataset.
   It can be more reliable than a direct sum over the states file (which may be
   truncated).
@@ -236,6 +236,45 @@ Used for: the current `.states` layout, the `.def.json` keys, versions, partitio
 - Transition files that are neither segments nor old versions, such as
   `12C-16O__Li2015__E2.trans.bz2` (quadrupole lines), are not defined in the papers. Our
   code and PyExoCross ignore them.
+
+### ExoMol quantum cases (web page)
+
+"Quantum Case Documentation", https://www.exomol.com/data/quantum-cases/ (retrieved
+2026-11-16).
+Local: `refs/exomol_quantum_cases.html`; Markdown copy `refs/text/exomol_quantum_cases.txt`.
+Used for: the meaning of the quantum-number labels in `.states` files and `.def.json`
+(`states_file_fields`), e.g. when choosing quanta or defining bands.
+
+Every dataset has a **quantum case label** (VAMDC conventions) that fixes its standard
+set of quantum numbers: five geometry families × closed/open shell. The page says the
+label is listed in the `.def` file; in the `.def.json` files we have (SiO/EBJT) there is
+no separate key, the label is only the prefix of the field names (`dcs:v`).
+
+| Label | Molecules | Quantum numbers |
+|---|---|---|
+| `dcs` | diatomic closed-shell (H₂, MgO, NaCl) | J, +/-, e/f, v |
+| `dos` | diatomic open-shell (AlH, C₂, CO) | J, +/-, e/f, ElecState, v, Lambda, Sigma, Omega, N, Fi |
+| `lpcs` | linear polyatomic closed-shell (CO₂, HCN, C₂H₂) | J, +/-, e/f, Gvib, v_i, l_i, L, invpar |
+| `lpos` | linear polyatomic open-shell (CaOH) | J, +/-, e/f, ElecState, v_i, L, N, Lambda, Fi, invpar |
+| `stcs` | symmetric top closed-shell (NH₃, CH₃Cl, CH₃) | J, +/-, e/f, Grve, Gvib, v_i, l_i, L, Grot, K, invpar |
+| `asymcs` | asymmetric top closed-shell (H₂O, H₂CO, C₂H₄) | J, +/-, e/f, Grve, Gvib, v_i, Grot, Ka, Kc, invpar |
+| `sphcs` | spherical top closed-shell (CH₄, SiH₄) | J, +/-, e/f, Grve, Gvib, v_i, l_i, m_i, Grot |
+
+- `stos`, `asymos` and `sphos` are defined but not in use.
+- "Closed-shell" means the list has only the singlet ground state. A closed-shell
+  dataset may still carry trivial open-shell columns (Lambda = 0, Sigma = 0).
+- The sets are not definitive: equivalent labels may be used instead, e.g. K and
+  `rotpar` instead of Ka/Kc for asymmetric tops. Datasets can also have extra,
+  molecule-specific labels; the dataset paper is the final reference.
+- A column name can carry a **label type** prefix, `Type:label`: `Herzberg`, `AFGL`
+  (HITRAN notation), `TROVE`, `DVR3D` (symmetries only), `Polyad`, `hunda`/`hundb`
+  (Hund's case (a)/(b) for `dos`), e.g. `hunda:Omega`, `TROVE:Gvib`. The `.def.json`
+  of SiO/EBJT uses the case label instead (`dcs:v`). Our code uses the part after the
+  last `:` as the label.
+- In hyperfine-resolved datasets (`hyperfine_resolved_dataset` in the `.def`) F is the
+  rigorous quantum number and J only approximate.
+- The page ends with a table that defines every label (J, +/-, e/f, Grve, v, v_i, l_i, L,
+  m_i, Gvib, K, Ka, Kc, N, Fi, ElecState, Lambda, Sigma, Omega, Grot, invpar, rotpar).
 
 ### PyExoCross
 
