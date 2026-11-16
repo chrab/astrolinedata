@@ -123,7 +123,8 @@ wavenumber range [cm\ :sup:`-1`] are converted:
 - HITRAN downloads the whole (small) line list into the cache and selects the range.
 - The files get the range in their name, e.g. ``12C-1H3__AYYJ__0-2000.par`` (an open
   upper limit is written ``inf``), so a selection never replaces the full line list.
-  The ``.json`` records it as ``nu_range``.
+  The ``.json`` records it as ``nu_range`` (null for the full line list); the actual
+  wavenumber range of the lines in the file is always given as ``nu_min``/``nu_max``.
 
 With ``--smin`` (``smin=``) only lines with an intensity S >= ``smin``
 [cm\ :sup:`-1`/(molecule cm\ :sup:`-2`)] at 296 K are converted. S is compared as the

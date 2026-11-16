@@ -197,7 +197,9 @@ with increasing T, for example:
 
 The ``.json`` file holds the full metadata: database, dataset and version, download
 date and source URLs, species identifiers, mass, abundance, g\ :sub:`i`, the
-intensity convention, partition-function source and grid, conversion settings, tool
+intensity convention, the number of lines and their wavenumber range (``n_lines``,
+``nu_min``, ``nu_max`` [cm\ :sup:`-1`]), the requested selection (``nu_range``,
+``smin``; null = none), partition-function source and grid, conversion settings, tool
 versions, output format and file list, and the references to cite.
 
 The ``.kv`` file repeats the values a Fortran code needs as ``key = value`` lines

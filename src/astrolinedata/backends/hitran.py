@@ -649,6 +649,8 @@ class HitranBackend(Backend):
             {
                 "abundance_scaled": True,
                 "n_lines": check.n_lines,
+                "nu_min": check.nu_min,
+                "nu_max": check.nu_max,
                 "nu_range": nu_range_metadata(nu_range),
                 "smin": smin,
                 "q296": iso.extra.get("q296"),

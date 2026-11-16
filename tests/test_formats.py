@@ -133,13 +133,14 @@ def test_value_too_wide():
 
 def test_par_roundtrip(tmp_path):
     path = tmp_path / "x.par"
-    recs = [dict(RECORD, nu=1000.0 + i, local_iso_id=10) for i in range(3)]
+    recs = [dict(RECORD, nu=1000.0 + i, local_iso_id=10) for i in (1, 0, 2)]
     assert write_par(path, recs) == 3
     check = check_par(path)
     assert check.ok and check.n_lines == 3
+    assert (check.nu_min, check.nu_max) == (1000.0, 1002.0)
     data = read_par(path)
     assert list(data["local_iso_id"]) == [10, 10, 10]
-    assert data["nu"][2] == pytest.approx(1002.0)
+    assert data["nu"][2] == pytest.approx(1002.0)  # order of the records kept
     assert data["a"][0] == pytest.approx(12.3)
 
 
@@ -157,6 +158,14 @@ def test_check_par_detects_bad_lines(tmp_path):
     path.write_text(format_par_line(RECORD) + "\n" + "too short\n")
     check = check_par(path)
     assert not check.ok and check.bad_lines == [2]
+    assert check.nu_min == check.nu_max == RECORD["nu"]  # bad lines are not read
+
+
+def test_check_par_empty_file(tmp_path):
+    path = tmp_path / "empty.par"
+    path.write_text("")
+    check = check_par(path)
+    assert not check.ok and check.nu_min is None and check.nu_max is None
 
 
 def test_pf_roundtrip(tmp_path):

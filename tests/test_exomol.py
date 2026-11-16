@@ -412,7 +412,13 @@ def test_convert_sio_quanta_with_pyexocross(seeded_cache):
     selected = sel_path.with_suffix(".par").read_text().splitlines()
     assert selected == [line for line in full if float(line[3:15]) <= 100.0]
     assert 0 < len(selected) < len(full)
-    assert json.loads(sel_path.read_text())["nu_range"] == [0.0, 100.0]
+    sel_meta = json.loads(sel_path.read_text())
+    assert sel_meta["nu_range"] == [0.0, 100.0]
+    nus = [float(line[3:15]) for line in selected]
+    assert (sel_meta["nu_min"], sel_meta["nu_max"]) == (min(nus), max(nus))
+    full_meta = json.loads(meta_path.read_text())
+    assert full_meta["nu_range"] is None
+    assert full_meta["nu_max"] == max(float(line[3:15]) for line in full)
     assert meta_path.with_suffix(".par").read_text().splitlines() == full  # not overwritten
     with pytest.raises(RuntimeError, match="No transitions found"):  # reported by PyExoCross
         be.fetch(iso, nu_range=(20000.0, 30000.0))

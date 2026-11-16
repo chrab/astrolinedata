@@ -181,7 +181,10 @@ def test_convert_wavenumber_range(seeded_cache):
     assert sel.with_suffix(".par").read_text().splitlines() == _co_lines()[1:]
     meta = json.loads(sel.read_text())
     assert meta["nu_range"] == [2000.5, None] and meta["n_lines"] == 2
-    assert json.loads(full.read_text())["nu_range"] is None
+    assert (meta["nu_min"], meta["nu_max"]) == (2001.0, 2002.0)
+    full_meta = json.loads(full.read_text())
+    assert full_meta["nu_range"] is None  # no selection
+    assert (full_meta["nu_min"], full_meta["nu_max"]) == (2000.0, 2002.0)  # range of the lines
     with pytest.raises(ValueError, match="no 12C-16O lines in 0-100 cm-1"):
         be.convert(iso, nu_range=(0.0, 100.0))
     assert not (be.output_dir / "CO" / "12C-16O__HITRAN2024__0-100.par").exists()

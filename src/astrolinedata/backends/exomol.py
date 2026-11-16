@@ -1210,6 +1210,8 @@ class ExomolBackend(Backend):
             {
                 "abundance_scaled": False,
                 "n_lines": check.n_lines,
+                "nu_min": check.nu_min,
+                "nu_max": check.nu_max,
                 "nu_range": nu_range_metadata(nu_range),
                 "smin": smin,
                 "files": {"def": def_copy.name},

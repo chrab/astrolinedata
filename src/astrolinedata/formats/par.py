@@ -344,11 +344,16 @@ class ParCheck:
         :data:`PAR_LINE_LENGTH` characters.
     n_bad : int
         Total number of such lines.
+    nu_min, nu_max : float or None
+        Smallest and largest wavenumber [cm-1] of the lines with 160 characters;
+        None if there is no such line.
     """
 
     n_lines: int = 0
     bad_lines: list[int] = field(default_factory=list)  # 1-based line numbers (first 20)
     n_bad: int = 0
+    nu_min: float | None = None
+    nu_max: float | None = None
 
     @property
     def ok(self) -> bool:
@@ -360,7 +365,8 @@ def check_par(path: str | os.PathLike) -> ParCheck:
     """Check that every line of a ``.par`` file has exactly 160 characters.
 
     Only the line lengths are checked (without the LF or CRLF line ending), not the
-    content of the fields. Empty lines count as bad lines.
+    content of the fields. Empty lines count as bad lines. The wavenumber range of
+    the good lines is recorded as well (unreadable wavenumbers are ignored).
 
     Parameters
     ----------
@@ -370,9 +376,12 @@ def check_par(path: str | os.PathLike) -> ParCheck:
     Returns
     -------
     ParCheck
-        Line count and the bad lines; :attr:`ParCheck.ok` is the overall result.
+        Line count, bad lines and wavenumber range; :attr:`ParCheck.ok` is the
+        overall result.
     """
     result = ParCheck()
+    na, nb = {name: (a, b) for name, a, b in PAR_FIELDS}["nu"]
+    nu_min, nu_max = math.inf, -math.inf
     with open(path, encoding="ascii", errors="replace") as fh:
         for i, line in enumerate(fh, 1):
             result.n_lines += 1
@@ -380,6 +389,17 @@ def check_par(path: str | os.PathLike) -> ParCheck:
                 result.n_bad += 1
                 if len(result.bad_lines) < 20:
                     result.bad_lines.append(i)
+                continue
+            try:
+                nu = float(line[na:nb])
+            except ValueError:
+                continue
+            if nu < nu_min:
+                nu_min = nu
+            if nu > nu_max:
+                nu_max = nu
+    if nu_min <= nu_max:
+        result.nu_min, result.nu_max = nu_min, nu_max
     return result
 
 
