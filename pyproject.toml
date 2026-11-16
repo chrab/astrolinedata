@@ -23,7 +23,15 @@ dependencies = [
 [project.optional-dependencies]
 exomol = ["pyexocross>=1.1.21"]
 fits = ["astropy>=6.0"]
-dev = ["pytest>=8"]
+dev = [
+    "pytest>=8",
+    # documentation (docs/requirements.txt has the exact versions Read the Docs uses)
+    "sphinx>=8",
+    "sphinx-rtd-theme>=3.0",
+    "sphinx-argparse>=0.5",
+    "sphinx-copybutton>=0.5",
+    "myst-parser>=4.0",
+]
 
 [project.scripts]
 astrolinedata = "astrolinedata.cli:main"

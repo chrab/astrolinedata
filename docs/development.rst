@@ -24,7 +24,7 @@ docstring, not taken from the type hints).
 
 .. code-block:: bash
 
-   pip install -r docs/requirements.txt
+   pip install -e ".[dev]"    # or the exact versions: pip install -r docs/requirements.txt
    sphinx-build -W -b html docs docs/_build/html    # -W: warnings are errors
    open docs/_build/html/index.html
 
