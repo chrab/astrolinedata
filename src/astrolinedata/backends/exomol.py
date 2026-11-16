@@ -508,7 +508,12 @@ def select_quanta(definition: dict) -> QuantaSelection:
 
 
 def _pyexocross():
-    """Import and return the ``pyexocross`` module; ImportError with a hint if missing."""
+    """Import and return the ``pyexocross`` module.
+
+    Raises ImportError with an install hint if PyExoCross is missing, or with the
+    underlying error if PyExoCross is installed but its import fails (e.g. a
+    dependency PyExoCross does not declare, such as ``bs4``).
+    """
     # Import with the real sys.stdout: PyExoCross stores the stream it sees at import
     # time (pyexocross.base.log._ORIGINAL_STDOUT) and uses it for every later call.
     try:
@@ -516,9 +521,11 @@ def _pyexocross():
             warnings.simplefilter("ignore")
             import pyexocross
     except ImportError as exc:
-        raise ImportError(
-            "ExoMol support needs PyExoCross: pip install 'astrolinedata[exomol]'"
-        ) from exc
+        if isinstance(exc, ModuleNotFoundError) and exc.name == "pyexocross":
+            msg = "ExoMol support needs PyExoCross: pip install 'astrolinedata[exomol]'"
+        else:
+            msg = f"PyExoCross is installed but cannot be imported: {exc}"
+        raise ImportError(msg) from exc
     return pyexocross
 
 

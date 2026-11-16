@@ -30,6 +30,8 @@ poetry install --only-root      # editable install of astrolinedata itself
 # or: pip install -e ".[exomol]"
 ```
 
+For the tests install the `dev` extra (pytest): `pip install -e ".[dev]"`.
+
 ExoMol support needs PyExoCross (`pip install "astrolinedata[exomol]"`) and `wget`.
 FITS output needs astropy (`pip install "astrolinedata[fits]"`).
 
@@ -238,8 +240,9 @@ sphinx-build -W -b html docs docs/_build/html
 ## Tests
 
 ```bash
-pytest                 # offline tests (Fortran tests need gfortran, the FITS one also CFITSIO)
-pytest --network       # also tests against hitran.org and exomol.com
+pip install -e ".[dev]"   # pytest
+pytest                    # offline tests (Fortran tests need gfortran, the FITS one also CFITSIO)
+pytest --network          # also tests against hitran.org and exomol.com
 ```
 
 ## References

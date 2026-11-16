@@ -31,6 +31,9 @@ astrolinedata --help
 
 - Use `poetry install --only-root`, not a plain `poetry install`: the full install
   reinstalls conda packages from PyPI.
+- pytest is the `dev` extra (`[project.optional-dependencies]`), not a poetry group.
+  `poetry install --only-root` does not install it; use `pip install -e ".[dev]"` or
+  `conda install pytest`.
 - `poetry.toml` sets `virtualenvs.create = false`, so poetry installs into the active
   conda env. With `conda run -n LINEDATA poetry ...` from a shell where another env is
   active, also set `CONDA_PREFIX=/Users/work/miniforge3/envs/LINEDATA` and unset

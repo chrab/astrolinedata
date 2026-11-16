@@ -13,6 +13,7 @@ astrolinedata is not on PyPI yet; install it from the Git repository:
    pip install -e ".[exomol]"        # + ExoMol (PyExoCross)
    pip install -e ".[fits]"          # + FITS output (astropy)
    pip install -e ".[exomol,fits]"   # everything
+   pip install -e ".[dev]"           # + pytest, for running the tests
 
 or, with poetry inside an existing (conda) environment:
 
@@ -36,6 +37,8 @@ Optional requirements
    * - Fortran FITS reader
      - CFITSIO with the Fortran wrappers (link with ``-lcfitsio``), e.g. the
        conda-forge ``cfitsio`` package
+   * - Tests
+     - ``pytest`` (extra ``dev``)
    * - Fortran tests
      - ``gfortran`` on the ``PATH``
 

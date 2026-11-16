@@ -295,6 +295,30 @@ def test_select_quanta():
         assert sum(q.width(x) for x in labels) <= 15
 
 
+@pytest.mark.parametrize(
+    "missing, message",
+    [
+        ("pyexocross", r"ExoMol support needs PyExoCross: pip install"),
+        ("bs4", r"PyExoCross is installed but cannot be imported: No module named 'bs4'"),
+    ],
+)
+def test_pyexocross_import_error_message(monkeypatch, missing, message):
+    """A missing PyExoCross gives the install hint; a broken one names the real cause."""
+    import builtins
+
+    real_import = builtins.__import__
+
+    def fake_import(name, *args, **kwargs):
+        if name == "pyexocross":
+            raise ModuleNotFoundError(f"No module named '{missing}'", name=missing)
+        return real_import(name, *args, **kwargs)
+
+    monkeypatch.delitem(__import__("sys").modules, "pyexocross", raising=False)
+    monkeypatch.setattr(builtins, "__import__", fake_import)
+    with pytest.raises(ImportError, match=message):
+        exomol_mod._pyexocross()
+
+
 HAVE_PYEXOCROSS = importlib.util.find_spec("pyexocross") is not None
 HAVE_ASTROPY = importlib.util.find_spec("astropy") is not None
 

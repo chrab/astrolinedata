@@ -6,8 +6,9 @@ Tests
 
 .. code-block:: bash
 
-   pytest                 # offline tests
-   pytest --network       # also tests against hitran.org and exomol.com
+   pip install -e ".[dev]"   # pytest
+   pytest                    # offline tests
+   pytest --network          # also tests against hitran.org and exomol.com
 
 The Fortran tests need ``gfortran``; the Fortran FITS reader test also needs CFITSIO
 (found via ``ASTROLINEDATA_CFITSIO_LIBDIR`` or the ``lib`` directory of the Python
