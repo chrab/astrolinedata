@@ -139,7 +139,7 @@ class Config:
     exomol_max_transitions : int
         Largest number of transitions an ExoMol download may have without
         ``allow_large`` (``[exomol] max_transitions``); 0 means no limit.
-        Default: 100 000 000.
+        Default: 1 000 000.
     chianti_xuvtop : pathlib.Path or None
         Directory of the CHIANTI database (``[chianti] xuvtop``). Default: None, the
         environment variable ``XUVTOP`` (:data:`ENV_XUVTOP`); see :meth:`xuvtop`.
