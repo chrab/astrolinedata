@@ -188,11 +188,18 @@ compare_lamda(a, b, match="auto", rtol=1e-6, atol=1e-3) -> LamdaDiff
 Arrays as in `read_par` (one array per field). **Parser rules:**
 
 - Read by position. Lines whose first non-blank character is `!` are comments.
+  - A line that starts with a letter where a count is expected is a comment line without
+    `!` (ProDiMo's `CH+_Lambda.dat`: `NUMBER OF COLL TRANS`). It is skipped with a
+    warning, as RADEX and ProDiMo skip it by position.
+- The partner line must start with the partner ID, also when the line names the
+  partner. A line without the ID is an error (ProDiMo's `S_Lambda.dat`: `S + e- ! …`).
 - The counts decide. Surplus values are ignored with a warning (`s-h.dat`), and so are
   surplus blocks (`oatom@lique.dat`).
 - The text after the last block goes into `notes`.
 - **Partner names**:
   - LAMDA files: name from the ID (1–7). The text is only the reference.
+  - ProDiMo-style lines (`partners="auto"`/`"name"`): name between `" + "` and `" ! "`;
+    a line may also end in `" !"` without a reference (`2 p-H2S + o-H2 !`).
   - EMAA files: name from the text (after `+`, before `--`), mapped with an alias table:
     `para-H2` → `p-H2`, `electron` → `e`, ….
 - **Only the standard partners of the format are kept** (decision 3.2): IDs 1–7 =

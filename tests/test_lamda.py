@@ -106,6 +106,79 @@ def test_read_errors(tmp_path):
         read_lamda(EMAA_CO, partners="guess")
 
 
+_PRODIMO_STYLE = """!MOLECULE
+X
+!MOLECULAR WEIGHT
+28.0
+!NUMBER OF ENERGY LEVELS
+2
+!LEVEL + ENERGIES(cm^-1) + WEIGHT
+1 0.0 1.0
+2 3.8 3.0
+!NUMBER OF RADIATIVE TRANSITIONS
+1
+!TRANS + UP + LOW + EINSTEINA(s^-1)
+1 2 1 7.2e-08
+!NUMBER OF COLL PARTNERS
+2
+!COLLISIONS BETWEEN
+{partner1}
+{comment}
+1
+!NUMBER OF COLL TEMPS
+1
+!COLL TEMPS
+100.0
+!TRANS + UP + LOW + COLLRATES(cm^3 s^-1)
+1 2 1 1.0e-11
+!COLLISIONS BETWEEN
+2 X + He ! a reference
+!NUMBER OF COLL TRANS
+1
+!NUMBER OF COLL TEMPS
+1
+!COLL TEMPS
+100.0
+!TRANS + UP + LOW + COLLRATES(cm^3 s^-1)
+1 2 1 2.0e-11
+"""
+
+
+def _prodimo_style(tmp_path: Path, partner1: str = "1 X + e ! a reference",
+                   comment: str = "!NUMBER OF COLL TRANS") -> Path:
+    path = tmp_path / "x.dat"
+    path.write_text(_PRODIMO_STYLE.format(partner1=partner1, comment=comment))
+    return path
+
+
+@pytest.mark.parametrize("line", ["1 X + o-H2 !", "1 X + o-H2 !  ", "1 X + o-H2"])
+def test_partner_name_without_reference(tmp_path, line):
+    """'<target> + <partner> !' with nothing after the '!' still gives the name."""
+    d = read_lamda(_prodimo_style(tmp_path, partner1=line), partners="name")
+    assert d.partners == ["o-H2", "He"] and d.collisions[0].reference == ""
+    assert read_lamda(tmp_path / "x.dat", partners="id").partners == ["H2", "p-H2"]
+
+
+def test_partner_line_needs_id(tmp_path):
+    """The LAMDA format requires the partner ID; a name alone is an error."""
+    path = _prodimo_style(tmp_path, partner1="X + e- ! a reference")
+    for mode in ("auto", "name", "id"):
+        with pytest.raises(ValueError, match=r"x.dat: line 17: the collision partner line must start with the "
+                                             r"partner ID .*'X \+ e- ! a reference'"):
+            read_lamda(path, partners=mode)
+
+
+def test_comment_line_without_mark(tmp_path, caplog):
+    """A comment line without '!' before a count is skipped, with a warning."""
+    with caplog.at_level(logging.WARNING, logger="astrolinedata"):
+        d = read_lamda(_prodimo_style(tmp_path, comment="NUMBER OF COLL TRANS"), partners="name")
+    assert d.partners == ["e", "He"] and d.collisions[0].rates[0, 0] == 1.0e-11
+    assert "line 18: comment line without '!' before the number of collisional transitions" in caplog.text
+    # a line that is neither a count nor a comment is still an error
+    with pytest.raises(ValueError, match="line 18: cannot read the number of collisional transitions from '-'"):
+        read_lamda(_prodimo_style(tmp_path, comment="-"))
+
+
 def test_level_numbers_checked(tmp_path):
     """Transitions must refer to levels 1..NLEV when reading, writing and comparing."""
     co = read_lamda(LAMDA / "catom.dat")

@@ -60,6 +60,8 @@ _PARTNER_ALIASES = {
     "co": "CO",
 }
 
+# " ! " between partner and reference on a ProDiMo-style partner line; also a final " !"
+_COMMENT_MARK = re.compile(r"\s!(?=\s|$)")
 _DOI = re.compile(r"(?:https?://(?:dx\.)?doi\.org/|\bdoi\s*[:=]?\s*)(10\.\d{4,9}/[^\s,;]+)", re.I)
 _DATASET_DOI = re.compile(r"\s*--\s*(?:\w+_)?DATASET_DOI:\s*(\S+)\s*$")
 _REF = re.compile(r"\s*-*\s*Ref:\s*", re.I)
@@ -359,6 +361,22 @@ def _int(text: str, path, lineno: int, what: str) -> int:
         raise ValueError(f"{path}: line {lineno}: cannot read {what} from {text.strip()!r}") from None
 
 
+def _count(tok: _Tokens, what: str) -> tuple[int, str]:
+    """Read a count line: (count, the line).
+
+    The LAMDA format puts a comment line before every count; RADEX and ProDiMo skip it
+    by position, whatever it holds. This reader skips comment lines by their ``!``, so a
+    comment line without ``!`` (e.g. ``NUMBER OF COLL TRANS`` in ProDiMo's
+    ``CH+_Lambda.dat``) would be taken for the count. A line that starts with a letter
+    where a count is expected is therefore skipped as such a comment, with a warning.
+    """
+    lineno, text = tok.line(what)
+    if text.lstrip()[:1].isalpha():
+        logger.warning("%s: line %d: comment line without '!' before %s: %r", tok.path, lineno, what, text.strip())
+        lineno, text = tok.line(what)
+    return _int(text, tok.path, lineno, what), text
+
+
 def _float(text: str) -> float:
     try:
         return float(text.replace("D", "E").replace("d", "e"))
@@ -367,8 +385,16 @@ def _float(text: str) -> float:
 
 
 def _partner(line: str, mode: str, path, lineno: int) -> tuple[str, int, str]:
-    """(partner name, ID, reference text) of a partner line."""
-    pid = _int(line, path, lineno, "the collision partner ID")
+    """(partner name, ID, reference text) of a partner line.
+
+    The LAMDA format requires the partner ID as the first value; a line without it is an
+    error, also if the line names the partner.
+    """
+    try:
+        pid = int(line.split()[0])
+    except (ValueError, IndexError):
+        raise ValueError(f"{path}: line {lineno}: the collision partner line must start with the partner ID "
+                         f"(LAMDA format: 1=H2 2=p-H2 3=o-H2 4=e 5=H 6=He 7=H+), got {line.strip()!r}") from None
     rest = line.strip().split(None, 1)[1] if len(line.split()) > 1 else ""
     named = None
     ref = rest
@@ -378,8 +404,8 @@ def _partner(line: str, mode: str, path, lineno: int) -> tuple[str, int, str]:
         ref = _REF.sub("", right, count=1).strip()
         if " + " in left:
             named = partner_name(left.rsplit(" + ", 1)[1])
-    elif " + " in rest:  # ProDiMo style: "<target> + <partner> ! <reference>"
-        cand, _, after = rest.split(" + ", 1)[1].partition(" ! ")
+    elif " + " in rest:  # ProDiMo style: "<target> + <partner> ! <reference>" (reference may be empty)
+        cand, after = (_COMMENT_MARK.split(rest.split(" + ", 1)[1], maxsplit=1) + [""])[:2]
         named = partner_name(cand)
         if named:
             ref = after.strip()
@@ -461,8 +487,7 @@ def read_lamda(path: str | os.PathLike, partners: str = "auto") -> LamdaData:
     except (ValueError, IndexError):
         raise ValueError(f"{path}: line {lineno}: cannot read the molecular weight from {text.strip()!r}") from None
 
-    lineno, text = tok.line("the number of levels")
-    nlev = _int(text, path, lineno, "the number of levels")
+    nlev, text = _count(tok, "the number of levels")
     level_type, level_reference = "", ""
     after = text.strip().split(None, 1)[1] if len(text.split()) > 1 else ""
     if after:  # EMAA: "14 - ROTATION - Ref: ..."
@@ -482,8 +507,7 @@ def read_lamda(path: str | os.PathLike, partners: str = "auto") -> LamdaData:
     if np.isnan(energy).any() or np.isnan(g).any():
         raise ValueError(f"{path}: unreadable level energy or weight")
 
-    lineno, text = tok.line("the number of radiative transitions")
-    nlin = _int(text, path, lineno, "the number of radiative transitions")
+    nlin, _ = _count(tok, "the number of radiative transitions")
     up = np.empty(nlin, dtype=int)
     low = np.empty(nlin, dtype=int)
     a = np.empty(nlin)
@@ -502,16 +526,13 @@ def read_lamda(path: str | os.PathLike, partners: str = "auto") -> LamdaData:
             eup[i] = _float(parts[5])
     _check_level_numbers(nlev, up, low, f"{path}: radiative transitions")
 
-    lineno, text = tok.line("the number of collision partners")
-    npart = _int(text, path, lineno, "the number of collision partners")
+    npart, _ = _count(tok, "the number of collision partners")
     collisions = []
     for _ in range(npart):
         lineno, pline = tok.line("a collision partner line")
         pname, pid, ref = _partner(pline, partners, path, lineno)
-        lineno, text = tok.line("the number of collisional transitions")
-        ncol = _int(text, path, lineno, "the number of collisional transitions")
-        lineno, text = tok.line("the number of collision temperatures")
-        ntemp = _int(text, path, lineno, "the number of collision temperatures")
+        ncol, _ = _count(tok, "the number of collisional transitions")
+        ntemp, _ = _count(tok, "the number of collision temperatures")
         temps, surplus = tok.values(ntemp, f"the {pname} temperatures")
         if surplus:
             logger.warning("%s: %s: more than the %d declared temperatures; the rest is ignored", path, pname, ntemp)
