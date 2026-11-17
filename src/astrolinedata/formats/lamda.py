@@ -578,6 +578,13 @@ def _num(x: float) -> str:
     return repr(float(x)) if math.isfinite(x) else "NaN"
 
 
+def _num_exp(x: float) -> str:
+    """As :func:`_num`, always in exponential notation (``1.94e+00``, ``8.542e-05``)."""
+    if not math.isfinite(x):
+        return "NaN"
+    return np.format_float_scientific(float(x), unique=True, trim="0", exp_digits=2)
+
+
 def write_lamda(data: LamdaData, path: str | os.PathLike) -> None:
     """Write ``data`` as a LAMDA/RADEX file.
 
@@ -587,7 +594,8 @@ def write_lamda(data: LamdaData, path: str | os.PathLike) -> None:
     ``<id> <molecule> + <partner> -- Ref: <reference>`` on each partner line. The
     source and the notes follow the data as comment lines (``!SOURCE: ...``,
     ``!NOTES``), which RADEX, ProDiMo and :func:`read_lamda` do not read as data. All
-    values are written so that they read back unchanged.
+    values are written so that they read back unchanged, as the shortest such text; the
+    Einstein A values always in exponential notation (``1.94e+00``, ``8.542e-05``).
 
     The partner ID written is the LAMDA ID of the partner's name (:data:`PARTNER_IDS`):
     RADEX identifies partners by ID, and so does ProDiMo when the name cannot be read
@@ -627,7 +635,7 @@ def write_lamda(data: LamdaData, path: str | os.PathLike) -> None:
     out += ["!NUMBER OF RADIATIVE TRANSITIONS", str(data.n_lines),
             "!TRANS + UP + LOW + EINSTEINA(s^-1) + FREQ(GHz) + E_u(K)"]
     for i in range(data.n_lines):
-        row = f"{i + 1:5d} {data.line_up[i]:5d} {data.line_low[i]:5d} {_num(data.line_a[i]):>12s}"
+        row = f"{i + 1:5d} {data.line_up[i]:5d} {data.line_low[i]:5d} {_num_exp(data.line_a[i]):>12s}"
         if math.isfinite(data.line_freq[i]):
             row += f" {_num(data.line_freq[i]):>18s}"
             if math.isfinite(data.line_eup[i]):

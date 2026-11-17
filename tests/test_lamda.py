@@ -2,6 +2,7 @@
 
 import dataclasses
 import logging
+import re
 import subprocess
 from pathlib import Path
 
@@ -232,6 +233,15 @@ def test_written_layout(tmp_path):
     assert lines[-1].startswith("!SOURCE: https://emaa.osug.fr/details/CO")
     back = read_lamda(tmp_path / "co.dat")
     assert back.source == d.source and back.partners == ["p-H2", "o-H2"]
+    # Einstein A always in exponential notation, and still lossless
+    first = lines.index("!TRANS + UP + LOW + EINSTEINA(s^-1) + FREQ(GHz) + E_u(K)") + 1
+    a_texts = [line.split()[3] for line in lines[first:first + d.n_lines]]
+    assert all(re.fullmatch(r"\d\.\d+e[+-]\d\d", t) for t in a_texts), a_texts[:3]
+    np.testing.assert_array_equal(back.line_a, d.line_a)
+    d.line_a[:2] = [1.94, 2.0]
+    write_lamda(d, tmp_path / "a.dat")
+    rows = (tmp_path / "a.dat").read_text().splitlines()[first:first + 2]
+    assert [r.split()[3] for r in rows] == ["1.94e+00", "2.0e+00"]
     # LAMDA file: partner identified by ID before, by name after normalising
     cat = read_lamda(LAMDA / "catom.dat")
     write_lamda(cat, tmp_path / "c.dat")

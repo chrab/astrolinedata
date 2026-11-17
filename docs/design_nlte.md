@@ -243,7 +243,7 @@ breaks as soon as levels are renumbered or numbers are reformatted.
 
 - the header lines of LAMDA's `molformat.html`;
 - the values exactly (the number formats are chosen so that every value is written
-  without loss);
+  without loss; the Einstein A values always in exponential notation, `8.542e-05`);
 - **references in EMAA's `-- Ref:` style** (decision 3.1), on the line where the data
   they describe start;
 - source and notes as comment lines after the data. RADEX, ProDiMo and our reader stop
