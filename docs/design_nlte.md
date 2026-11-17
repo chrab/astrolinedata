@@ -508,8 +508,9 @@ CHIANTI.
     is listed in the `.json` (`chianti.swapped`: written and CHIANTI levels, factor),
     and a note in the `.dat` gives the counts. This is the one place where CHIANTI
     values are changed (by an exact factor).
-- **Output**: no local paths in the files: `!SOURCE:` and `.json` name only the CHIANTI
-  and ChiantiPy versions.
+- **Output**: computed values rounded (`SIGNIFICANT_DIGITS`: rates and computed A 5,
+  ν 9, E_up 8 digits; the LAMDA writer itself stays lossless). No local paths in the
+  files: `!SOURCE:` and `.json` name only the CHIANTI and ChiantiPy versions.
 - **Updates**: installed `VERSION` vs `database_version` of the local files; the website
   is not checked (no machine-readable release information, and a new release must be
   installed by hand anyway).

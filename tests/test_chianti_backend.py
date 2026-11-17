@@ -24,6 +24,7 @@ from astrolinedata.backends.chianti import (
     ion_slug,
     parse_ion,
     roman,
+    round_significant,
 )
 from astrolinedata.config import Config, load_config
 from astrolinedata.formats.lamda import read_lamda, write_lamda
@@ -48,6 +49,13 @@ def test_ion_notations():
     assert ion_slug("Fe", 13) == "56Fe_p12"
     # same notation as LAMDA's table (C+ -> 12C_p, O++ -> 16O_p2)
     assert (ion_molecule("O", 3), ion_slug("O", 3)) == ("O++", "16O_p2")
+
+
+def test_round_significant():
+    np.testing.assert_array_equal(round_significant([6.74447390491725e-09, 1234.56789, 0.0, -2 / 3], 5),
+                                  [6.7445e-09, 1234.6, 0.0, -0.66667])
+    assert round_significant(np.array([[np.nan, np.inf]]), 3).shape == (1, 2)
+    assert round_significant([], 5).size == 0
 
 
 def test_format_ref():
@@ -97,9 +105,9 @@ def test_chianti_to_lamda(tmp_path):
     # lines: 1-3 (level 3 not written) and the two-photon entry (wvl 0) are dropped;
     # CHIANTI's 2 -> 4 has E(4) < E(2): turned around to 2 -> 3 (written numbers), A * g4/g2
     assert list(zip(data.line_up, data.line_low)) == [(2, 1), (2, 3), (4, 1)]
-    np.testing.assert_allclose(data.line_a, [1e-3, 2e-4 / 3, 0.5])
-    np.testing.assert_allclose(data.line_freq, C_ANGSTROM_GHZ / np.array([1e6, 2e6, 5000.0]))
-    np.testing.assert_allclose(data.line_eup, np.array([100.0, 100.0, 20000.0]) * C2)
+    np.testing.assert_array_equal(data.line_a, [1e-3, 6.6667e-05, 0.5])  # computed A: 5 digits
+    np.testing.assert_allclose(data.line_freq, C_ANGSTROM_GHZ / np.array([1e6, 2e6, 5000.0]), rtol=1e-9)
+    np.testing.assert_array_equal(data.line_eup, [143.87769, 143.87769, 28775.538])  # 8 digits
     assert all(data.level_energy[data.line_up - 1] > data.level_energy[data.line_low - 1])
     assert info["two_photon_dropped"] == 1
     swap = {"up": 2, "low": 3, "chianti_lvl1": 2, "chianti_lvl2": 4, "factor": 1 / 3}
@@ -109,7 +117,8 @@ def test_chianti_to_lamda(tmp_path):
     assert (e.partner, e.partner_id) == ("e", 4)
     np.testing.assert_array_equal(e.temperatures, [10.0, 100.0, 1e4])
     assert list(zip(e.up, e.low)) == [(2, 1), (2, 3), (4, 1)]
-    np.testing.assert_allclose(e.rates[1], np.array([2e-9, 3e-9, 4e-9]) / 3)  # C Y/(g4 sqrt T) -> C Y/(g2 sqrt T)
+    # C Y/(g4 sqrt T) -> C Y/(g2 sqrt T), 5 significant digits
+    np.testing.assert_array_equal(e.rates[1], [6.6667e-10, 1e-9, 1.3333e-09])
     assert all(data.level_energy[e.up - 1] > data.level_energy[e.low - 1])
     assert info["dropped_temperatures"] == {"e": [2e4]}
     # protons: usable only at T >= 1e4 K -> dropped

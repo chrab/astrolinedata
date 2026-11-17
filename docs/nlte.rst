@@ -113,7 +113,9 @@ applied to transitions that are turned around, see the last item):
   strength is symmetric). Every such transition is listed in ``chianti.swapped`` (written
   and CHIANTI level numbers, factor), and a note in the file gives their number.
 
-The ``!SOURCE:`` line and the ``.json`` give the CHIANTI and ChiantiPy versions, not the
+The computed values are rounded to significant digits: rate coefficients (and the A
+values of turned-around transitions) to 5, frequencies to 9, E\ :sub:`up` to 8. The
+``!SOURCE:`` line and the ``.json`` give the CHIANTI and ChiantiPy versions, not the
 local path of the database.
 
 ``astrolinedata updates`` reports local files converted from another CHIANTI version

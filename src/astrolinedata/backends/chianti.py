@@ -43,6 +43,10 @@ Conversion rules (:func:`chianti_to_lamda`; design: ``docs/design_nlte.md``):
   assumes that CHIANTI's line strength holds for the observed direction. Each turned
   transition is listed in the metadata (``chianti.swapped``) and counted in a note in
   the file.
+* **Digits**: the computed values are rounded to a sensible number of significant
+  digits (:data:`SIGNIFICANT_DIGITS`): rate coefficients and A values to 5, frequencies
+  to 9, E_up to 8. Energies, weights and the A values taken from CHIANTI keep CHIANTI's
+  digits.
 """
 
 from __future__ import annotations
@@ -70,6 +74,11 @@ MIN_RELEVANT_TEMPERATURE = 1e4
 C2 = 1.4387769
 #: Speed of light [Angstrom GHz]: nu [GHz] = C_ANGSTROM_GHZ / lambda [Angstrom].
 C_ANGSTROM_GHZ = 2.99792458e9
+#: Significant digits of the values computed in the conversion: rate coefficients (the
+#: CHIANTI fits are accurate to some 10 %), A values (CHIANTI gives 4 digits; only the
+#: turned-around ones are computed), frequencies (CHIANTI's wavelengths have 7-9
+#: digits) and E_up [K].
+SIGNIFICANT_DIGITS = {"rate": 5, "a": 5, "freq": 9, "eup": 8}
 
 _ROMAN = [(10, "X"), (9, "IX"), (5, "V"), (4, "IV"), (1, "I")]
 _CHIANTI_NAME = re.compile(r"([a-z]{1,2})_(\d+)")
@@ -277,6 +286,26 @@ def format_ref(ref_lines, version: str) -> str:
     return f"CHIANTI {version}: " + "; ".join(dict.fromkeys(lines))
 
 
+def round_significant(values, digits: int) -> np.ndarray:
+    """Round to ``digits`` significant digits (0, NaN and inf stay as they are).
+
+    Parameters
+    ----------
+    values : array_like
+        The values.
+    digits : int
+        Number of significant digits (>= 1).
+
+    Returns
+    -------
+    numpy.ndarray
+        The rounded values (float, same shape), so that the LAMDA writer prints at most
+        ``digits`` digits.
+    """
+    a = np.asarray(values, dtype=float)
+    return np.vectorize(lambda x: float(f"{x:.{digits}g}"), otypes=[float])(a) if a.size else a
+
+
 def _level_label(term: str, spin: int, spd: str, j: float) -> str:
     j_text = str(int(j)) if float(j).is_integer() else f"{round(2 * j)}/2"
     return f"{''.join(str(term).split())}_{spin}{str(spd).strip()}{j_text}"
@@ -385,8 +414,9 @@ def chianti_to_lamda(ion: ChiantiIon, e_max: float) -> tuple[LamdaData, dict]:
                         ion.name, c.partner, int((~good).sum()), ", ".join(f"{t:g}" for t in temps[~good]))
         up, low, factor, swaps = orient(c.lvl1[m], c.lvl2[m])
         info["swapped"][c.partner] = swaps
-        collisions.append(CollisionSet(c.partner, PARTNER_IDS[c.partner], temps[good], new[up], new[low],
-                                       rates[:, good] * factor[:, None], reference=c.reference))
+        collisions.append(CollisionSet(
+            c.partner, PARTNER_IDS[c.partner], temps[good], new[up], new[low],
+            round_significant(rates[:, good] * factor[:, None], SIGNIFICANT_DIGITS["rate"]), reference=c.reference))
     n_swapped = {k: len(v) for k, v in info["swapped"].items() if v}
 
     notes = []
@@ -407,9 +437,11 @@ def chianti_to_lamda(ion: ChiantiIon, e_max: float) -> tuple[LamdaData, dict]:
         level_quanta=[lab for lab, k in zip(ion.labels, keep) if k],
         line_up=new[line_up],
         line_low=new[line_low],
-        line_a=np.asarray(ion.avalue, dtype=float)[lines] * line_factor,
-        line_freq=C_ANGSTROM_GHZ / np.abs(ion.wvl[lines]),
-        line_eup=energy[line_up - 1] * C2,
+        line_a=np.where(line_factor == 1.0, np.asarray(ion.avalue, dtype=float)[lines],
+                        round_significant(np.asarray(ion.avalue, dtype=float)[lines] * line_factor,
+                                          SIGNIFICANT_DIGITS["a"])),
+        line_freq=round_significant(C_ANGSTROM_GHZ / np.abs(ion.wvl[lines]), SIGNIFICANT_DIGITS["freq"]),
+        line_eup=round_significant(energy[line_up - 1] * C2, SIGNIFICANT_DIGITS["eup"]),
         collisions=collisions,
         level_reference=ion.level_reference,
         notes=notes,
