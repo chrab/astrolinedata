@@ -219,13 +219,14 @@ def hitran_style_formula(slug: str) -> str:
     Parameters
     ----------
     slug : str
-        Iso slug, e.g. ``"12C-1H3-2H"``; a charge may be given as ``_p``/``_m`` or
-        ``+``/``-``.
+        Iso slug, e.g. ``"12C-1H3-2H"``; a charge may be given as ``_p``/``_m``
+        (``_p2`` for charge 2) or ``+``/``-``.
 
     Returns
     -------
     str
-        The formula, e.g. ``"12CH3D"``.
+        The formula, e.g. ``"12CH3D"``. A charge Z is written as Z signs up to 2
+        (``16O++``), as sign and number above (``56Fe+12``).
 
     Raises
     ------
@@ -246,6 +247,8 @@ def hitran_style_formula(slug: str) -> str:
         12C-1H3-2H   -> 12CH3D
         24Mg-1H      -> 24MgH
         14N-16O_p    -> 14N16O+
+        16O_p2       -> 16O++
+        56Fe_p12     -> 56Fe+12
     """
     body, charge = _split_charge(slug)
     out = []
@@ -258,7 +261,10 @@ def hitran_style_formula(slug: str) -> str:
             out.append(f"{_HYDROGEN_SYMBOLS[mass]}{count}")
         else:
             out.append(f"{mass}{element}{count}")
-    return "".join(out) + {"_p": "+", "_m": "-", "": ""}[charge]
+    if not charge:
+        return "".join(out)
+    sign, z = ("+" if charge[1] == "p" else "-"), int(charge[2:] or 1)
+    return "".join(out) + (sign * z if z <= 2 else f"{sign}{z}")
 
 
 def molecule_dirname(molecule: str) -> str:

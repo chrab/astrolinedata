@@ -2,6 +2,7 @@ import pytest
 
 from astrolinedata.species import (
     hitran_formula_to_slug,
+    hitran_style_formula,
     html_to_text,
     molecule_dirname,
     molecule_matches,
@@ -58,3 +59,12 @@ def test_compositions():
     assert slug_composition("29Si-16O") == formula_composition("SiO")
     assert slug_composition("SiO") is None and slug_composition("2") is None
     assert formula_composition("(12C)(16O)") is None
+
+
+@pytest.mark.parametrize("slug, formula", [
+    ("1H2-16O", "H216O"), ("14N-16O_p", "14N16O+"), ("16O_p2", "16O++"), ("56Fe_p12", "56Fe+12"),
+    ("12C4-1H_m", "12C4H-"),
+])
+def test_hitran_style_formula(slug, formula):
+    assert hitran_style_formula(slug) == formula
+
