@@ -202,8 +202,8 @@ def resolve(
         (``"28Si-16O"``). Default: the main isotopologue (HITRAN) or the first one
         listed in ``exomol.all`` (ExoMol).
     database : str or None, optional
-        ``"hitran"``, ``"exomol"``, ``"lamda"`` or ``"emaa"``. Default: guessed, see
-        Notes (only HITRAN or ExoMol; NLTE databases must be given).
+        ``"hitran"``, ``"exomol"``, ``"lamda"``, ``"emaa"`` or ``"chianti"``. Default:
+        guessed, see Notes (only HITRAN or ExoMol; NLTE databases must be given).
     dataset : str or None, optional
         Dataset name, e.g. ``"EBJT"``, ``"HITRAN2024"``, ``"oh2o@daniel"`` (LAMDA
         file) or ``"hfs"`` (EMAA transition type). Default: the recommended dataset
@@ -342,8 +342,8 @@ def download(
         Default: the main isotopologue (HITRAN) or the first listed one (ExoMol).
         Ignored if ``all_isotopologues`` is True.
     database : str or None, optional
-        ``"hitran"``, ``"exomol"``, ``"lamda"`` or ``"emaa"``. Default: guessed (see
-        :func:`resolve`; NLTE databases are never guessed).
+        ``"hitran"``, ``"exomol"``, ``"lamda"``, ``"emaa"`` or ``"chianti"``. Default:
+        guessed (see :func:`resolve`; NLTE databases are never guessed).
     dataset : str or None, optional
         Dataset name. Default: the recommended ExoMol dataset, the current HITRAN
         edition, or the only NLTE dataset. NLTE databases also accept ``"all"``: all
@@ -425,7 +425,7 @@ def download(
         if spin_isomer is not None:
             raise ValueError("a spin isomer needs an NLTE database: database='lamda' or 'emaa'")
         if dataset is not None and str(dataset).strip().lower() == "all":
-            raise ValueError("dataset='all' is only available for NLTE databases (lamda, emaa)")
+            raise ValueError("dataset='all' is only available for NLTE databases (lamda, emaa, chianti)")
     if nlte:
         if nu_range is not None or smin is not None:
             raise ValueError("a wavenumber range or intensity cutoff is not available for NLTE data")

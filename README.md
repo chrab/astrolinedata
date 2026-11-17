@@ -17,8 +17,8 @@ The data is meant for codes that do their own (LTE) calculations from ν, A, g�
 E″ and Q(T), e.g. ProDiMo. A Fortran reader module is included.
 
 It also fetches **NLTE data** (energy levels, Einstein A, collision rates) from
-**LAMDA** and **EMAA**, written in the LAMDA/RADEX format with references and metadata
-(see [NLTE data](#nlte-data-lamda-emaa)).
+**LAMDA** and **EMAA**, and converts atoms and ions from a local **CHIANTI** database,
+all written in the LAMDA/RADEX format with references and metadata.
 
 ## Installation
 
@@ -35,6 +35,8 @@ For the tests and the documentation install the `dev` extra (pytest, Sphinx):
 
 ExoMol support needs PyExoCross (`pip install "astrolinedata[exomol]"`) and `wget`.
 FITS output needs astropy (`pip install "astrolinedata[fits]"`).
+CHIANTI needs ChiantiPy (`pip install "astrolinedata[chianti]"`) and a local CHIANTI
+database (directory in `[chianti] xuvtop` or the environment variable `XUVTOP`).
 
 ## Command line
 
@@ -92,12 +94,14 @@ list: HITRAN with, ExoMol without natural abundance; files named `...__Smin1e-28
 The cutoff is at 296 K: it drops lines that are weak at room temperature but strong in
 hot gas.
 
-**NLTE data (LAMDA, EMAA)** are never guessed; give `--db lamda` or `--db emaa`:
+**NLTE data (LAMDA, EMAA, CHIANTI)** are never guessed; give `--db lamda`, `--db emaa`
+or `--db chianti`:
 
 ```bash
 astrolinedata download CO --db lamda                 # LAMDA co.dat
 astrolinedata download H2O --db emaa --isomer ortho  # spin isomer (or ortho-1H2-16O)
 astrolinedata download HCN --db emaa --dataset all   # all transition types: __rot, __hfs, __hfs-hot
+astrolinedata download "Ne III" --db chianti         # local CHIANTI database: e and H+ rates
 ```
 
 Output: `<output>/<db>/<molecule>/[<isomer>-]<iso_slug>__<dataset>.dat` (LAMDA format,
@@ -149,6 +153,11 @@ api_key = ""         # not needed for the current HITRAN line API
 
 [exomol]
 max_transitions = 1000000   # larger datasets need --allow-large; 0 = no limit
+
+[chianti]
+xuvtop = ""          # CHIANTI database; "" = environment variable XUVTOP
+e_max = 100000.0     # [K] highest level energy kept
+temperatures = [10.0, 100.0, 1000.0, 10000.0]   # [K] rate grid (default: 23 values, 10-30000 K)
 
 [output]
 format = "par"       # "par" (.par/.pf/.kv), "fits" (one .fits file) or "both"

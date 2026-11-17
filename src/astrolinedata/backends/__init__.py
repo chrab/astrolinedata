@@ -12,6 +12,9 @@ Each supported database is one subclass of :class:`~astrolinedata.backends.base.
   :class:`~astrolinedata.backends.nlte.NlteBackend`.
 * :class:`~astrolinedata.backends.emaa.EmaaBackend` (``"emaa"``): NLTE data from EMAA
   (Excitation of Molecules and Atoms for Astrophysics), same base class.
+* :class:`~astrolinedata.backends.chianti.ChiantiBackend` (``"chianti"``): NLTE data of
+  atoms and atomic ions from a local CHIANTI database (converted with ChiantiPy), same
+  base class.
 
 This package re-exports the backend classes, the exceptions and
 :class:`~astrolinedata.backends.base.UpdateInfo`, and provides :data:`BACKENDS` and
@@ -22,6 +25,7 @@ from __future__ import annotations
 
 from ..config import Config
 from .base import Backend, DatasetChoiceError, NotFoundError, TooLargeError, UpdateInfo
+from .chianti import ChiantiBackend
 from .emaa import EmaaBackend
 from .exomol import ExomolBackend
 from .hitran import HitranBackend
@@ -34,6 +38,7 @@ BACKENDS: dict[str, type[Backend]] = {
     "exomol": ExomolBackend,
     "lamda": LamdaBackend,
     "emaa": EmaaBackend,
+    "chianti": ChiantiBackend,
 }
 
 
@@ -44,7 +49,7 @@ def get_backend(database: str, config: Config) -> Backend:
     ----------
     database : str
         Database name, a key of :data:`BACKENDS` (``"hitran"``, ``"exomol"``,
-        ``"lamda"``, ``"emaa"``); case is ignored.
+        ``"lamda"``, ``"emaa"``, ``"chianti"``); case is ignored.
     config : Config
         Configuration passed to the backend (:class:`~astrolinedata.config.Config`).
 
@@ -71,4 +76,4 @@ def get_backend(database: str, config: Config) -> Backend:
     return cls(config)
 
 
-__all__ = ["BACKENDS", "Backend", "DatasetChoiceError", "EmaaBackend", "ExomolBackend", "HitranBackend", "LamdaBackend", "NotFoundError", "TooLargeError", "UpdateInfo", "get_backend"]
+__all__ = ["BACKENDS", "Backend", "ChiantiBackend", "DatasetChoiceError", "EmaaBackend", "ExomolBackend", "HitranBackend", "LamdaBackend", "NotFoundError", "TooLargeError", "UpdateInfo", "get_backend"]

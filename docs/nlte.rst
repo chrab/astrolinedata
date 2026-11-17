@@ -1,16 +1,19 @@
-NLTE data (LAMDA, EMAA)
-=======================
+NLTE data (LAMDA, EMAA, CHIANTI)
+================================
 
 Besides line lists, ``astrolinedata`` downloads data for non-LTE line radiative
 transfer: energy levels, Einstein A coefficients and collision rate coefficients, from
 
 * **LAMDA**, the Leiden Atomic and Molecular Database
-  (https://home.strw.leidenuniv.nl/~moldata/, database ``lamda``), and
+  (https://home.strw.leidenuniv.nl/~moldata/, database ``lamda``),
 * **EMAA**, Excitation of Molecules and Atoms for Astrophysics
-  (https://emaa.osug.fr, database ``emaa``).
+  (https://emaa.osug.fr, database ``emaa``), and
+* **CHIANTI**, atoms and atomic ions from a local CHIANTI database
+  (https://www.chiantidatabase.org, database ``chianti``; see :ref:`chianti` below).
 
-Both use the LAMDA/RADEX file format, and so does the output. NLTE databases are never
-guessed: give ``--db lamda`` or ``--db emaa`` (Python: ``database=``).
+LAMDA and EMAA use the LAMDA/RADEX file format; the output is in that format for all
+three. NLTE databases are never guessed: give ``--db lamda``, ``--db emaa`` or
+``--db chianti`` (Python: ``database=``).
 
 Downloading
 -----------
@@ -56,6 +59,64 @@ spin isomer. ``--all-isos`` includes all spin isomers.
 **Molecules.** Isotopologues are listed under their parent molecule, as for
 HITRAN/ExoMol: HDO under H2O, DCO+ under HCO+, H2D+ and D2H+ under H3+. LAMDA page
 names (``H2D+``) and EMAA names without isomer prefix are accepted as well.
+
+.. _chianti:
+
+CHIANTI (atoms and atomic ions)
+-------------------------------
+
+CHIANTI has energy levels, radiative data and electron and proton collision data for the
+ions of H to Zn. It is not downloaded: install the database once (about 1 GB, see the
+`CHIANTI user guide <https://www.chiantidatabase.org/chianti_user_guide.html>`_) and give
+its directory as ``[chianti] xuvtop`` in the configuration or in the environment
+variable ``XUVTOP``. The conversion needs ChiantiPy (``pip install
+"astrolinedata[chianti]"``); listing and searching do not.
+
+.. code-block:: bash
+
+   astrolinedata list chianti                    # all ions with level data
+   astrolinedata download "Ne III" --db chianti  # also Ne++, Ne_p2 or ne_3
+   astrolinedata download Si+ --db chianti
+
+An ion is named as for LAMDA (``Ne++``, ``C+``; from charge 3 on ExoMol's ``Fe_p12``),
+with the iso slug of the main isotope (``20Ne_p2``) and the CHIANTI name as dataset:
+``chianti/Ne_p2/20Ne_p2__ne_3.dat``. The ``[chianti]`` settings choose the content
+(:doc:`configuration`):
+
+- ``e_max`` [K]: only levels with E/k up to this value (default 10\ :sup:`5` K). The
+  levels are numbered 1..N in CHIANTI's order; the ``.json`` lists the CHIANTI number of
+  each level (``chianti.chianti_levels``).
+- ``temperatures`` [K]: the grid of the rate coefficients (default 10 K to 30 000 K).
+
+How the data are converted (the values are taken unchanged, except for the factor
+applied to transitions that are turned around, see the last item):
+
+- **Levels**: the observed energy; where CHIANTI has none, its theoretical energy, which
+  CHIANTI also uses for these wavelengths. Such levels are listed in a note in the file
+  and in ``chianti.theoretical_levels``. The quanta column is CHIANTI's label
+  (``2s2.2p4_3P2``).
+- **Lines**: all transitions between the kept levels; frequencies from CHIANTI's vacuum
+  wavelengths. Two-photon continua (H and He sequences) are left out.
+- **Collision partners**: electrons (``e``) and protons (``H+``), the de-excitation rate
+  coefficients computed by ChiantiPy from CHIANTI's fits. Temperatures at which a fit
+  gives a negative rate are left out (``chianti.dropped_temperatures``). Proton data
+  that are usable only above 10\ :sup:`4` K are dropped (``chianti.dropped_partners``).
+  For neutral gas, other partners (H, H\ :sub:`2`) must come from elsewhere.
+- **Transitions turned around.** CHIANTI numbers the levels by their theoretical energy
+  and always takes the higher-numbered level as the upper one. Where the observed
+  energies have another order (e.g. O II :sup:`2`\ D\ :sub:`3/2,5/2`, Fe II, Fe III),
+  that "upper" level has the lower energy. A LAMDA reader computes the reverse rate from
+  the energies in the file, so such a row would give both rates too large by
+  exp(\|ΔE\|/kT) (Fe III: up to 6400 K). These transitions are therefore written from
+  the level with the higher energy, and their rate coefficients and A values are
+  multiplied by g(lvl2)/g(lvl1). For the rates this is exact (the effective collision
+  strength is symmetric). Every such transition is listed in ``chianti.swapped`` (written
+  and CHIANTI level numbers, factor), and a note in the file gives their number.
+
+``astrolinedata updates`` reports local files converted from another CHIANTI version
+than the installed one (the CHIANTI website is not checked). References: Dere et al.
+1997 and Dufresne et al. 2024 (version 11), plus the CHIANTI references of each ion in
+the file.
 
 Output
 ------
@@ -119,7 +180,8 @@ isotopologue, ``spin_isomer``, mass, download date, references):
 - ``level_type``, ``level_reference``, ``dataset_doi``;
 - LAMDA: ``lamda`` (file, page, variant, comment on assumptions), the version is the
   file's ``Last-Modified`` date; EMAA: ``emaa`` (species, type, id, DOI id), the version
-  is the date of the transition type.
+  is the date of the transition type; CHIANTI: ``chianti`` (ion, settings, what was left
+  out), the version is the CHIANTI version.
 
 ``astrolinedata refs`` collects the references: Schöier et al. 2005 and van der Tak et
 al. 2020 (LAMDA), Faure et al. 2025 and the EMAA DOI (EMAA), the dataset DOIs and, for

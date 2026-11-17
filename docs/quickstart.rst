@@ -23,6 +23,7 @@ All high-level functions are available directly from the package (they are defin
    ald.download("CH3", "12C-1H3", numax=200, smin=1e-28, allow_large=True)  # and S(296 K) >= 1e-28
    ald.download("CO", database="lamda")             # NLTE data (LAMDA, EMAA): see nlte
    ald.download("H2O", database="emaa", spin_isomer="ortho")
+   ald.download("Ne++", database="chianti")         # local CHIANTI database (XUVTOP)
 
    ald.datasets("SiO")                              # {iso slug: [DatasetInfo, ...]}
    for meta in ald.local_species():                 # converted data on disk

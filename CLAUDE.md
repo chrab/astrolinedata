@@ -67,6 +67,8 @@ src/astrolinedata/
   backends/emaa.py  EMAA: species names parsed (ortho-H2[18O]); datasets = transition types
                     (rot, hfs, ...; archived: rot-<date>); undocumented JSON/POST interface;
                     BibTeX via Crossref (keys get a DOI hash); updates incl. /whatsnew
+  backends/chianti.py CHIANTI (local database, XUVTOP): atoms/ions -> LAMDA via ChiantiPy
+                    (extra "chianti"); chianti_to_lamda() is pure (tested without ChiantiPy)
   formats/lamda.py  LAMDA/RADEX files (NLTE: levels, A, collision rates): positional reader,
                     writer (EMAA-style "-- Ref:"), compare_lamda; design in docs/design_nlte.md
   metadata.py       .json and Fortran-friendly .kv files
@@ -164,6 +166,15 @@ docs/               Sphinx documentation (Read the Docs: .readthedocs.yaml, docs
   failed checksum check in astropy is only a warning.
 - The LINEDATA env has CFITSIO (conda-forge, with the Fortran wrappers); the Fortran FITS
   test finds it via `sys.prefix/lib` or `ASTROLINEDATA_CFITSIO_LIBDIR`.
+- **CHIANTI/ChiantiPy**: ChiantiPy reads `XUVTOP` once, at import (`ChiantiPy.tools.data`
+  loads masterlist, ip, abundances), so the backend sets it before the first import and
+  refuses a second database in the same process. `ecm = -1` = no observed energy
+  (`ecmth` used); negative `.wgfa` wavelength = from theoretical energies, 0 = two-photon.
+  CHIANTI numbers levels by theoretical energy, so `lvl2` can lie below `lvl1` in
+  observed energy (O II, Fe II/III): such transitions are turned around, A and rates
+  times g(lvl2)/g(lvl1), each listed in `chianti.swapped` (decided 2026-11-17). `tests/conftest.py` removes
+  `XUVTOP`; `test_real_chianti_ne3` uses the user's database if set at collection time.
+  Importing ChiantiPy also imports matplotlib (MPLCONFIGDIR warnings in the sandbox).
 - Inside the Claude Code sandbox, pyarrow prints harmless `sysctlbyname ... Operation not
   permitted` lines, and writing into the conda env (pip/poetry install) needs the sandbox
   disabled.

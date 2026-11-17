@@ -59,7 +59,7 @@ def _no_network(request, monkeypatch):
 @pytest.fixture(autouse=True)
 def _isolated_environment(monkeypatch, tmp_path):
     """Never read the user's config or write into the user's directories."""
-    for var in ("ASTROLINEDATA_CONFIG", "ASTROLINEDATA_CACHE_DIR", "ASTROLINEDATA_OUTPUT_DIR"):
+    for var in ("ASTROLINEDATA_CONFIG", "ASTROLINEDATA_CACHE_DIR", "ASTROLINEDATA_OUTPUT_DIR", "XUVTOP"):
         monkeypatch.delenv(var, raising=False)
     monkeypatch.setattr("astrolinedata.config.USER_CONFIG_PATH", tmp_path / "no-user-config.toml")
     monkeypatch.chdir(tmp_path)

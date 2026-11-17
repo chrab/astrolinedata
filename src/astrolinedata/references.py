@@ -143,6 +143,35 @@ REFERENCES: dict[str, dict] = {
   doi          = {10.17178/EMAA},
 }""",
     },
+    "Dere1997": {
+        "doi": "10.1051/aas:1997368",
+        "note": "CHIANTI database (original paper)",
+        "bibtex": """@article{Dere1997,
+  author  = {Dere, K. P. and Landi, E. and Mason, H. E. and Monsignori Fossi, B. C.
+             and Young, P. R.},
+  title   = {{CHIANTI - an atomic database for emission lines}},
+  journal = {Astronomy and Astrophysics Supplement Series},
+  volume  = {125},
+  pages   = {149},
+  year    = {1997},
+  doi     = {10.1051/aas:1997368},
+}""",
+    },
+    "Dufresne2024": {
+        "doi": "10.3847/1538-4357/ad6765",
+        "note": "CHIANTI database, version 11",
+        "bibtex": """@article{Dufresne2024,
+  author  = {Dufresne, R. P. and Del Zanna, G. and Young, P. R. and Dere, K. P.
+             and Deliporanidou, E. and Barnes, W. T. and Landi, E.},
+  title   = {{CHIANTI---An Atomic Database for Emission Lines---Paper. XVIII. Version 11,
+             Advanced Ionization Equilibrium Models: Density and Charge Transfer Effects}},
+  journal = {The Astrophysical Journal},
+  volume  = {974},
+  pages   = {71},
+  year    = {2024},
+  doi     = {10.3847/1538-4357/ad6765},
+}""",
+    },
 }
 
 

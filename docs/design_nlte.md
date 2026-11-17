@@ -1,4 +1,4 @@
-# NLTE data: LAMDA and EMAA (design)
+# NLTE data: LAMDA, EMAA and CHIANTI (design)
 
 Status (2026-11-15): implemented as designed here, in four steps:
 
@@ -472,3 +472,45 @@ Decided on 2026-11-15:
 5. **Original file**: kept only in the download cache.
 6. **Later**: a level cut by E_max, FITS output, a Fortran reader, and combining sources
    (e.g. EMAA rates with HITRAN lines). Not part of this step.
+
+## 4. CHIANTI backend
+
+Added 2026-11-17 (`backends/chianti.py`), from ProDiMo's `data/chianti/chianti_to_lamda.py`
+(W.-F. Thi 2023, C. Rab 2026). Findings on the files and ChiantiPy: `docs/sources.md`,
+CHIANTI.
+
+- **Source**: a local CHIANTI database (`[chianti] xuvtop` or `XUVTOP`); nothing is
+  downloaded, `download()` only checks the ion's files. ChiantiPy (extra `chianti`) is
+  needed only for the conversion; the catalogue reads `masterlist.ions` and `VERSION`.
+- **Identity**: molecule as in the LAMDA table (`C+`, `O++`), from charge 3 on ExoMol's
+  `Fe_p12` (a `Fe12+` would read as a cluster Fe₁₂ with charge 1); iso slug of the main
+  isotope (`20Ne_p2`); dataset = CHIANTI name (`ne_3`), so the file is
+  `chianti/Ne_p2/20Ne_p2__ne_3.dat`. Requests accept `Ne++`, `Ne_p2`, `Ne III`, `NeIII`,
+  `ne_3`; lookup is case-sensitive for formulas (`CO` is not cobalt).
+- **Mass**: IUPAC 2021 standard atomic weight (abridged), not mendeleev.
+- **Conversion** (`chianti_to_lamda`, a pure function of a `ChiantiIon`, so it is tested
+  without ChiantiPy):
+  - levels: observed energy, else theoretical (no gaps in the numbering; the old script
+    dropped unobserved levels without renumbering, which gave invalid files);
+    `e_max` [K] cut, kept levels renumbered in CHIANTI order; CHIANTI numbers in the
+    `.json`; quanta = `<configuration>_<2S+1><L><J>`;
+  - lines between kept levels, two-photon entries (wvl 0) dropped; ν from |wvl|;
+  - e and H⁺ de-excitation rates at `[chianti] temperatures`; temperatures with a
+    negative rate (among the written transitions) are left out; a partner without any
+    temperature below 1e4 K is dropped (as in the script);
+  - inverted pairs: CHIANTI numbers levels by theoretical energy and takes `lvl2` as
+    upper, so `lvl2` can lie below `lvl1` in observed energy. Copied as they are, such
+    a row is an excitation rate without the Boltzmann factor, and a LAMDA reader makes
+    both directions too large by exp(|ΔE|/kT) (Fe III: ΔE/k up to 6400 K). **Decided
+    2026-11-17**: turn them around (upper = `lvl1`) and multiply the rate and A by
+    g(lvl2)/g(lvl1); exact for the rates (Υ symmetric), for A it assumes CHIANTI's line
+    strength holds for the observed direction (one O II line below 1e5 K). Every swap
+    is listed in the `.json` (`chianti.swapped`: written and CHIANTI levels, factor),
+    and a note in the `.dat` gives the counts. This is the one place where CHIANTI
+    values are changed (by an exact factor).
+- **Updates**: installed `VERSION` vs `database_version` of the local files; the website
+  is not checked (no machine-readable release information, and a new release must be
+  installed by hand anyway).
+- **Not done**: H and H₂ collisions (not in CHIANTI; ProDiMo's `*_plusH.dat` files add
+  them by hand), keeping only observed levels (would need renumbering of all
+  transitions; the theoretical energies are what CHIANTI uses itself).

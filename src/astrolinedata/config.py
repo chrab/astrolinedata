@@ -13,6 +13,9 @@ Settings are read in this order, later sources overriding earlier ones:
 6. the environment variables ``ASTROLINEDATA_CACHE_DIR``,
    ``ASTROLINEDATA_OUTPUT_DIR`` and ``HITRAN_API_KEY``
 
+The CHIANTI database directory comes from ``[chianti] xuvtop`` or, if that is empty,
+from the environment variable ``XUVTOP`` (the variable ChiantiPy uses).
+
 Unknown sections or keys in a file are an error. Example file::
 
     [paths]
@@ -30,6 +33,11 @@ Unknown sections or keys in a file are an error. Example file::
 
     [exomol]
     max_transitions = 1000000   # larger datasets need allow_large; 0 = no limit
+
+    [chianti]
+    xuvtop = ""           # CHIANTI database directory; "" = environment variable XUVTOP
+    e_max = 100000.0      # highest level energy to keep [K]
+    temperatures = [10.0, 100.0, 1000.0, 10000.0]   # rate-coefficient grid [K]
 
     [output]
     format = "par"        # "par", "fits" or "both"
@@ -59,6 +67,18 @@ USER_CONFIG_PATH = Path("~/.config/astrolinedata/config.toml")
 #: Name of the project config file, read from the current working directory.
 PROJECT_CONFIG_NAME = "astrolinedata.toml"
 
+#: Environment variable with the CHIANTI database directory, used if ``[chianti] xuvtop``
+#: is empty (the variable ChiantiPy reads).
+ENV_XUVTOP = "XUVTOP"
+
+#: Default temperature grid [K] of the CHIANTI rate coefficients (``[chianti] temperatures``).
+#:
+#: :meta hide-value:
+DEFAULT_CHIANTI_TEMPERATURES = (
+    10.0, 20.0, 30.0, 50.0, 75.0, 100.0, 200.0, 300.0, 400.0, 500.0, 750.0, 1000.0, 1500.0,
+    2000.0, 3000.0, 4000.0, 5000.0, 7500.0, 10000.0, 15000.0, 20000.0, 25000.0, 30000.0,
+)
+
 #: Allowed values of ``[hitran] q_source``: ``"hapi"`` (TIPS_2025 via HAPI) or ``"qfile"``
 #: (the HITRAN ``q<N>.txt`` files).
 Q_SOURCES = ("hapi", "qfile")
@@ -77,6 +97,9 @@ _KEYS = {
     ("hitran", "q_source"): "hitran_q_source",
     ("hitran", "api_key"): "hitran_api_key",
     ("exomol", "max_transitions"): "exomol_max_transitions",
+    ("chianti", "xuvtop"): "chianti_xuvtop",
+    ("chianti", "e_max"): "chianti_e_max",
+    ("chianti", "temperatures"): "chianti_temperatures",
     ("output", "format"): "output_format",
     ("logging", "verbose"): "verbose",
 }
@@ -117,6 +140,16 @@ class Config:
         Largest number of transitions an ExoMol download may have without
         ``allow_large`` (``[exomol] max_transitions``); 0 means no limit.
         Default: 100 000 000.
+    chianti_xuvtop : pathlib.Path or None
+        Directory of the CHIANTI database (``[chianti] xuvtop``). Default: None, the
+        environment variable ``XUVTOP`` (:data:`ENV_XUVTOP`); see :meth:`xuvtop`.
+    chianti_e_max : float
+        Highest level energy E/k [K] kept when converting CHIANTI data
+        (``[chianti] e_max``). Default: 1e5.
+    chianti_temperatures : list of float
+        Temperatures [K] at which the CHIANTI rate coefficients are computed, increasing
+        (``[chianti] temperatures``). Default: :data:`DEFAULT_CHIANTI_TEMPERATURES`
+        (10 K to 30 000 K).
     output_format : str
         Output format, one of :data:`OUTPUT_FORMATS` (``[output] format``).
         Default: ``"par"``.
@@ -140,6 +173,9 @@ class Config:
     hitran_q_source: str = "hapi"
     hitran_api_key: str | None = None
     exomol_max_transitions: int = 1_000_000
+    chianti_xuvtop: Path | None = None
+    chianti_e_max: float = 1e5
+    chianti_temperatures: list[float] = field(default_factory=lambda: list(DEFAULT_CHIANTI_TEMPERATURES))
     output_format: str = "par"
     verbose: bool = False
     # config files that were read, in order (documented in the class docstring)
@@ -149,6 +185,12 @@ class Config:
         """Expand the directories and validate the values."""
         self.cache_dir = Path(self.cache_dir).expanduser()
         self.output_dir = Path(self.output_dir).expanduser()
+        if self.chianti_xuvtop in ("", None):
+            self.chianti_xuvtop = None
+        else:
+            self.chianti_xuvtop = Path(self.chianti_xuvtop).expanduser()
+        self.chianti_temperatures = [float(t) for t in self.chianti_temperatures]
+        self.chianti_e_max = float(self.chianti_e_max)
         self.validate()
 
     def validate(self) -> None:
@@ -160,7 +202,8 @@ class Config:
             If ``hitran_q_source`` is not in :data:`Q_SOURCES`, ``output_format`` is not
             in :data:`OUTPUT_FORMATS`, or the partition-function grid does not satisfy
             ``0 < pf_tmin <= pf_tmax`` and ``pf_tstep > 0``, or
-            ``exomol_max_transitions`` is negative.
+            ``exomol_max_transitions`` is negative, ``chianti_e_max`` is not positive, or
+            ``chianti_temperatures`` is empty, not positive or not increasing.
         """
         if self.hitran_q_source not in Q_SOURCES:
             raise ValueError(
@@ -179,6 +222,26 @@ class Config:
             raise ValueError(
                 f"exomol.max_transitions must be an integer >= 0, not {self.exomol_max_transitions!r}"
             )
+        if not self.chianti_e_max > 0:
+            raise ValueError(f"chianti.e_max must be > 0 [K], not {self.chianti_e_max!r}")
+        temps = self.chianti_temperatures
+        if not temps or temps[0] <= 0 or any(b <= a for a, b in zip(temps, temps[1:])):
+            raise ValueError(f"chianti.temperatures must be positive and increasing [K], not {temps!r}")
+
+    def xuvtop(self) -> Path | None:
+        """Return the CHIANTI database directory.
+
+        Returns
+        -------
+        pathlib.Path or None
+            ``chianti_xuvtop`` if set, else the environment variable ``XUVTOP``
+            (:data:`ENV_XUVTOP`, ``~`` expanded), else None. Whether the directory exists
+            is not checked here.
+        """
+        if self.chianti_xuvtop is not None:
+            return self.chianti_xuvtop
+        env = os.environ.get(ENV_XUVTOP, "").strip()
+        return Path(env).expanduser() if env else None
 
     def cache_for(self, database: str) -> Path:
         """Return the raw-data cache directory of one database.
@@ -247,6 +310,10 @@ class Config:
             f'api_key = "{key}"\n\n'
             "[exomol]\n"
             f"max_transitions = {self.exomol_max_transitions}\n\n"
+            "[chianti]\n"
+            f'xuvtop = "{self.chianti_xuvtop or ""}"\n'
+            f"e_max = {self.chianti_e_max}\n"
+            f"temperatures = [{', '.join(str(t) for t in self.chianti_temperatures)}]\n\n"
             "[output]\n"
             f'format = "{self.output_format}"\n\n'
             "[logging]\n"

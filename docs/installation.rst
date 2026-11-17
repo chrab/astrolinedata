@@ -12,6 +12,7 @@ astrolinedata is not on PyPI yet; install it from the Git repository:
    pip install -e .                  # HITRAN only
    pip install -e ".[exomol]"        # + ExoMol (PyExoCross)
    pip install -e ".[fits]"          # + FITS output (astropy)
+   pip install -e ".[chianti]"       # + CHIANTI conversion (ChiantiPy)
    pip install -e ".[exomol,fits]"   # everything
    pip install -e ".[dev]"           # + pytest and Sphinx (tests, documentation)
 
@@ -37,6 +38,9 @@ Optional requirements
    * - Fortran FITS reader
      - CFITSIO with the Fortran wrappers (link with ``-lcfitsio``), e.g. the
        conda-forge ``cfitsio`` package
+   * - CHIANTI
+     - ``ChiantiPy`` (extra ``chianti``) for the conversion, and a local CHIANTI database
+       (directory in ``[chianti] xuvtop`` or the environment variable ``XUVTOP``)
    * - Tests
      - ``pytest`` (extra ``dev``)
    * - Building the documentation

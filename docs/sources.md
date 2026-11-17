@@ -342,6 +342,40 @@ Bacmann & Jacquot 2025, A&A 700, A266, doi:10.1051/0004-6361/202554403 (not loca
 - No documented API; the pages use `/API/details/getColliders/<id>` (JSON) and a form
   POST for the download. Details in `docs/design_nlte.md` §1.3.
 
+## CHIANTI
+
+Local database (version 11.0.2 checked, read with ChiantiPy 0.16.1); user guide
+<https://www.chiantidatabase.org/chianti_user_guide.html>. Database papers: Dere et al.
+1997, A&AS 125, 149, doi:10.1051/aas:1997368; version 11: Dufresne et al. 2024, ApJ 974,
+71, doi:10.3847/1538-4357/ad6765 (not local). Facts found in the files and in ChiantiPy
+(2026-11-17):
+
+- Layout: `$XUVTOP/VERSION`, `masterlist/masterlist.ions` (285 entries: `ne_3` = Ne III;
+  `fe_13d` = dielectronic, not an ion), `<el>/<ion>/<ion>.elvlc` (levels), `.wgfa`
+  (lines), `.scups` (electron collisions, Burgess-Tully fits), `.psplups` (protons).
+  Some masterlist ions have no `.elvlc` (Ar II: only ionisation/recombination data).
+- `.elvlc`: `ecm` = observed energy [cm⁻¹], **-1 if not observed** (16 of 86 Ne III
+  levels); `ecmth` = theoretical energy. Levels are numbered by CHIANTI, not strictly by
+  energy (mixing ecm and ecmth makes the order non-monotonic).
+- `.wgfa`: wavelengths in Å, **vacuum** (Ne III 3869.85 Å); positive = from observed
+  energies, **negative = from theoretical energies** (both agree with the energy
+  differences to 2e-6). **Wavelength 0 = two-photon continuum** (H I, He I, He II).
+- Rates: ChiantiPy `ion.upsilonDescale(prot=0|1)` gives `Upsilon`/`PUpsilon` with
+  `dexRate` (de-excitation lvl2 → lvl1 [cm³ s⁻¹], shape (ntrans, ntemp)). The fits can
+  give **negative rates outside their range**: often at low T for protons (all
+  T < 7500 K for Si II), sometimes for electrons (C I, C II, O II, S II, Fe II).
+- **CHIANTI numbers the levels by their theoretical energy.** Where the observed
+  energies have another order, the "upper" level `lvl2` lies below `lvl1` (O II:
+  2D3/2 is level 2, 2D5/2 level 3, but observed 2D5/2 is 20 cm⁻¹ lower). ChiantiPy always
+  treats `lvl2` as upper: `dexRate = 8.63e-6 Υ / (g(lvl2) √T)`, `exRate` with
+  `exp(-|ΔE|/kT)`. With e_max = 1e5 K: C I 2, O II 1 line + 2, Fe II 13 (ΔE/k up to
+  1700 K), Fe III 28 (up to 6400 K) electron transitions. All levels: O II 31 lines and
+  613 transitions.
+- **ChiantiPy reads `XUVTOP` once, at import** (`ChiantiPy.tools.data` loads masterlist,
+  ionisation potentials, abundances); per-ion files are found via `os.environ["XUVTOP"]`.
+  It has no atomic masses (the old script used mendeleev; we use IUPAC standard atomic
+  weights, `species.STANDARD_ATOMIC_WEIGHT`).
+
 ## Open points found while writing these notes
 
 - **ExoMol Q(T) source (resolved 2026-11-15).** The code now uses the dataset's own `.pf`

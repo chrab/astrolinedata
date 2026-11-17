@@ -12,6 +12,9 @@ Settings are read in this order, later sources overriding earlier ones:
 6. the environment variables ``ASTROLINEDATA_CACHE_DIR``, ``ASTROLINEDATA_OUTPUT_DIR``
    and ``HITRAN_API_KEY``
 
+The CHIANTI database directory is ``[chianti] xuvtop`` or, if that is empty, the
+environment variable ``XUVTOP`` (the one ChiantiPy uses).
+
 ``astrolinedata config`` prints the effective configuration, ``astrolinedata config
 --init`` writes a template file.
 
@@ -36,6 +39,13 @@ Configuration file
    [exomol]
    max_transitions = 1000000   # larger datasets need --allow-large; 0 = no limit
 
+   [chianti]
+   xuvtop = ""        # CHIANTI database directory; "" = environment variable XUVTOP
+   e_max = 100000.0   # [K] highest level energy E/k to keep
+   temperatures = [10.0, 20.0, 30.0, 50.0, 75.0, 100.0, 200.0, 300.0, 400.0, 500.0, 750.0,
+                   1000.0, 1500.0, 2000.0, 3000.0, 4000.0, 5000.0, 7500.0, 10000.0,
+                   15000.0, 20000.0, 25000.0, 30000.0]   # [K] rate-coefficient grid
+
    [output]
    format = "par"     # "par" (.par/.pf/.kv), "fits" (one .fits file) or "both"
 
@@ -46,6 +56,11 @@ Some ExoMol datasets are huge (CH\ :sub:`3` AYYJ: 2 billion transitions, 18 GB t
 download, about 330 GB as ``.par``). Before downloading, the number of transitions is
 read from the dataset's ``.def.json``; above ``max_transitions`` the download stops with
 the expected size. ``--allow-large`` (Python: ``allow_large=True``) downloads it anyway.
+
+The ``[chianti]`` settings apply when CHIANTI data are converted (:ref:`chianti`):
+levels above ``e_max`` are left out, and the rate coefficients are computed at
+``temperatures`` (increasing). Changing them changes the content of the files, not their
+names; the ``.json`` records the values used.
 
 The partition-function grid is cut to the temperature range of the source: for HITRAN
 the range of TIPS for that isotopologue, for ExoMol the range of the dataset's ``.pf``

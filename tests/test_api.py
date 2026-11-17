@@ -56,7 +56,8 @@ def test_search(seeded_cache):
     assert (hit.molecule, hit.dataset, hit.extra["recommended"]) == ("SiO", "EBJT", False)
     (co,) = ald.search("13C-16O", "hitran", config=seeded_cache)["hitran"]
     assert co.local_iso_id == 2
-    assert ald.search("99Si-16O", config=seeded_cache) == {"hitran": [], "exomol": [], "lamda": [], "emaa": []}
+    assert ald.search("99Si-16O", config=seeded_cache) == {"hitran": [], "exomol": [], "lamda": [], "emaa": [],
+                                                            "chianti": []}
 
 
 def _fake_fetch(monkeypatch):

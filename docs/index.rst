@@ -20,8 +20,9 @@ Q(T), e.g. `ProDiMo <https://prodimo.iwf.oeaw.ac.at>`_. Fortran reader modules f
 formats are included.
 
 It also fetches NLTE data (energy levels, Einstein A, collision rates) from `LAMDA
-<https://home.strw.leidenuniv.nl/~moldata/>`_ and `EMAA <https://emaa.osug.fr>`_, in the
-LAMDA/RADEX format with references and metadata (:doc:`nlte`).
+<https://home.strw.leidenuniv.nl/~moldata/>`_ and `EMAA <https://emaa.osug.fr>`_, and
+converts atoms and ions from a local `CHIANTI <https://www.chiantidatabase.org>`_
+database, all in the LAMDA/RADEX format with references and metadata (:doc:`nlte`).
 
 .. code-block:: python
 

@@ -33,3 +33,8 @@ EMAA
 ----
 
 .. automodule:: astrolinedata.backends.emaa
+
+CHIANTI
+-------
+
+.. automodule:: astrolinedata.backends.chianti
