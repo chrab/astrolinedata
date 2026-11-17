@@ -777,12 +777,13 @@ class ChiantiBackend(NlteBackend):
         ion = read_chianti_ion(iso.dataset, temps, xuvtop, self.log_path(f"convert_{iso.dataset}"))
         data, info = chianti_to_lamda(ion, e_max)
         chiantipy = _chiantipy_version()
-        data.source = (f"CHIANTI {ion.version} ({xuvtop}), ion {ion.name}, read with ChiantiPy {chiantipy}; "
+        # no local paths in the output: the files may be passed on
+        data.source = (f"CHIANTI {ion.version}, ion {ion.name}, read with ChiantiPy {chiantipy}; "
                        f"levels up to E/k = {e_max:g} K")
         iso = replace(iso, version=ion.version)
         extra = {
             "chianti": {"ion": ion.name, "spectroscopic": f"{ion.element} {roman(ion.stage)}", "version": ion.version,
-                        "xuvtop": str(xuvtop), "chiantipy_version": chiantipy, "e_max": e_max,
+                        "chiantipy_version": chiantipy, "e_max": e_max,
                         "temperatures": [float(t) for t in temps], **info},
         }
         return self._write_nlte(iso, data, extra)

@@ -246,7 +246,11 @@ def test_convert(backend, fake_reader, xuvtop):
     kv = read_kv(js.with_suffix(".kv"))
     assert kv["database"] == "chianti" and kv["partners"] == "e"
     data = read_lamda(js.with_suffix(".dat"))
-    assert data.source.startswith("CHIANTI 11.0.2 (") and "levels up to E/k = 50000 K" in data.source
+    assert data.source == "CHIANTI 11.0.2, ion ne_3, read with ChiantiPy " + str(chianti_mod._chiantipy_version()) \
+        + "; levels up to E/k = 50000 K"
+    # no local paths in the output files (they may be passed on)
+    for ext in ("dat", "json", "kv"):
+        assert str(xuvtop) not in js.with_suffix(f".{ext}").read_text()
     assert data.collisions[0].text.startswith("4 Ne++ + e -- Ref: CHIANTI 11.0.2: e ref")
 
 

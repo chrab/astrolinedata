@@ -508,6 +508,8 @@ CHIANTI.
     is listed in the `.json` (`chianti.swapped`: written and CHIANTI levels, factor),
     and a note in the `.dat` gives the counts. This is the one place where CHIANTI
     values are changed (by an exact factor).
+- **Output**: no local paths in the files: `!SOURCE:` and `.json` name only the CHIANTI
+  and ChiantiPy versions.
 - **Updates**: installed `VERSION` vs `database_version` of the local files; the website
   is not checked (no machine-readable release information, and a new release must be
   installed by hand anyway).

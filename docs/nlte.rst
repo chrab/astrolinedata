@@ -113,6 +113,9 @@ applied to transitions that are turned around, see the last item):
   strength is symmetric). Every such transition is listed in ``chianti.swapped`` (written
   and CHIANTI level numbers, factor), and a note in the file gives their number.
 
+The ``!SOURCE:`` line and the ``.json`` give the CHIANTI and ChiantiPy versions, not the
+local path of the database.
+
 ``astrolinedata updates`` reports local files converted from another CHIANTI version
 than the installed one (the CHIANTI website is not checked). References: Dere et al.
 1997 and Dufresne et al. 2024 (version 11), plus the CHIANTI references of each ion in
