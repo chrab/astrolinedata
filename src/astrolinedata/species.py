@@ -21,9 +21,23 @@ from dataclasses import dataclass, field
 #:
 #: :meta hide-value:
 DEFAULT_MASS_NUMBER = {
-    "H": 1, "He": 4, "Li": 7, "B": 11, "C": 12, "N": 14, "O": 16, "F": 19,
-    "Na": 23, "Mg": 24, "Al": 27, "Si": 28, "P": 31, "S": 32, "Cl": 35, "K": 39,
-    "Ca": 40, "Ti": 48, "V": 51, "Cr": 52, "Fe": 56, "Ge": 74, "Br": 79, "I": 127,
+    "H": 1, "He": 4, "Li": 7, "Be": 9, "B": 11, "C": 12, "N": 14, "O": 16, "F": 19,
+    "Ne": 20, "Na": 23, "Mg": 24, "Al": 27, "Si": 28, "P": 31, "S": 32, "Cl": 35, "Ar": 40,
+    "K": 39, "Ca": 40, "Sc": 45, "Ti": 48, "V": 51, "Cr": 52, "Mn": 55, "Fe": 56, "Co": 59,
+    "Ni": 58, "Cu": 63, "Zn": 64, "Ge": 74, "Br": 79, "I": 127,
+}
+
+#: Standard atomic weight [Da] of the elements H to Zn (Z = 1-30, all elements in
+#: CHIANTI): the abridged values of IUPAC 2021 (Prohaska et al. 2022, Pure Appl. Chem.
+#: 94, 573, Table 2; for elements with an interval, the conventional value).
+#:
+#: :meta hide-value:
+STANDARD_ATOMIC_WEIGHT = {
+    "H": 1.008, "He": 4.0026, "Li": 6.94, "Be": 9.0122, "B": 10.81, "C": 12.011,
+    "N": 14.007, "O": 15.999, "F": 18.998, "Ne": 20.180, "Na": 22.990, "Mg": 24.305,
+    "Al": 26.982, "Si": 28.085, "P": 30.974, "S": 32.06, "Cl": 35.45, "Ar": 39.95,
+    "K": 39.098, "Ca": 40.078, "Sc": 44.956, "Ti": 47.867, "V": 50.942, "Cr": 51.996,
+    "Mn": 54.938, "Fe": 55.845, "Co": 58.933, "Ni": 58.693, "Cu": 63.546, "Zn": 65.38,
 }
 # Isotope symbols written as their own element in HITRAN formulas
 _ISOTOPE_SYMBOLS = {"D": ("H", 2), "T": ("H", 3)}

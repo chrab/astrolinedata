@@ -1,6 +1,8 @@
 import pytest
 
 from astrolinedata.species import (
+    DEFAULT_MASS_NUMBER,
+    STANDARD_ATOMIC_WEIGHT,
     hitran_formula_to_slug,
     hitran_style_formula,
     html_to_text,
@@ -68,3 +70,8 @@ def test_compositions():
 def test_hitran_style_formula(slug, formula):
     assert hitran_style_formula(slug) == formula
 
+
+def test_standard_atomic_weights():
+    assert len(STANDARD_ATOMIC_WEIGHT) == 30 and set(STANDARD_ATOMIC_WEIGHT) <= set(DEFAULT_MASS_NUMBER)
+    assert STANDARD_ATOMIC_WEIGHT["Ne"] == 20.180 and STANDARD_ATOMIC_WEIGHT["Fe"] == 55.845
+    assert (DEFAULT_MASS_NUMBER["Ne"], DEFAULT_MASS_NUMBER["Ar"], DEFAULT_MASS_NUMBER["Ni"]) == (20, 40, 58)
