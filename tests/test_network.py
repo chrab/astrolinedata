@@ -6,6 +6,8 @@ import json
 import numpy as np
 import pytest
 
+import pylamda
+
 import astrolinedata as ald
 from astrolinedata.formats import check_par, read_par, read_pf
 
@@ -87,7 +89,7 @@ def test_lamda_download_and_convert(config):
     (meta_path,) = ald.download("HCO+", database="lamda", config=config)
     meta = json.loads(meta_path.read_text())
     assert meta["kind"] == "nlte" and meta["n_levels"] > 10 and meta["database_version"]
-    data = ald.read_lamda(meta_path.with_suffix(".dat"))
+    data = pylamda.read(meta_path.with_suffix(".dat"))
     assert data.partners and data.n_lines == meta["n_lines"]
     assert isinstance(ald.check_updates("lamda", config=config), list)
 
@@ -99,5 +101,5 @@ def test_emaa_download_and_convert(config):
     assert meta["kind"] == "nlte" and meta["emaa"]["type"] == "Rotation" and meta["database_version"]
     assert set(p["name"] for p in meta["collision_partners"]) <= {"p-H2", "o-H2", "H", "He", "e", "H2", "H+"}
     assert any(r["key"].startswith("EMAA_CO_Rotation_") for r in meta["references"])
-    assert ald.read_lamda(meta_path.with_suffix(".dat")).n_levels == meta["n_levels"]
+    assert pylamda.read(meta_path.with_suffix(".dat")).n_levels == meta["n_levels"]
     assert isinstance(ald.check_updates("emaa", config=config), list)

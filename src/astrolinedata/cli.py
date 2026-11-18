@@ -19,7 +19,7 @@ The CLI is a thin layer over :mod:`astrolinedata.api`. Sub-commands:
     (:func:`~astrolinedata.api.export_references`).
 ``compare``
     Compare two LAMDA/RADEX files (NLTE data) and print what differs
-    (:func:`~astrolinedata.formats.lamda.compare_lamda`).
+    (``pylamda.compare``).
 ``cache-clear``
     Delete the raw-data cache of a database (:func:`~astrolinedata.api.clear_cache`).
 ``fortran``
@@ -180,7 +180,7 @@ def cmd_compare(args, cfg: Config) -> int:
     """
     import json
 
-    from .formats.lamda import compare_lamda
+    from pylamda import compare as compare_lamda
 
     try:
         diff = compare_lamda(args.a, args.b, match=args.match, rtol=args.rtol, atol=args.atol)

@@ -10,7 +10,9 @@ The package namespace re-exports the high-level functions of
 :mod:`astrolinedata.api`, the configuration (:class:`~astrolinedata.config.Config`,
 :func:`~astrolinedata.config.load_config`), the :class:`~astrolinedata.species.Isotopologue`
 class and the FITS functions :func:`~astrolinedata.formats.fits.read_fits` and
-:func:`~astrolinedata.formats.fits.fits_to_par`.
+:func:`~astrolinedata.formats.fits.fits_to_par`. LAMDA files (NLTE data) are read,
+written and compared with pylamda (``pylamda.read``, ``pylamda.write``,
+``pylamda.compare``).
 
 Examples
 --------
@@ -40,7 +42,6 @@ from .api import (
 )
 from .config import Config, load_config
 from .formats.fits import fits_to_par, read_fits
-from .formats.lamda import compare_lamda, read_lamda, write_lamda
 from .species import Isotopologue
 
 __all__ = [
@@ -51,7 +52,6 @@ __all__ = [
     "backend",
     "check_updates",
     "clear_cache",
-    "compare_lamda",
     "datasets",
     "download",
     "export_references",
@@ -60,9 +60,7 @@ __all__ = [
     "load_config",
     "local_species",
     "read_fits",
-    "read_lamda",
     "resolve",
     "search",
     "write_fortran_module",
-    "write_lamda",
 ]

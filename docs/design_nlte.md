@@ -1,5 +1,15 @@
 # NLTE data: LAMDA, EMAA and CHIANTI (design)
 
+Status (2026-11-18): the code for LAMDA files (`formats/lamda.py`, section 2.1: reader,
+writer, comparison, `add_partner`) moved to pylamda (https://github.com/chrab/pylamda);
+astrolinedata uses pylamda directly. pylamda reads partners by ID only (no
+`partners="auto"|"name"`). The LAMDA format is followed strictly: neither package
+supports water or CO as collision partner; a file with partners outside the format
+(pylamda checks C01, C03, C11) is not supported, and astrolinedata refuses it
+(`backends/nlte.check_supported`) instead of dropping blocks. The EMAA download still
+requests only the standard partners. The sections below describe the design as built on
+2026-11-15.
+
 Status (2026-11-15): implemented as designed here, in four steps:
 
 1. `formats/lamda.py`: reader, writer, comparison.

@@ -14,7 +14,7 @@ Data flow:
   ``.elvlc`` file; the version from the ``VERSION`` file. No ChiantiPy needed.
 * Conversion: ChiantiPy (optional extra ``chianti``) reads the ion and computes the rate
   coefficients (:func:`read_chianti_ion` -> :class:`ChiantiIon`);
-  :func:`chianti_to_lamda` turns that into a :class:`~astrolinedata.formats.lamda.LamdaData`.
+  :func:`chianti_to_lamda` turns that into a ``pylamda.LamdaData``.
 * Updates: the version of the installed database against the version of the local files
   (the CHIANTI website is not checked).
 
@@ -61,7 +61,8 @@ from pathlib import Path
 
 import numpy as np
 
-from ..formats.lamda import PARTNER_IDS, CollisionSet, LamdaData
+from pylamda import PARTNER_IDS, CollisionSet, LamdaData
+
 from ..log import captured_output, logger
 from ..species import DEFAULT_MASS_NUMBER, STANDARD_ATOMIC_WEIGHT, Isotopologue, molecule_matches
 from .base import NotFoundError, NuRange, UpdateInfo
@@ -415,7 +416,7 @@ def chianti_to_lamda(ion: ChiantiIon, e_max: float) -> tuple[LamdaData, dict]:
         up, low, factor, swaps = orient(c.lvl1[m], c.lvl2[m])
         info["swapped"][c.partner] = swaps
         collisions.append(CollisionSet(
-            c.partner, PARTNER_IDS[c.partner], temps[good], new[up], new[low],
+            PARTNER_IDS[c.partner], temps[good], new[up], new[low],
             round_significant(rates[:, good] * factor[:, None], SIGNIFICANT_DIGITS["rate"]), reference=c.reference))
     n_swapped = {k: len(v) for k, v in info["swapped"].items() if v}
 

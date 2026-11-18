@@ -127,7 +127,9 @@ def test_add_partner_files(tmp_path, capsys):
     import json
 
     from astrolinedata.cli import main
-    from astrolinedata.formats.lamda import CollisionSet, LamdaData, read_lamda, write_lamda
+    from pylamda import CollisionSet, LamdaData
+    from pylamda import read as read_lamda
+    from pylamda import write as write_lamda
     from astrolinedata.metadata import read_kv, write_metadata
 
     target = tmp_path / "lamda" / "16O__oatom@lique.dat"
@@ -137,7 +139,7 @@ def test_add_partner_files(tmp_path, capsys):
         "database": "lamda", "dataset": "oatom@lique", "kind": "nlte", "molecule": "O",
         "references": [{"key": "Schoier2005", "doi": "10.1051/0004-6361:20041729"}]})
     src = tmp_path / "16O__o_1.dat"
-    e = CollisionSet("e", 4, np.array([10.0, 100.0]), np.array([2, 3, 3]), np.array([1, 1, 2]),
+    e = CollisionSet(4, np.array([10.0, 100.0]), np.array([2, 3, 3]), np.array([1, 1, 2]),
                      np.full((3, 2), 1e-9), reference="CHIANTI 11.0.2: Bell et al. 1998")
     write_lamda(LamdaData("O", 15.999, np.array([0.0, 158.265, 226.977]), np.array([5.0, 3.0, 1.0]),
                           ["", "", ""], np.array([2]), np.array([1]), np.array([8.5e-5]), np.array([4744.7]),

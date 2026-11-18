@@ -27,7 +27,8 @@ from astrolinedata.backends.chianti import (
     round_significant,
 )
 from astrolinedata.config import Config, load_config
-from astrolinedata.formats.lamda import read_lamda, write_lamda
+from pylamda import read as read_lamda
+from pylamda import write as write_lamda
 from astrolinedata.metadata import read_kv
 
 
@@ -260,7 +261,7 @@ def test_convert(backend, fake_reader, xuvtop):
     # no local paths in the output files (they may be passed on)
     for ext in ("dat", "json", "kv"):
         assert str(xuvtop) not in js.with_suffix(f".{ext}").read_text()
-    assert data.collisions[0].text.startswith("4 Ne++ + e -- Ref: CHIANTI 11.0.2: e ref")
+    assert data.collisions[0].partner_text.startswith("4 Ne++ + e -- Ref: CHIANTI 11.0.2: e ref")
 
 
 def test_check_updates(backend, fake_reader, xuvtop):

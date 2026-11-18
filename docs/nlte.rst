@@ -171,17 +171,18 @@ references in EMAA's ``-- Ref:`` style:
 - Many EMAA datasets have p-H2 but no o-H2.
 - In LAMDA's ``hcn@hfs.dat`` and ``no+.dat`` the ID says H2 but the text says para-H2;
   the ID is used, as the format defines it.
-- The ID written on a partner line is always the LAMDA ID of the partner's name. Files
-  that number their partners 1, 2, 3 in file order (as ProDiMo's own data files do)
-  are corrected when written with :func:`~astrolinedata.formats.lamda.write_lamda`, with
-  a warning.
+- Files are read with pylamda, which identifies each partner by its ID, as the format
+  defines it. The format is followed strictly: a file with other partners (an ID
+  outside 1-7, an ID twice, or a partner text naming e.g. p-H2O, o-H2O or CO) is not
+  supported, and astrolinedata says so instead of converting it. The ID is written as
+  it is; ``pylamda check`` reports a name that disagrees with the ID (C02).
 
 **Metadata** (``.json``): besides the common fields (database, dataset, version, molecule,
 isotopologue, ``spin_isomer``, mass, download date, references):
 
 - ``kind = "nlte"``, ``n_levels``, ``n_lines``, ``e_max`` [cm\ :sup:`-1`];
 - ``collision_partners``: name, ID, number of transitions, T range, reference and DOIs
-  per partner; ``dropped_partners``;
+  per partner;
 - ``level_type``, ``level_reference``, ``dataset_doi``;
 - LAMDA: ``lamda`` (file, page, variant, comment on assumptions), the version is the
   file's ``Last-Modified`` date; EMAA: ``emaa`` (species, type, id, DOI id), the version
@@ -232,9 +233,9 @@ Reading and comparing in Python
 
 .. code-block:: python
 
-   import astrolinedata as ald
+   import pylamda
 
-   data = ald.read_lamda(".../emaa/HCN/1H-12C-14N__rot.dat")   # any LAMDA/RADEX file
+   data = pylamda.read(".../emaa/HCN/1H-12C-14N__rot.dat")     # any LAMDA/RADEX file
    data.n_levels, data.level_energy, data.level_g, data.level_quanta
    data.line_up, data.line_low, data.line_a, data.line_freq
    data.partners                          # ['e', 'He', 'p-H2', 'o-H2']
@@ -242,11 +243,11 @@ Reading and comparing in Python
    ph2.temperatures, ph2.up, ph2.low, ph2.rates
    ph2.rate(100.0)                        # linear in T; outside the grid: error, or clamp=True
 
-   diff = ald.compare_lamda(".../lamda/CO/12C-16O__co.dat", ".../emaa/CO/12C-16O__rot.dat")
+   diff = pylamda.compare(".../lamda/CO/12C-16O__co.dat", ".../emaa/CO/12C-16O__rot.dat")
    print("\n".join(diff.summary()))
 
-:func:`~astrolinedata.formats.lamda.read_lamda` reads LAMDA, EMAA and our files (also
-ProDiMo's). :func:`~astrolinedata.formats.lamda.compare_lamda` matches levels by quantum
+pylamda (https://github.com/chrab/pylamda) reads LAMDA, EMAA and our files (also
+ProDiMo's), and checks, fixes and combines them. ``pylamda.compare`` matches levels by quantum
 numbers (or energy and weight), so renumbered levels do not show as changes, and reports
 levels, lines, collision partners, temperature grids and rates that differ. For the
 rates of each common partner it gives the ratio b/a (median and 5–95 % range, overall

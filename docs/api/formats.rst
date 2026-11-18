@@ -22,4 +22,6 @@ FITS
 LAMDA/RADEX files (NLTE data)
 -----------------------------
 
-.. automodule:: astrolinedata.formats.lamda
+LAMDA files are read, written, compared and combined with pylamda
+(https://github.com/chrab/pylamda): ``pylamda.read``, ``pylamda.write``,
+``pylamda.compare``, ``pylamda.add_partner``.

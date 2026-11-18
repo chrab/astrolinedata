@@ -9,7 +9,8 @@ from astrolinedata import net
 from astrolinedata.backends import DatasetChoiceError, NotFoundError, get_backend
 from astrolinedata.backends import emaa as emaa_mod
 from astrolinedata.backends.emaa import parse_species_name, parse_whatsnew, type_name
-from astrolinedata.formats.lamda import read_lamda, write_lamda
+from pylamda import read as read_lamda
+from pylamda import write as write_lamda
 from astrolinedata.metadata import read_kv
 
 DATA = Path(__file__).parent / "data"
@@ -125,14 +126,13 @@ def test_download_and_convert(seeded_cache, served):
     assert read_kv(meta_path.with_suffix(".kv"))["partners"] == "e,He,p-H2,o-H2"
 
 
-def test_non_standard_partners_dropped(seeded_cache, served):
-    """CO: EMAA's file holds p-H2O, o-H2O and CO blocks (IDs reused); they are dropped."""
+def test_non_standard_partners_not_supported(seeded_cache, served):
+    """CO: a file with p-H2O, o-H2O and CO blocks (IDs 2, 3, 5 reused) is not supported."""
     be = get_backend("emaa", seeded_cache)
-    meta = json.loads(be.fetch(be.find("CO")).read_text())
-    assert [p["name"] for p in meta["collision_partners"]] == ["p-H2", "o-H2"]
-    assert meta["dropped_partners"] == ["p-H2O", "o-H2O", "CO"]
-    data = read_lamda(seeded_cache.output_dir / "emaa" / "CO" / "12C-16O__rot.dat")
-    assert data.partners == ["p-H2", "o-H2"] and [c.partner_id for c in data.collisions] == [2, 3]
+    with pytest.raises(ValueError, match=r"12C-16O__rot: not supported: collision partners outside the LAMDA "
+                                         r"format \(C11 .*para-H2O"):
+        be.fetch(be.find("CO"))
+    assert not (seeded_cache.output_dir / "emaa" / "CO" / "12C-16O__rot.dat").exists()
 
 
 # ------------------------------------------------------------------- updates
@@ -152,7 +152,7 @@ def test_check_updates(seeded_cache, served):
         "Rotation\n        &nbsp;(2021-09-18)", "Rotation\n        &nbsp;(2027-01-02)")
     served["texts"][f"{emaa_mod.BASE_URL}/API/details/getColliders/0badc0de"] = (
         WEB / "colliders_47887cb9.json").read_text()
-    new = read_lamda(FILES["47887cb9"], partners="name")
+    new = read_lamda(FILES["47887cb9"])
     new.partner("He").rates[0, 0] *= 1.5
     write_lamda(new, seeded_cache.cache_dir / "new.radex")
     served["files"]["0badc0de"] = seeded_cache.cache_dir / "new.radex"

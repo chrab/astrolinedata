@@ -311,7 +311,7 @@ molecular database for analysis of submillimetre line observations", A&A 432 (20
 369–379, doi:[10.1051/0004-6361:20041729](https://doi.org/10.1051/0004-6361:20041729).
 Local: `refs/lamda_Schoeier_2018.pdf` (arXiv version). Update paper: van der Tak et al.
 2020, Atoms 8, 15, doi:10.3390/atoms8020015 (not local).
-Used for: what LAMDA files contain (`formats/lamda.py`, `backends/lamda.py`).
+Used for: what LAMDA files contain (pylamda, `backends/lamda.py`).
 
 - Levels up to E/k ≈ 1000 K, mostly the ground vibrational state. Ortho/para (and
   A/E) forms are separate species (§2.1, p. 2).

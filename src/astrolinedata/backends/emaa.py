@@ -36,7 +36,10 @@ from urllib.parse import quote, unquote
 
 import requests
 
-from ..formats.lamda import STANDARD_PARTNERS, compare_lamda, partner_name, read_lamda
+from pylamda import STANDARD_PARTNERS, partner_name
+from pylamda import compare as compare_lamda
+from pylamda import read as read_lamda
+
 from ..log import logger
 from ..metadata import now_iso
 from ..net import TIMEOUT, USER_AGENT, DownloadError, cached_text, get_text
@@ -49,6 +52,7 @@ from .nlte import (
     data_references,
     format_options,
     isomer_matches,
+    log_issues,
     parse_spin_isomer,
     split_spin_isomer,
 )
@@ -781,7 +785,8 @@ class EmaaBackend(NlteBackend):
         if not raw.is_file():
             raise FileNotFoundError(f"EMAA file {raw} not in the cache; download first")
         info = json.loads(raw.with_suffix(".json").read_text(encoding="utf-8"))
-        data = read_lamda(raw, partners="name")
+        data = read_lamda(raw)  # partners by ID, as the format says
+        log_issues(raw.name, data)
         data.source = (f"EMAA {info['url']}, {info['type']} {info.get('version') or ''} (id {info['type_id']}), "
                        f"retrieved {info['date'][:10]}")
         refs = [reference(k) for k in self.database_references]
@@ -878,8 +883,7 @@ class EmaaBackend(NlteBackend):
             new = Path(tmp) / "new.dat"
             new.write_text(text, encoding="utf-8")
             try:
-                new_data = read_lamda(new, partners="name")
-                new_data = new_data.select_partners([p for p in new_data.partners if p in STANDARD_PARTNERS])
+                new_data = read_lamda(new)
                 diff = compare_lamda(read_lamda(local_dat), new_data)
             except (OSError, ValueError) as exc:
                 return f"could not compare with the local data: {exc}"

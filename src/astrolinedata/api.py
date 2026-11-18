@@ -570,7 +570,7 @@ def add_partner(
 
     For example the electron rates of a CHIANTI conversion to a LAMDA file without
     them. The levels are matched and only the transitions between levels of ``target``
-    are added, unchanged (:func:`~astrolinedata.formats.lamda.add_partner`). The result
+    are added, unchanged (``pylamda.add_partner``). The result
     is written as a new file with ``.json`` and ``.kv``:
 
     * ``.dat``: the target data with the partner and a note line naming the source;
@@ -595,8 +595,8 @@ def add_partner(
     match : str, optional
         Level matching (``"auto"``, ``"quanta"``, ``"energy"``, ``"index"``).
     atol, rtol_e : float or None, optional
-        Energy tolerances [cm-1] and relative; default
-        :data:`~astrolinedata.formats.lamda.ADD_PARTNER_ATOL` and ``ADD_PARTNER_RTOL_E``.
+        Energy tolerances [cm-1] and relative; default ``pylamda.combine.ADD_PARTNER_ATOL``
+        and ``ADD_PARTNER_RTOL_E``.
     replace_existing : bool, optional
         Replace the partner if the target has it already.
 
@@ -608,14 +608,17 @@ def add_partner(
     Raises
     ------
     ValueError
-        As :func:`~astrolinedata.formats.lamda.add_partner`, or if ``output`` is the
-        target or the source.
+        As ``pylamda.add_partner`` (``pylamda.CombineError``, a ValueError), or if
+        ``output`` is the target or the source.
     OSError
         If a file cannot be read or written.
     """
     from .backends.nlte import nlte_metadata
-    from .formats.lamda import ADD_PARTNER_ATOL, ADD_PARTNER_RTOL_E, read_lamda, write_lamda
-    from .formats.lamda import add_partner as add_partner_data
+    from pylamda import add_partner as add_partner_data
+    from pylamda import read as read_lamda
+    from pylamda import write as write_lamda
+    from pylamda.combine import ADD_PARTNER_ATOL, ADD_PARTNER_RTOL_E
+
     from .metadata import now_iso, read_metadata, write_kv, write_metadata
     from .species import molecule_dirname
 
@@ -629,6 +632,8 @@ def add_partner(
         rtol_e=ADD_PARTNER_RTOL_E if rtol_e is None else rtol_e, replace_existing=replace_existing,
         source_label=label,
     )
+    for warning in added.warnings:
+        logger.warning("%s", warning)
     out = Path(output) if output is not None else target.with_name(
         f"{target.stem}+{molecule_dirname(added.partner)}.dat")
     if out.resolve() in (target.resolve(), source.resolve()):
@@ -642,7 +647,7 @@ def add_partner(
     meta["created"] = now_iso()
     if meta.get("dataset"):
         meta["dataset"] = f"{meta['dataset']}+{added.partner}"
-    meta.update(nlte_metadata(data, meta.get("dropped_partners") or []))
+    meta.update(nlte_metadata(data))
     meta.setdefault("added_partners", []).append({
         **added.as_dict(), "source_file": source.name,
         **{f"source_{k}": source_meta.get(k) for k in ("database", "dataset", "database_version")},

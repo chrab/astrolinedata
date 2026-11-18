@@ -11,7 +11,7 @@ from astrolinedata.backends import DatasetChoiceError, NotFoundError, get_backen
 from astrolinedata.backends import lamda as lamda_mod
 from astrolinedata.backends.lamda import load_lamda_table, mentions, parse_history
 from astrolinedata.backends.nlte import split_spin_isomer
-from astrolinedata.formats.lamda import read_lamda
+from pylamda import read as read_lamda
 from astrolinedata.metadata import read_kv
 
 DATA = Path(__file__).parent / "data"
@@ -212,7 +212,7 @@ def test_check_updates(seeded_cache, served):
     # the file changes on the server: report with what changed
     changed = read_lamda(DATA / "lamda" / "catom.dat")
     changed.partner("H").rates[0, 0] *= 2
-    from astrolinedata.formats.lamda import write_lamda
+    from pylamda import write as write_lamda
 
     write_lamda(changed, seeded_cache.cache_dir / "catom_new.dat")
     served["files"]["catom.dat"] = seeded_cache.cache_dir / "catom_new.dat"

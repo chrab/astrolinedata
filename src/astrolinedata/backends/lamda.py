@@ -20,10 +20,10 @@ Data flow:
   find new files. Without network access the table alone is used.
 * Download: ``GET datafiles/<file>`` into ``<cache>/lamda/datafiles/<file>``, with
   ``<file>.json`` (URL, date, Last-Modified, ETag).
-* Conversion: :func:`~astrolinedata.formats.lamda.read_lamda` (partners by LAMDA ID)
+* Conversion: ``pylamda.read`` (partners by LAMDA ID)
   and the common NLTE writer (:class:`~astrolinedata.backends.nlte.NlteBackend`).
 * Updates: Last-Modified/ETag per local file (HEAD request); for a changed file, the new
-  version is compared with the local data (:func:`~astrolinedata.formats.lamda.compare_lamda`);
+  version is compared with the local data (``pylamda.compare``);
   files no longer linked; new files on the page of a local molecule; and the
   ``database.history`` entries since the download that name a local molecule or file.
 
@@ -44,7 +44,9 @@ from pathlib import Path
 
 import requests
 
-from ..formats.lamda import compare_lamda, read_lamda
+from pylamda import compare as compare_lamda
+from pylamda import read as read_lamda
+
 from ..log import logger
 from ..metadata import now_iso
 from ..net import TIMEOUT, USER_AGENT, DownloadError, cached_text, get_text
@@ -56,6 +58,7 @@ from .nlte import (
     format_options,
     is_main_slug,
     isomer_matches,
+    log_issues,
     parse_spin_isomer,
     split_spin_isomer,
 )
@@ -525,7 +528,8 @@ class LamdaBackend(NlteBackend):
             raise FileNotFoundError(f"LAMDA datafile {raw.name} not in the cache; download first")
         info_path = raw.with_name(raw.name + ".json")
         info = json.loads(info_path.read_text(encoding="utf-8")) if info_path.is_file() else {}
-        data = read_lamda(raw, partners="id")
+        data = read_lamda(raw)  # partners by ID, as the format says
+        log_issues(raw.name, data)
         version = (info.get("last_modified") or "")[:10] or None
         data.source = (f"LAMDA {info.get('url', DATAFILE_URL + raw.name)}"
                        + (f" (Last-Modified {info['last_modified']})" if info.get("last_modified") else "")
@@ -622,7 +626,7 @@ class LamdaBackend(NlteBackend):
             new = Path(tmp) / "new.dat"
             new.write_text(text, encoding="utf-8")
             try:
-                diff = compare_lamda(read_lamda(local_dat), read_lamda(new, partners="id"))
+                diff = compare_lamda(read_lamda(local_dat), read_lamda(new))
             except (OSError, ValueError) as exc:
                 return f"could not compare with the local data: {exc}"
         return "\n".join(diff.summary()) or "no change in the data (only the file was rewritten)"

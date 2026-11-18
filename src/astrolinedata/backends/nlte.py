@@ -1,19 +1,18 @@
 """Common base of the NLTE backends (LAMDA, EMAA).
 
 NLTE data are energy levels, Einstein A coefficients and collision rate coefficients in
-the LAMDA/RADEX format (:mod:`astrolinedata.formats.lamda`). Per dataset, the backends
-write
+the LAMDA/RADEX format, read and written with pylamda. Per dataset, the backends write
 
-* ``<name>.dat``: the data in one normalised LAMDA layout (:func:`write_lamda`), with
+* ``<name>.dat``: the data in one normalised LAMDA layout (``pylamda.write``), with
   the references in EMAA's ``-- Ref:`` style and the source after the data;
 * ``<name>.json``: the metadata (as for line lists, plus levels, lines and collision
   partners);
 * ``<name>.kv``: the scalar metadata for Fortran (:data:`~astrolinedata.metadata.NLTE_KV_KEYS`).
 
 ``<name>`` is ``[<spin_isomer>-]<iso_slug>__<dataset>``
-(:attr:`~astrolinedata.species.Isotopologue.name`). Only the standard collision partners
-of the format (:data:`~astrolinedata.formats.lamda.STANDARD_PARTNERS`) are kept; others
-(EMAA's p-H2O, o-H2O, CO) are dropped and listed in the metadata. The original file
+(:attr:`~astrolinedata.species.Isotopologue.name`). The LAMDA format is followed strictly:
+only the collision partners 1-7, each once; a file with other partners (e.g. EMAA's
+p-H2O, o-H2O, CO) is not supported (:func:`check_supported`). The original file
 stays in the download cache. There is no FITS output for NLTE data. Design:
 ``docs/design_nlte.md``.
 """
@@ -24,7 +23,9 @@ import re
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from ..formats.lamda import STANDARD_PARTNERS, LamdaData, write_lamda
+from pylamda import LamdaData, find_dois, verify
+from pylamda import write as write_lamda
+
 from ..log import logger
 from ..metadata import base_metadata, write_kv, write_metadata
 from ..references import dataset_reference, reference
@@ -167,7 +168,7 @@ class NlteBackend(Backend):
     """Base class of the LAMDA and EMAA backends (LAMDA-format NLTE data).
 
     Provides the output paths (``.dat``, ``.json``, ``.kv``), the metadata and the
-    writing of a :class:`~astrolinedata.formats.lamda.LamdaData`; subclasses implement
+    writing of a ``pylamda.LamdaData``; subclasses implement
     the catalogue, :meth:`find`, :meth:`download`, :meth:`convert` (reading the raw
     file and calling :meth:`_write_nlte`) and :meth:`check_updates`.
     """
@@ -302,10 +303,7 @@ class NlteBackend(Backend):
         if self.config.output_format != "par":
             logger.info("NLTE data are written as LAMDA .dat files (format %r does not apply)",
                         self.config.output_format)
-        dropped = [c.partner for c in data.collisions if c.partner not in STANDARD_PARTNERS]
-        if dropped:
-            logger.info("%s: collision partners outside the LAMDA format dropped: %s", iso.name, ", ".join(dropped))
-            data = data.select_partners([p for p in data.partners if p in STANDARD_PARTNERS])
+        check_supported(data, iso.name)
         paths = self.output_paths(iso)
         paths["dat"].parent.mkdir(parents=True, exist_ok=True)
         write_lamda(data, paths["dat"])
@@ -313,7 +311,7 @@ class NlteBackend(Backend):
         if iso.mass is None:
             iso = replace(iso, mass=data.mass)
         meta = base_metadata(iso)
-        meta.update(nlte_metadata(data, dropped))
+        meta.update(nlte_metadata(data))
         meta["references"] = [reference(k) for k in self.database_references] + data_references(iso, data)
         meta.update(meta_extra)
         meta["output_format"] = "lamda"
@@ -324,15 +322,50 @@ class NlteBackend(Backend):
         return paths["json"]
 
 
-def nlte_metadata(data: LamdaData, dropped: list[str]) -> dict:
+#: pylamda checks that make a file unsupported: a partner ID outside 1-7 (C01), the same ID
+#: twice (C03), a partner text naming a partner outside the format (C11, e.g. EMAA's
+#: p-H2O, o-H2O, CO).
+UNSUPPORTED_CHECKS = ("C01", "C03", "C11")
+
+
+def check_supported(data: LamdaData, what: str) -> None:
+    """Raise ValueError if the data have collision partners outside the LAMDA format.
+
+    astrolinedata follows the LAMDA format strictly: only the partners 1-7, each once.
+    Files with other partners (e.g. EMAA's p-H2O, o-H2O or CO, written with the IDs of
+    p-H2, o-H2 and H) are not supported.
+
+    Parameters
+    ----------
+    data : LamdaData
+        The data as read.
+    what : str
+        Name of the dataset or file for the message.
+
+    Raises
+    ------
+    ValueError
+        If ``pylamda.verify`` reports one of :data:`UNSUPPORTED_CHECKS`.
+    """
+    issues = verify(data, select=list(UNSUPPORTED_CHECKS), physics=False, catalogue=False)
+    if issues:
+        reasons = "; ".join(f"{i.code} {i.message}" for i in issues)
+        raise ValueError(f"{what}: not supported: collision partners outside the LAMDA format ({reasons})")
+
+
+def log_issues(path, data: LamdaData) -> None:
+    """Log the structure issues pylamda's reader found in a raw file (as warnings)."""
+    for issue in data.issues:
+        logger.warning("%s: %s", path, issue)
+
+
+def nlte_metadata(data: LamdaData) -> dict:
     """The NLTE part of the metadata of one dataset.
 
     Parameters
     ----------
     data : LamdaData
-        The data as written (standard partners only).
-    dropped : list of str
-        Names of the collision partners that were dropped.
+        The data as written.
 
     Returns
     -------
@@ -340,10 +373,8 @@ def nlte_metadata(data: LamdaData, dropped: list[str]) -> dict:
         ``kind`` ("nlte"), ``n_levels``, ``n_lines``, ``e_max`` [cm-1] (None without
         levels), ``level_type``, ``level_reference``, ``dataset_doi``,
         ``collision_partners`` (per partner: ``name``, ``id``, ``n_transitions``,
-        ``t_min``, ``t_max`` [K], ``reference``, ``dois``) and ``dropped_partners``.
+        ``t_min``, ``t_max`` [K], ``reference``, ``dois``).
     """
-    from ..formats.lamda import find_dois
-
     return {
         "kind": "nlte",
         "n_levels": data.n_levels,
@@ -364,7 +395,6 @@ def nlte_metadata(data: LamdaData, dropped: list[str]) -> dict:
             }
             for c in data.collisions
         ],
-        "dropped_partners": dropped,
     }
 
 

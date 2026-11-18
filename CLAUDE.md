@@ -26,6 +26,7 @@ Always use the `LINEDATA` conda env (Python 3.12 only, because of PyExoCross).
 ```bash
 conda activate LINEDATA
 poetry install --only-root        # editable install; deps are already in the conda env
+pip install --no-deps -e /home/rab/git/pylamda   # pylamda (LAMDA files), from the local clone
 pytest                            # offline tests (~45 s, includes a real PyExoCross run; real HTTP requests fail)
 pytest --network                  # also hits hitran.org and exomol.com
 pytest --network --large          # plus the CH3 HITRAN/ExoMol comparison (~350 MB, 9 GB RAM)
@@ -69,10 +70,12 @@ src/astrolinedata/
                     BibTeX via Crossref (keys get a DOI hash); updates incl. /whatsnew
   backends/chianti.py CHIANTI (local database, XUVTOP): atoms/ions -> LAMDA via ChiantiPy
                     (extra "chianti"); chianti_to_lamda() is pure (tested without ChiantiPy)
-  formats/lamda.py  LAMDA/RADEX files (NLTE: levels, A, collision rates): positional reader,
-                    writer (EMAA-style "-- Ref:"), compare_lamda, add_partner (one partner
-                    from another file; api.add_partner writes .dat/.json/.kv); design in
-                    docs/design_nlte.md
+  (LAMDA/RADEX files: read, write, compare, add_partner come from pylamda, a dependency,
+                    https://github.com/chrab/pylamda, local clone /home/rab/git/pylamda;
+                    partners by ID, the LAMDA format strictly: backends/nlte.check_supported
+                    refuses files with other partners (pylamda checks C01, C03, C11, e.g.
+                    EMAA's p-H2O/o-H2O/CO); api.add_partner writes .dat/.json/.kv; design in
+                    docs/design_nlte.md)
   metadata.py       .json and Fortran-friendly .kv files
   references.py     verified BibTeX entries (DOIs checked against doi.org)
   log.py            logging; captured_output() sends third-party output to log files
