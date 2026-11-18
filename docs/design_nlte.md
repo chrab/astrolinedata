@@ -59,9 +59,13 @@ What all 97 LAMDA files show (parsed with a prototype):
   holds the reference.
 - Two LAMDA files contradict their own text: `hcn@hfs.dat` says `1 H2 = HCN-pH2 …` and
   `no+.dat` says `1 NO+ with (para-)H2`.
-- **EMAA reuses IDs** to stay usable with RADEX (`emaa.osug.fr/H2O_projectile`): 2 =
-  p-H₂O, 3 = o-H₂O, 5 = CO. In EMAA's CO file, ID 2 appears twice, once for p-H₂O and
-  once for p-H₂. **In EMAA files only the name identifies the partner.**
+- **EMAA** uses the standard IDs correctly for the standard partners.
+- Some EMAA files also have **extra partners** outside the standard: p-H₂O, o-H₂O and CO.
+  - To stay usable with RADEX, these reuse IDs (`emaa.osug.fr/H2O_projectile`): 2 = p-H₂O,
+    3 = o-H₂O, 5 = CO.
+  - In EMAA's CO file, ID 2 therefore appears twice, once for p-H₂O and once for p-H₂.
+  - **Only for these extra partners does the ID not identify the partner; the name
+    does.** astrolinedata drops them (decision 2).
 
 **ProDiMo** (`src_develop/read_nlte_lambda.f`, `MAP_COLLIDNAME`) takes the partner name
 from the partner line between `" + "` and `" ! "` (its own files:
@@ -70,8 +74,9 @@ from the partner line between `" + "` and `" ! "` (its own files:
 - It knows only the 7 LAMDA partners (`H2 p-H2 o-H2 e H He H+`, plus aliases `oH2`, `pH2`,
   `e-`, `elec`).
 - An EMAA line `2 CO + para-H2O -- Ref: …` has no `" ! "`, so the name lookup fails, the
-  ID fallback gives 2, and ProDiMo uses it as **p-H₂**. EMAA files are therefore misread
-  by ProDiMo unless they are normalised (and ProDiMo learns H₂O/CO as partners).
+  ID fallback gives 2, and ProDiMo uses it as **p-H₂**. EMAA files with extra partners
+  are therefore misread by ProDiMo unless these blocks are dropped (as astrolinedata
+  does). Since 2026-11-18, ProDiMo also ends the name at `" -- "`.
 
 ### 1.2 LAMDA website
 
