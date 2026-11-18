@@ -192,6 +192,41 @@ isotopologue, ``spin_isomer``, mass, download date, references):
 al. 2020 (LAMDA), Faure et al. 2025 and the EMAA DOI (EMAA), the dataset DOIs and, for
 EMAA, the BibTeX of every paper (via Crossref).
 
+Adding a collision partner from another file
+--------------------------------------------
+
+A dataset may lack a collision partner that another source has, e.g. LAMDA's
+``oatom@lique.dat`` has no electrons, the CHIANTI conversion of O I has them.
+``add-partner`` copies the rates of one partner into a new file:
+
+.. code-block:: bash
+
+   astrolinedata add-partner lamda/O/16O__oatom@lique.dat chianti/O/16O__o_1.dat e
+   # e: 3 transitions added (7 with levels not in the target), levels matched by energy
+   #    (max |dE| 0.00825 cm-1)  ->  lamda/O/16O__oatom@lique+e.dat
+
+.. code-block:: python
+
+   ald.add_partner("lamda/O/16O__oatom@lique.dat", "chianti/O/16O__o_1.dat", "e")
+
+- **Levels** are matched by their quantum numbers if these are unique and use the same
+  notation, otherwise by energy (within 0.1 cm\ :sup:`-1` + 10\ :sup:`-4` E, option
+  ``--atol``) and equal weight g; ``--match index`` uses the level numbers.
+- **Only transitions between levels of the target are added** (O I: 3 of 10, the others
+  go to the :sup:`1`\ D and :sup:`1`\ S levels the LAMDA file does not have), with the
+  target's level numbers. Temperatures and rates are copied unchanged; each partner keeps
+  its own temperature grid.
+- **Stopped with an error**: the target has the partner already (``--replace`` replaces
+  it), a matched level has another weight g, or the two files order two levels
+  differently (the rates would go from the lower to the higher level).
+- **Output**: ``<target>+<partner>.dat`` (or ``--output``) with a note line naming the
+  source; the ``.json`` is the target's, with ``dataset`` = ``<dataset>+<partner>``, the
+  partners updated, the source's references added and an ``added_partners`` record
+  (level map, number of transitions, source file, database, dataset and version).
+- Things to check yourself: that both files describe the same levels (the same
+  energies and g of the target are used for the reverse rates), and the temperature
+  range of the added rates (each reader extrapolates or clamps per partner).
+
 Reading and comparing in Python
 -------------------------------
 

@@ -24,7 +24,8 @@ declared counts decide, surplus values on a line are ignored, and everything aft
 last declared block is kept as notes. :func:`write_lamda` writes a :class:`LamdaData`
 in one layout with the references in EMAA's ``-- Ref:`` style (see the design document,
 ``docs/design_nlte.md``). :func:`compare_lamda` reports what differs between two data
-sets (levels, lines, collision partners, temperature grids, rates).
+sets (levels, lines, collision partners, temperature grids, rates). :func:`add_partner`
+adds the collision rates of one partner from another data set of the same species.
 """
 
 from __future__ import annotations
@@ -32,7 +33,7 @@ from __future__ import annotations
 import math
 import os
 import re
-from dataclasses import dataclass, field, replace
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from typing import Iterable
 
@@ -1132,3 +1133,177 @@ def compare_lamda(
         if pd:
             d.partners[p] = pd
     return d
+
+
+# ------------------------------------------------------------------- combining
+#: Default tolerances for matching levels in :func:`add_partner`: energy within
+#: ``ADD_PARTNER_ATOL`` [cm-1] + ``ADD_PARTNER_RTOL_E`` * E. Looser than in
+#: :func:`compare_lamda`, because different sources give the same level with slightly
+#: different energies (O I 3P1: LAMDA 158.2687, CHIANTI 158.265 cm-1).
+ADD_PARTNER_ATOL = 0.1
+#: See :data:`ADD_PARTNER_ATOL`.
+ADD_PARTNER_RTOL_E = 1e-4
+
+
+@dataclass
+class AddedPartner:
+    """What :func:`add_partner` did (also written to the metadata).
+
+    Attributes
+    ----------
+    partner : str
+        Canonical name of the partner added.
+    partner_id : int
+        Its LAMDA ID.
+    level_matching : str
+        How the levels were matched: ``"quanta"``, ``"energy"`` or ``"index"``.
+    level_map : dict of int to int
+        Level number in the source -> level number in the target (1-based), for the
+        levels used by the added transitions.
+    n_transitions : int
+        Number of collisional transitions added.
+    n_dropped : int
+        Transitions of the source not added, because a level is not in the target.
+    max_energy_difference : float
+        Largest energy difference [cm-1] between matched levels used.
+    reference : str
+        Reference of the partner in the source.
+    source : str
+        Description of the source (``source_label``, the source's ``!SOURCE:`` text, or
+        its molecule name).
+    """
+
+    partner: str
+    partner_id: int
+    level_matching: str
+    level_map: dict[int, int]
+    n_transitions: int
+    n_dropped: int
+    max_energy_difference: float
+    reference: str
+    source: str
+
+    def as_dict(self) -> dict:
+        """The record as a JSON-compatible dict (``level_map`` keys as strings)."""
+        d = asdict(self)
+        d["level_map"] = {str(k): v for k, v in self.level_map.items()}
+        return d
+
+
+def add_partner(
+    target: LamdaData,
+    source: LamdaData,
+    partner: str,
+    *,
+    match: str = "auto",
+    atol: float = ADD_PARTNER_ATOL,
+    rtol_e: float = ADD_PARTNER_RTOL_E,
+    replace_existing: bool = False,
+    source_label: str | None = None,
+) -> tuple[LamdaData, AddedPartner]:
+    """Add the collision rates of one partner from another data set of the same species.
+
+    For example the electron rates of a CHIANTI conversion to a LAMDA file that has
+    none. The levels of ``source`` are matched to those of ``target``; the collisional
+    transitions between matched levels are added with the level numbers of ``target``.
+    Temperatures and rate coefficients are copied unchanged. A note line records where
+    the partner comes from.
+
+    Parameters
+    ----------
+    target : LamdaData
+        The data set to extend (not changed).
+    source : LamdaData
+        The data set with the partner.
+    partner : str
+        Partner name (any spelling of :func:`partner_name`, e.g. ``"e"``, ``"pH2"``).
+    match : str, optional
+        How levels are matched, as in :func:`compare_lamda`: ``"auto"`` (default: by
+        quanta if they are unique in both and at least half of the levels match, else
+        by energy), ``"quanta"``, ``"energy"`` (within ``atol + rtol_e * E`` and equal
+        weight g) or ``"index"``.
+    atol : float, optional
+        Energy tolerance [cm-1] (default :data:`ADD_PARTNER_ATOL`).
+    rtol_e : float, optional
+        Relative energy tolerance (default :data:`ADD_PARTNER_RTOL_E`).
+    replace_existing : bool, optional
+        Replace the partner if ``target`` has it already (default: error).
+    source_label : str or None, optional
+        Description of the source for the note and :attr:`AddedPartner.source`.
+        Default: the source's ``source`` text, else its molecule name.
+
+    Returns
+    -------
+    data : LamdaData
+        A copy of ``target`` with the partner appended (or replaced in place) and a
+        note line.
+    added : AddedPartner
+        What was added.
+
+    Raises
+    ------
+    ValueError
+        If ``source`` has no such partner, ``target`` has it and ``replace_existing`` is
+        False, no transition of the partner connects two matched levels, a matched level
+        has another weight g, or a transition would point from the lower to the higher
+        energy in ``target`` (the two data sets order these levels differently).
+    """
+    key = partner_name(partner) or partner
+    if key in target.partners and not replace_existing:
+        raise ValueError(f"{target.molecule} already has collision partner {key} (use replace_existing)")
+    try:
+        cs = source.partner(key)
+    except KeyError as exc:
+        raise ValueError(exc.args[0]) from None
+    if source.molecule != target.molecule:
+        logger.warning("adding %s rates of %r to %r: the molecule names differ", key, source.molecule,
+                       target.molecule)
+    if key in ("H2", "p-H2", "o-H2"):
+        other = {"H2": ("p-H2", "o-H2")}.get(key, ("H2",))
+        if any(p in target.partners for p in other):
+            logger.warning("%s: adding %s next to %s; a code may count H2 collisions twice",
+                           target.molecule, key, "/".join(p for p in other if p in target.partners))
+    level_map, how = _match_levels(source, target, match, atol, rtol_e)
+    rows, used = [], set()
+    for k, (u, lo) in enumerate(zip(cs.up, cs.low)):
+        iu, il = level_map.get(int(u) - 1), level_map.get(int(lo) - 1)
+        if iu is None or il is None:
+            continue
+        for i_src, i_tgt in ((int(u) - 1, iu), (int(lo) - 1, il)):
+            if source.level_g[i_src] != target.level_g[i_tgt]:
+                raise ValueError(f"level {i_src + 1} of the source (g={source.level_g[i_src]:g}) matched "
+                                 f"level {i_tgt + 1} of the target (g={target.level_g[i_tgt]:g})")
+        if target.level_energy[iu] < target.level_energy[il]:
+            raise ValueError(f"{key} transition {u}->{lo} of the source would go from target level "
+                             f"{iu + 1} to the higher level {il + 1}; the data sets order these levels differently")
+        rows.append((k, iu + 1, il + 1))
+        used.update(((int(u) - 1, iu), (int(lo) - 1, il)))
+    if not rows:
+        raise ValueError(f"no {key} transition of the source connects two levels of the target "
+                         f"(levels matched by {how}: {len(level_map)})")
+    idx = [k for k, _, _ in rows]
+    new = CollisionSet(
+        partner=key,
+        partner_id=PARTNER_IDS.get(key, cs.partner_id),
+        temperatures=np.array(cs.temperatures, dtype=float),
+        up=np.array([u for _, u, _ in rows], dtype=int),
+        low=np.array([lo for _, _, lo in rows], dtype=int),
+        rates=np.array(cs.rates[idx], dtype=float),
+        reference=cs.reference,
+        text=cs.text,
+    )
+    label = source_label or source.source or source.molecule
+    max_de = max(abs(float(source.level_energy[i] - target.level_energy[j])) for i, j in used)
+    added = AddedPartner(
+        partner=key, partner_id=new.partner_id, level_matching=how,
+        level_map={i + 1: j + 1 for i, j in sorted(used)}, n_transitions=len(rows),
+        n_dropped=cs.n_transitions - len(rows), max_energy_difference=max_de,
+        reference=cs.reference, source=label,
+    )
+    if key in target.partners:
+        collisions = [new if c.partner == key else c for c in target.collisions]
+    else:
+        collisions = [*target.collisions, new]
+    note = (f"! Collision partner {key} added from {label}: {added.n_transitions} of {cs.n_transitions} "
+            f"transitions, levels matched by {how} (max |dE| {max_de:.3g} cm-1)")
+    return replace(target, collisions=collisions, notes=[*target.notes, note]), added

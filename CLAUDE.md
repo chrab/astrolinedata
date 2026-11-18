@@ -70,7 +70,9 @@ src/astrolinedata/
   backends/chianti.py CHIANTI (local database, XUVTOP): atoms/ions -> LAMDA via ChiantiPy
                     (extra "chianti"); chianti_to_lamda() is pure (tested without ChiantiPy)
   formats/lamda.py  LAMDA/RADEX files (NLTE: levels, A, collision rates): positional reader,
-                    writer (EMAA-style "-- Ref:"), compare_lamda; design in docs/design_nlte.md
+                    writer (EMAA-style "-- Ref:"), compare_lamda, add_partner (one partner
+                    from another file; api.add_partner writes .dat/.json/.kv); design in
+                    docs/design_nlte.md
   metadata.py       .json and Fortran-friendly .kv files
   references.py     verified BibTeX entries (DOIs checked against doi.org)
   log.py            logging; captured_output() sends third-party output to log files

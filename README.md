@@ -108,7 +108,9 @@ Output: `<output>/<db>/<molecule>/[<isomer>-]<iso_slug>__<dataset>.dat` (LAMDA f
 references in EMAA's `-- Ref:` style; only the standard collision partners H2, p-H2,
 o-H2, e, H, He, H+), plus `.json` and `.kv`. `ald.read_lamda(path)` reads any LAMDA file,
 `ald.compare_lamda(a, b)` (CLI: `astrolinedata compare a.dat b.dat --rtol 0.3`)
-reports what differs, including rate ratios per temperature. Details: `docs/nlte.rst`.
+reports what differs, including rate ratios per temperature, and `ald.add_partner(a, b, "e")`
+(CLI: `astrolinedata add-partner a.dat b.dat e`) copies one collision partner from `b`
+into a new file `a+e.dat`. Details: `docs/nlte.rst`.
 
 ## Python
 

@@ -1,9 +1,14 @@
-"""Database guessing in the high-level API (offline, seeded catalogues)."""
+"""High-level API: database guessing (offline, seeded catalogues), add_partner."""
 
+from pathlib import Path
+
+import numpy as np
 import pytest
 
 import astrolinedata as ald
 from astrolinedata.backends import DatasetChoiceError, NotFoundError
+
+DATA = Path(__file__).parent / "data"
 
 
 @pytest.mark.parametrize(
@@ -115,3 +120,51 @@ def test_offline_tests_cannot_reach_the_network():
 
     with pytest.raises(NetworkAccessError, match="network access in an offline test"):
         requests.get("https://hitran.org", timeout=1)
+
+
+def test_add_partner_files(tmp_path, capsys):
+    """Add the electrons of a CHIANTI-like file to a LAMDA file: .dat, .json, .kv, CLI."""
+    import json
+
+    from astrolinedata.cli import main
+    from astrolinedata.formats.lamda import CollisionSet, LamdaData, read_lamda, write_lamda
+    from astrolinedata.metadata import read_kv, write_metadata
+
+    target = tmp_path / "lamda" / "16O__oatom@lique.dat"
+    target.parent.mkdir()
+    write_lamda(read_lamda(DATA / "lamda" / "oatom@lique.dat"), target)
+    write_metadata(target.with_suffix(".json"), {
+        "database": "lamda", "dataset": "oatom@lique", "kind": "nlte", "molecule": "O",
+        "references": [{"key": "Schoier2005", "doi": "10.1051/0004-6361:20041729"}]})
+    src = tmp_path / "16O__o_1.dat"
+    e = CollisionSet("e", 4, np.array([10.0, 100.0]), np.array([2, 3, 3]), np.array([1, 1, 2]),
+                     np.full((3, 2), 1e-9), reference="CHIANTI 11.0.2: Bell et al. 1998")
+    write_lamda(LamdaData("O", 15.999, np.array([0.0, 158.265, 226.977]), np.array([5.0, 3.0, 1.0]),
+                          ["", "", ""], np.array([2]), np.array([1]), np.array([8.5e-5]), np.array([4744.7]),
+                          np.array([227.7]), collisions=[e]), src)
+    write_metadata(src.with_suffix(".json"), {
+        "database": "chianti", "dataset": "o_1", "database_version": "11.0.2",
+        "references": [{"key": "Schoier2005"}, {"key": "Dere1997", "doi": "10.1051/aas:1997368"}]})
+
+    out = ald.add_partner(target, src, "e")
+    assert out == target.with_name("16O__oatom@lique+e.dat")
+    assert read_lamda(out).partners[-1] == "e"
+    meta = json.loads(out.with_suffix(".json").read_text())
+    assert meta["dataset"] == "oatom@lique+e" and meta["database"] == "lamda"
+    assert [p["name"] for p in meta["collision_partners"]][-1] == "e"
+    (added,) = meta["added_partners"]
+    assert (added["partner"], added["n_transitions"], added["level_matching"]) == ("e", 3, "energy")
+    assert (added["source_file"], added["source_database"], added["source_dataset"],
+            added["source_database_version"]) == ("16O__o_1.dat", "chianti", "o_1", "11.0.2")
+    assert added["source"] == "chianti o_1 11.0.2"
+    assert [r["key"] for r in meta["references"]] == ["Schoier2005", "Dere1997"]  # merged, no duplicates
+    assert meta["files"] == {"dat": out.name, "json": out.with_suffix(".json").name, "kv": out.with_suffix(".kv").name}
+    assert read_kv(out.with_suffix(".kv"))["partners"].endswith(",e")
+    assert str(tmp_path) not in out.read_text()  # only file names, no paths
+    with pytest.raises(ValueError, match="must differ from the target"):
+        ald.add_partner(target, src, "e", output=target)
+    # command line
+    assert main(["add-partner", str(target), str(src), "e", "-o", str(tmp_path / "x.dat")]) == 0
+    assert "e: 3 transitions added (0 with levels not in the target)" in capsys.readouterr().out
+    assert main(["add-partner", str(target), str(src), "H"]) == 2
+    assert "already has collision partner H" in capsys.readouterr().err

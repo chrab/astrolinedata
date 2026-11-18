@@ -12,6 +12,7 @@ import pytest
 from astrolinedata.formats.lamda import (
     CollisionSet,
     LamdaData,
+    add_partner,
     compare_lamda,
     partner_name,
     read_lamda,
@@ -519,3 +520,65 @@ def test_written_partner_ids_follow_the_names(tmp_path, caplog):
         write_lamda(co, tmp_path / "co.dat")
     assert "had ID" not in caplog.text
     assert "\n2 CO + p-H2O -- Ref:" in (tmp_path / "co.dat").read_text()
+
+
+# ------------------------------------------------------------------- combining
+def _o_source() -> LamdaData:
+    """An O I data set like a CHIANTI conversion: 5 levels (energies slightly different
+    from LAMDA's, other quanta notation) and electron rates, also to levels 4 and 5."""
+    e = CollisionSet("e", 4, np.array([10.0, 100.0, 1000.0]), np.array([2, 3, 3, 4, 5, 5]),
+                     np.array([1, 1, 2, 1, 1, 4]), np.arange(18, dtype=float).reshape(6, 3) * 1e-10 + 1e-10,
+                     reference="CHIANTI 11.0.2: Bell et al. 1998", text="4 O + e -- Ref: CHIANTI 11.0.2: Bell")
+    return LamdaData("O", 15.999, np.array([0.0, 158.265, 226.977, 15867.862, 33792.583]),
+                     np.array([5.0, 3.0, 1.0, 5.0, 1.0]),
+                     ["2s2.2p4_3P2", "2s2.2p4_3P1", "2s2.2p4_3P0", "2s2.2p4_1D2", "2s2.2p4_1S0"],
+                     np.array([2]), np.array([1]), np.array([8.5e-5]), np.array([4744.7]), np.array([227.7]),
+                     collisions=[e], source="CHIANTI 11.0.2, ion o_1")
+
+
+def test_add_partner():
+    target = read_lamda(LAMDA / "oatom@lique.dat")  # 3 levels, no electrons (declared)
+    assert "e" not in target.partners
+    data, added = add_partner(target, _o_source(), "electrons")
+    assert data.partners == target.partners + ["e"] and target.partners[-1] != "e"  # target unchanged
+    e = data.partner("e")
+    assert (e.partner_id, e.reference) == (4, "CHIANTI 11.0.2: Bell et al. 1998")
+    assert list(zip(e.up, e.low)) == [(2, 1), (3, 1), (3, 2)]  # 4 -> 1, 5 -> 1, 5 -> 4 not in the target
+    np.testing.assert_array_equal(e.rates, _o_source().collisions[0].rates[:3])  # unchanged
+    np.testing.assert_array_equal(e.temperatures, [10.0, 100.0, 1000.0])
+    assert added.level_matching == "energy" and added.level_map == {1: 1, 2: 2, 3: 3}
+    assert (added.n_transitions, added.n_dropped) == (3, 3)
+    assert abs(added.max_energy_difference - 0.0082492) < 1e-6
+    assert added.source == "CHIANTI 11.0.2, ion o_1" and added.as_dict()["level_map"] == {"1": 1, "2": 2, "3": 3}
+    assert data.notes[-1] == ("! Collision partner e added from CHIANTI 11.0.2, ion o_1: 3 of 6 transitions, "
+                              "levels matched by energy (max |dE| 0.00825 cm-1)")
+    # too strict a tolerance: the levels do not match
+    with pytest.raises(ValueError, match="no e transition of the source connects two levels"):
+        add_partner(target, _o_source(), "e", atol=1e-3, rtol_e=0)
+
+
+def test_add_partner_checks(caplog):
+    target = read_lamda(LAMDA / "oatom@lique.dat")
+    source = _o_source()
+    with pytest.raises(ValueError, match="already has collision partner H"):
+        add_partner(target, read_lamda(LAMDA / "oatom@lique.dat"), "H")
+    with pytest.raises(ValueError, match="no collision partner 'H2'"):
+        add_partner(target, source, "H2")
+    # replacing keeps the position
+    data, _ = add_partner(target, read_lamda(LAMDA / "oatom@lique.dat"), "He", replace_existing=True,
+                          source_label="copy")
+    assert data.partners == target.partners and data.notes[-1].startswith("! Collision partner He added from copy")
+    # matched by index, but with other weights
+    bad = dataclasses.replace(source, level_g=np.array([5.0, 1.0, 3.0, 5.0, 1.0]))
+    with pytest.raises(ValueError, match="matched level 2 of the target"):
+        add_partner(target, bad, "e", match="index")
+    # the target orders two of the levels the other way round
+    flipped = dataclasses.replace(target, level_energy=np.array([0.0, 158.268741, 100.0]))
+    with pytest.raises(ValueError, match="order these levels differently"):
+        add_partner(flipped, source, "e", match="index")
+    # H2 next to p-H2/o-H2
+    h2 = dataclasses.replace(source, collisions=[dataclasses.replace(source.collisions[0], partner="H2",
+                                                                     partner_id=1)])
+    with caplog.at_level(logging.WARNING, logger="astrolinedata"):
+        add_partner(target, h2, "H2")
+    assert "a code may count H2 collisions twice" in caplog.text

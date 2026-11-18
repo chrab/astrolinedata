@@ -25,6 +25,7 @@ Examples
 
 from ._version import __version__
 from .api import (
+    add_partner,
     backend,
     check_updates,
     clear_cache,
@@ -46,6 +47,7 @@ __all__ = [
     "Config",
     "Isotopologue",
     "__version__",
+    "add_partner",
     "backend",
     "check_updates",
     "clear_cache",

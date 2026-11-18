@@ -472,6 +472,14 @@ Decided on 2026-11-15:
 5. **Original file**: kept only in the download cache.
 6. **Later**: a level cut by E_max, FITS output, a Fortran reader, and combining sources
    (e.g. EMAA rates with HITRAN lines). Not part of this step.
+7. **Adding one collision partner from another file** (2026-11-18): `formats.lamda.add_partner`
+   (data) and `api.add_partner` / `astrolinedata add-partner` (files). Levels matched as
+   in `compare_lamda`, with looser energy tolerances (0.1 cm⁻¹ + 1e-4 E: sources differ
+   by ~0.01 cm⁻¹); only transitions between target levels, values and T grid unchanged;
+   errors for an existing partner (unless `replace_existing`), differing g, and a
+   different level order. Provenance: a note line in the `.dat`, `added_partners` and the
+   source's references in the `.json`; output `<target>+<partner>.dat`, never the
+   input files. First use: electrons from CHIANTI's O I in LAMDA's `oatom@lique.dat`.
 
 ## 4. CHIANTI backend
 

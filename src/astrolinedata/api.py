@@ -555,6 +555,109 @@ def export_references(
     return export_bibtex(local_species(databases, config=config), path)
 
 
+def add_partner(
+    target: str | os.PathLike,
+    source: str | os.PathLike,
+    partner: str,
+    output: str | os.PathLike | None = None,
+    *,
+    match: str = "auto",
+    atol: float | None = None,
+    rtol_e: float | None = None,
+    replace_existing: bool = False,
+) -> Path:
+    """Add the collision rates of one partner from another LAMDA file of the same species.
+
+    For example the electron rates of a CHIANTI conversion to a LAMDA file without
+    them. The levels are matched and only the transitions between levels of ``target``
+    are added, unchanged (:func:`~astrolinedata.formats.lamda.add_partner`). The result
+    is written as a new file with ``.json`` and ``.kv``:
+
+    * ``.dat``: the target data with the partner and a note line naming the source;
+    * ``.json``: the target's metadata (if it has a ``.json``), with ``dataset`` =
+      ``<dataset>+<partner>``, the collision partners updated, ``added_partners`` (one
+      record per call: partner, level matching and map, number of transitions, source
+      file name and the source's database, dataset and version) and the source's
+      references added;
+    * ``.kv``: the scalar part for Fortran.
+
+    Parameters
+    ----------
+    target : str or os.PathLike
+        The LAMDA file to extend (not changed).
+    source : str or os.PathLike
+        The LAMDA file with the partner, e.g. a CHIANTI conversion.
+    partner : str
+        Partner name, e.g. ``"e"``, ``"H"``, ``"p-H2"``.
+    output : str or os.PathLike or None, optional
+        Output ``.dat`` file. Default: ``<target stem>+<partner>.dat`` next to the
+        target, e.g. ``16O__oatom@lique+e.dat``. Existing files are overwritten.
+    match : str, optional
+        Level matching (``"auto"``, ``"quanta"``, ``"energy"``, ``"index"``).
+    atol, rtol_e : float or None, optional
+        Energy tolerances [cm-1] and relative; default
+        :data:`~astrolinedata.formats.lamda.ADD_PARTNER_ATOL` and ``ADD_PARTNER_RTOL_E``.
+    replace_existing : bool, optional
+        Replace the partner if the target has it already.
+
+    Returns
+    -------
+    pathlib.Path
+        The ``.dat`` file written.
+
+    Raises
+    ------
+    ValueError
+        As :func:`~astrolinedata.formats.lamda.add_partner`, or if ``output`` is the
+        target or the source.
+    OSError
+        If a file cannot be read or written.
+    """
+    from .backends.nlte import nlte_metadata
+    from .formats.lamda import ADD_PARTNER_ATOL, ADD_PARTNER_RTOL_E, read_lamda, write_lamda
+    from .formats.lamda import add_partner as add_partner_data
+    from .metadata import now_iso, read_metadata, write_kv, write_metadata
+    from .species import molecule_dirname
+
+    target, source = Path(target), Path(source)
+    a, b = read_lamda(target), read_lamda(source)
+    source_meta = read_metadata(source.with_suffix(".json")) if source.with_suffix(".json").is_file() else {}
+    label = " ".join(x for x in (source_meta.get("database"), source_meta.get("dataset"),
+                                 source_meta.get("database_version")) if x) or source.name
+    data, added = add_partner_data(
+        a, b, partner, match=match, atol=ADD_PARTNER_ATOL if atol is None else atol,
+        rtol_e=ADD_PARTNER_RTOL_E if rtol_e is None else rtol_e, replace_existing=replace_existing,
+        source_label=label,
+    )
+    out = Path(output) if output is not None else target.with_name(
+        f"{target.stem}+{molecule_dirname(added.partner)}.dat")
+    if out.resolve() in (target.resolve(), source.resolve()):
+        raise ValueError(f"output {out} must differ from the target and the source")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    write_lamda(data, out)
+
+    target_json = target.with_suffix(".json")
+    meta = read_metadata(target_json) if target_json.is_file() else {
+        "schema_version": 1, "molecule": data.molecule, "mass": data.mass, "source_file": target.name}
+    meta["created"] = now_iso()
+    if meta.get("dataset"):
+        meta["dataset"] = f"{meta['dataset']}+{added.partner}"
+    meta.update(nlte_metadata(data, meta.get("dropped_partners") or []))
+    meta.setdefault("added_partners", []).append({
+        **added.as_dict(), "source_file": source.name,
+        **{f"source_{k}": source_meta.get(k) for k in ("database", "dataset", "database_version")},
+    })
+    keys = {r.get("key") for r in meta.get("references", [])}
+    meta["references"] = meta.get("references", []) + [
+        r for r in source_meta.get("references", []) if r.get("key") not in keys]
+    meta["files"] = {ext: out.with_suffix(f".{ext}").name for ext in ("dat", "json", "kv")}
+    write_kv(out.with_suffix(".kv"), meta)
+    write_metadata(out.with_suffix(".json"), meta)
+    logger.info("added %d %s transitions from %s to %s: %s", added.n_transitions, added.partner, source.name,
+                target.name, out)
+    return out
+
+
 def clear_cache(databases: str | list[str] | None = None, *, config: Config | None = None) -> None:
     """Delete the raw-data caches of databases.
 

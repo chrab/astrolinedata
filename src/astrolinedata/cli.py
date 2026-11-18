@@ -196,6 +196,30 @@ def cmd_compare(args, cfg: Config) -> int:
     return 1 if diff else 0
 
 
+def cmd_add_partner(args, cfg: Config) -> int:
+    """Run ``astrolinedata add-partner``: add one partner's rates from another LAMDA file.
+
+    Exit status 0 on success, 2 if a file cannot be read or the partner cannot be added.
+    """
+    import json
+
+    from .api import add_partner
+
+    try:
+        out = add_partner(args.target, args.source, args.partner, args.output, match=args.match,
+                          atol=args.atol, replace_existing=args.replace)
+    except (OSError, ValueError) as exc:
+        logger.debug("details", exc_info=True)
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    added = json.loads(out.with_suffix(".json").read_text(encoding="utf-8"))["added_partners"][-1]
+    print(f"{added['partner']}: {added['n_transitions']} transitions added "
+          f"({added['n_dropped']} with levels not in the target), levels matched by {added['level_matching']} "
+          f"(max |dE| {added['max_energy_difference']:.3g} cm-1)")
+    print(out)
+    return 0
+
+
 def cmd_updates(args, cfg: Config) -> int:
     """Run ``astrolinedata updates``: print the update reports."""
     reports = api.check_updates(args.db, config=cfg)
@@ -374,6 +398,25 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--max-items", type=int, default=5, metavar="N", help="items listed per category (default 5)")
     s.add_argument("--json", action="store_true", help="print the full comparison as JSON")
     s.set_defaults(func=cmd_compare)
+
+    s = sub.add_parser(
+        "add-partner", help="add one collision partner from another LAMDA file (e.g. e from CHIANTI)",
+        description="Add the collision rates of one partner from SOURCE to a copy of TARGET (both LAMDA "
+                    "files of the same species). Levels are matched by quantum numbers or energy and "
+                    "weight; only transitions between levels of TARGET are added, unchanged. Writes "
+                    "<target>+<partner>.dat (or --output) with .json (added_partners) and .kv. Exit "
+                    "status 0 on success, 2 on an error.",
+    )
+    s.add_argument("target", type=Path, help="LAMDA file to extend (not changed)")
+    s.add_argument("source", type=Path, help="LAMDA file with the partner, e.g. a CHIANTI conversion")
+    s.add_argument("partner", help="partner: H2, p-H2, o-H2, e, H, He, H+ (other spellings: pH2, para-H2, ...)")
+    s.add_argument("-o", "--output", type=Path, help="output .dat file (default: <target stem>+<partner>.dat)")
+    s.add_argument("--match", choices=["auto", "quanta", "energy", "index"], default="auto",
+                   help="how levels are matched (default: by quanta if unique, otherwise by energy)")
+    s.add_argument("--atol", type=float, default=None,
+                   help="energy tolerance [cm-1] for matching levels by energy (default 0.1)")
+    s.add_argument("--replace", action="store_true", help="replace the partner if the target has it already")
+    s.set_defaults(func=cmd_add_partner)
 
     s = sub.add_parser("cache-clear", help="delete a raw-data cache (converted files are kept)")
     s.add_argument("database", choices=[*dbs, "all"], help="database to clear, or all")
