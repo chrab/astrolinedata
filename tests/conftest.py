@@ -62,6 +62,7 @@ def _isolated_environment(monkeypatch, tmp_path):
     for var in ("ASTROLINEDATA_CONFIG", "ASTROLINEDATA_CACHE_DIR", "ASTROLINEDATA_OUTPUT_DIR", "XUVTOP"):
         monkeypatch.delenv(var, raising=False)
     monkeypatch.setattr("astrolinedata.config.USER_CONFIG_PATH", tmp_path / "no-user-config.toml")
+    monkeypatch.setattr("astrolinedata.net._LAST_DOWNLOAD", {})  # no pause carried over between tests
     monkeypatch.chdir(tmp_path)
 
 
@@ -94,7 +95,8 @@ def data_dir() -> Path:
 
 @pytest.fixture
 def config(tmp_path) -> Config:
-    return Config(cache_dir=tmp_path / "cache", output_dir=tmp_path / "out")
+    """Test configuration: own directories, no pause between downloads (served files)."""
+    return Config(cache_dir=tmp_path / "cache", output_dir=tmp_path / "out", download_delay=0.0)
 
 
 @pytest.fixture

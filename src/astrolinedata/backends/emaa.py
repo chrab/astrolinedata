@@ -42,7 +42,7 @@ from pylamda import read as read_lamda
 
 from ..log import logger
 from ..metadata import now_iso
-from ..net import TIMEOUT, USER_AGENT, DownloadError, cached_text, get_text
+from ..net import TIMEOUT, USER_AGENT, DownloadError, cached_text, get_text, polite_download
 from ..references import dataset_reference, reference
 from ..species import DEFAULT_MASS_NUMBER, Isotopologue, molecule_matches, molecule_matches_casefold
 from .base import DatasetChoiceError, NotFoundError, NuRange, UpdateInfo
@@ -685,9 +685,11 @@ class EmaaBackend(NlteBackend):
         if not codes:
             raise NotFoundError(f"EMAA {iso.extra['species']} {iso.extra['type']}: no standard collision partner")
         species = iso.extra["species"]
-        text = self._post(f"{BASE_URL}/details/{quote(species)}", {
-            "target-search": species, "file-import": iso.extra["type_id"], "colliders": codes,
-            "send-mode": "all", "action": "download"})
+        url = f"{BASE_URL}/details/{quote(species)}"
+        with polite_download(url, self.config.download_delay):
+            text = self._post(url, {
+                "target-search": species, "file-import": iso.extra["type_id"], "colliders": codes,
+                "send-mode": "all", "action": "download"})
         if "!" not in text[:200]:
             raise DownloadError(f"EMAA {species}: the download is not a datafile (starts {text[:60]!r})")
         return text, codes

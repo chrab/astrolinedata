@@ -46,6 +46,9 @@ Configuration file
                    1000.0, 1500.0, 2000.0, 3000.0, 4000.0, 5000.0, 7500.0, 10000.0,
                    15000.0, 20000.0, 25000.0, 30000.0]   # [K] rate-coefficient grid
 
+   [network]
+   delay = 0.5        # [s] pause between two datafile downloads from a server
+
    [output]
    format = "par"     # "par" (.par/.pf/.kv), "fits" (one .fits file) or "both"
 
@@ -61,6 +64,11 @@ The ``[chianti]`` settings apply when CHIANTI data are converted (:ref:`chianti`
 levels above ``e_max`` are left out, and the rate coefficients are computed at
 ``temperatures`` (increasing). Changing them changes the content of the files, not their
 names; the ``.json`` records the values used.
+
+``[network] delay`` is a pause between two datafile downloads from the same server
+(LAMDA and EMAA), so that many downloads in a row (``download --all``, ``--dataset
+all``) do not stress the servers. A single download and files from the cache do not
+wait; the catalogue pages are not paused. ``0`` switches the pause off.
 
 The partition-function grid is cut to the temperature range of the source: for HITRAN
 the range of TIPS for that isotopologue, for ExoMol the range of the dataset's ``.pf``

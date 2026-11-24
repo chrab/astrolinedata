@@ -39,6 +39,9 @@ Unknown sections or keys in a file are an error. Example file::
     e_max = 100000.0      # highest level energy to keep [K]
     temperatures = [10.0, 100.0, 1000.0, 10000.0]   # rate-coefficient grid [K]
 
+    [network]
+    delay = 0.5           # pause between two datafile downloads from a server [s]
+
     [output]
     format = "par"        # "par", "fits" or "both"
 
@@ -100,6 +103,7 @@ _KEYS = {
     ("chianti", "xuvtop"): "chianti_xuvtop",
     ("chianti", "e_max"): "chianti_e_max",
     ("chianti", "temperatures"): "chianti_temperatures",
+    ("network", "delay"): "download_delay",
     ("output", "format"): "output_format",
     ("logging", "verbose"): "verbose",
 }
@@ -150,6 +154,10 @@ class Config:
         Temperatures [K] at which the CHIANTI rate coefficients are computed, increasing
         (``[chianti] temperatures``). Default: :data:`DEFAULT_CHIANTI_TEMPERATURES`
         (10 K to 30 000 K).
+    download_delay : float
+        Pause between two datafile downloads from the same server [s]
+        (``[network] delay``); LAMDA and EMAA datafiles, not catalogue pages. 0 = no
+        pause. Default: 0.5.
     output_format : str
         Output format, one of :data:`OUTPUT_FORMATS` (``[output] format``).
         Default: ``"par"``.
@@ -176,6 +184,7 @@ class Config:
     chianti_xuvtop: Path | None = None
     chianti_e_max: float = 1e5
     chianti_temperatures: list[float] = field(default_factory=lambda: list(DEFAULT_CHIANTI_TEMPERATURES))
+    download_delay: float = 0.5
     output_format: str = "par"
     verbose: bool = False
     # config files that were read, in order (documented in the class docstring)
@@ -191,6 +200,7 @@ class Config:
             self.chianti_xuvtop = Path(self.chianti_xuvtop).expanduser()
         self.chianti_temperatures = [float(t) for t in self.chianti_temperatures]
         self.chianti_e_max = float(self.chianti_e_max)
+        self.download_delay = float(self.download_delay)
         self.validate()
 
     def validate(self) -> None:
@@ -203,7 +213,8 @@ class Config:
             in :data:`OUTPUT_FORMATS`, or the partition-function grid does not satisfy
             ``0 < pf_tmin <= pf_tmax`` and ``pf_tstep > 0``, or
             ``exomol_max_transitions`` is negative, ``chianti_e_max`` is not positive, or
-            ``chianti_temperatures`` is empty, not positive or not increasing.
+            ``chianti_temperatures`` is empty, not positive or not increasing, or
+            ``download_delay`` is negative or not finite.
         """
         if self.hitran_q_source not in Q_SOURCES:
             raise ValueError(
@@ -227,6 +238,8 @@ class Config:
         temps = self.chianti_temperatures
         if not temps or temps[0] <= 0 or any(b <= a for a, b in zip(temps, temps[1:])):
             raise ValueError(f"chianti.temperatures must be positive and increasing [K], not {temps!r}")
+        if not 0 <= self.download_delay < float("inf"):
+            raise ValueError(f"network.delay must be >= 0 [s], not {self.download_delay!r}")
 
     def xuvtop(self) -> Path | None:
         """Return the CHIANTI database directory.
@@ -314,6 +327,8 @@ class Config:
             f'xuvtop = "{self.chianti_xuvtop or ""}"\n'
             f"e_max = {self.chianti_e_max}\n"
             f"temperatures = [{', '.join(str(t) for t in self.chianti_temperatures)}]\n\n"
+            "[network]\n"
+            f"delay = {self.download_delay}\n\n"
             "[output]\n"
             f'format = "{self.output_format}"\n\n'
             "[logging]\n"

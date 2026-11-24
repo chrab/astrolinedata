@@ -49,7 +49,7 @@ from pylamda import read as read_lamda
 
 from ..log import logger
 from ..metadata import now_iso
-from ..net import TIMEOUT, USER_AGENT, DownloadError, cached_text, get_text
+from ..net import TIMEOUT, USER_AGENT, DownloadError, cached_text, get_text, polite_download
 from ..species import Isotopologue, molecule_matches, molecule_matches_casefold
 from .base import DatasetChoiceError, NotFoundError, NuRange, UpdateInfo
 from .nlte import (
@@ -480,7 +480,8 @@ class LamdaBackend(NlteBackend):
         url = DATAFILE_URL + raw.name
         logger.info("LAMDA %s: downloading %s", iso.name, url)
         try:
-            resp = requests.get(url, timeout=TIMEOUT, headers={"User-Agent": USER_AGENT})
+            with polite_download(url, self.config.download_delay):
+                resp = requests.get(url, timeout=TIMEOUT, headers={"User-Agent": USER_AGENT})
             resp.raise_for_status()
         except requests.RequestException as exc:
             raise DownloadError(f"cannot fetch {url}: {exc}") from exc

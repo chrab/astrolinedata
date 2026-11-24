@@ -321,6 +321,8 @@ def test_download_all(seeded_cache, served, capsys, monkeypatch):
     # command line (the same files, now cached)
     monkeypatch.setenv("ASTROLINEDATA_CACHE_DIR", str(seeded_cache.cache_dir))
     monkeypatch.setenv("ASTROLINEDATA_OUTPUT_DIR", str(seeded_cache.output_dir))
+    (seeded_cache.cache_dir.parent / "nodelay.toml").write_text("[network]\ndelay = 0.0\n")
+    monkeypatch.setenv("ASTROLINEDATA_CONFIG", str(seeded_cache.cache_dir.parent / "nodelay.toml"))
     assert main(["download", "--all", "--db", "lamda"]) == 1  # some failed
     out = capsys.readouterr().out
     assert "3 datasets written to" in out and "94 failed" in out

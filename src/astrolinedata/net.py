@@ -7,7 +7,10 @@ requests raise :class:`DownloadError`.
 from __future__ import annotations
 
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import requests
 
@@ -18,6 +21,45 @@ from .log import logger
 USER_AGENT = f"astrolinedata/{__version__}"
 #: Default timeout of a request [s].
 TIMEOUT = 60
+
+
+#: End time (``time.monotonic``) of the last download per host, for :func:`polite_download`.
+_LAST_DOWNLOAD: dict[str, float] = {}
+
+
+@contextmanager
+def polite_download(url: str, delay: float) -> Iterator[None]:
+    """Wait between two downloads from the same server.
+
+    Before the download, waits until ``delay`` seconds have passed since the end of the
+    last download from the same host (in this process); a first download does not wait.
+    The end time is recorded also if the download fails.
+
+    Parameters
+    ----------
+    url : str
+        URL of the download; only its host counts.
+    delay : float
+        Minimum pause between two downloads from the host [s]; 0 = no pause.
+
+    Examples
+    --------
+    ::
+
+        with polite_download(url, cfg.download_delay):
+            resp = requests.get(url, timeout=TIMEOUT)
+    """
+    host = urlsplit(url).netloc
+    last = _LAST_DOWNLOAD.get(host)
+    if last is not None and delay > 0:
+        wait = delay - (time.monotonic() - last)
+        if wait > 0:
+            logger.debug("waiting %.2f s before the next download from %s", wait, host)
+            time.sleep(wait)
+    try:
+        yield
+    finally:
+        _LAST_DOWNLOAD[host] = time.monotonic()
 
 
 class DownloadError(RuntimeError):

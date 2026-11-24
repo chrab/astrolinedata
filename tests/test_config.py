@@ -40,6 +40,19 @@ def test_file_and_environment(tmp_path, monkeypatch):
     assert "secret" not in cfg.to_toml()
 
 
+def test_download_delay(tmp_path):
+    assert Config().download_delay == 0.5
+    path = tmp_path / "d.toml"
+    path.write_text("[network]\ndelay = 2\n")
+    cfg = load_config(path)
+    assert cfg.download_delay == 2.0 and "[network]\ndelay = 2.0" in cfg.to_toml()
+    path.write_text(cfg.to_toml())
+    assert load_config(path).download_delay == 2.0
+    for bad in (-1.0, float("inf")):
+        with pytest.raises(ValueError, match="network.delay"):
+            Config(download_delay=bad)
+
+
 def test_project_config_in_cwd(tmp_path):
     (tmp_path / "astrolinedata.toml").write_text("[logging]\nverbose = true\n")
     assert load_config().verbose is True
