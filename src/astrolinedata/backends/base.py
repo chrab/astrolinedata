@@ -662,7 +662,9 @@ class Backend(ABC):
 
         Reads every ``<output_dir>/*/*.json`` file (except ``*.def.json``) whose
         ``database`` field equals :attr:`name`. Files that cannot be read are skipped
-        with a warning.
+        with a warning. Other JSON files in these directories (no JSON object, e.g. the
+        list in a ``references_review.json`` of pylamda) are not metadata and are
+        skipped.
 
         Returns
         -------
@@ -681,7 +683,7 @@ class Backend(ABC):
             except (OSError, ValueError) as exc:
                 logger.warning("cannot read %s: %s", path, exc)
                 continue
-            if meta.get("database") == self.name:
+            if isinstance(meta, dict) and meta.get("database") == self.name:
                 out.append((path, meta))
         return out
 

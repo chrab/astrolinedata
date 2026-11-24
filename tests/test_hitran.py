@@ -144,6 +144,9 @@ def test_convert_with_hapi(seeded_cache):
     assert (float(kv["wl_min"]), float(kv["wl_max"])) == (meta["wl_min"], meta["wl_max"])
     assert meta_path.with_suffix(".par").read_text().splitlines() == _co_lines()
 
+    # other JSON files next to the data are not metadata (e.g. pylamda's review file, a list)
+    (meta_path.parent / "references_review.json").write_text('[{"key": "x"}]')
+    (meta_path.parent / "notes.json").write_text('{"database": "other"}')
     local = be.local_metadata()
     assert [m["isotopologue"] for _, m in local] == ["12C-16O"]
     bib = seeded_cache.output_dir / "refs.bib"
