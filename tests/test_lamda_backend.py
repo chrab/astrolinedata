@@ -300,3 +300,33 @@ def test_download_option_errors(seeded_cache):
         ald.resolve("CO", database="hitran", spin_isomer="para", config=seeded_cache)
     assert ald.resolve("H2O", "1H2-16O", "lamda", dataset="oh2o@daniel", spin_isomer="ortho",
                        config=seeded_cache).name == "ortho-1H2-16O__oh2o@daniel"
+
+
+def test_download_all(seeded_cache, served, capsys, monkeypatch):
+    """download_all / download --all: every dataset of every molecule; failures do not stop the rest."""
+    import astrolinedata as ald
+    from astrolinedata.cli import main
+
+    for f in ("catom.dat", "oh2o@daniel.dat", "hdo.dat"):
+        served["files"][f] = DATA / "lamda" / ("catom.dat" if f == "catom.dat" else "s-h.dat")
+    paths, failed = ald.download_all("lamda", config=seeded_cache)
+    assert sorted(p.name for p in paths) == ["12C__catom.json", "1H-2H-16O__hdo.json", "ortho-1H2-16O__oh2o@daniel.json"]
+    assert len(failed) == 97 - 3  # not served: 404, each skipped
+    assert all(name and "404" in error for name, error in failed)
+    with pytest.raises(ValueError, match="only available for NLTE"):
+        ald.download_all("hitran", config=seeded_cache)
+    with pytest.raises(ValueError, match="only available for CHIANTI"):
+        ald.download_all("lamda", numax=1000.0, config=seeded_cache)
+
+    # command line (the same files, now cached)
+    monkeypatch.setenv("ASTROLINEDATA_CACHE_DIR", str(seeded_cache.cache_dir))
+    monkeypatch.setenv("ASTROLINEDATA_OUTPUT_DIR", str(seeded_cache.output_dir))
+    assert main(["download", "--all", "--db", "lamda"]) == 1  # some failed
+    out = capsys.readouterr().out
+    assert "3 datasets written to" in out and "94 failed" in out
+    assert main(["download", "--all"]) == 1
+    assert "--all needs an NLTE database" in capsys.readouterr().err
+    assert main(["download", "CO", "--all", "--db", "lamda"]) == 1
+    assert "cannot be combined with a molecule" in capsys.readouterr().err
+    assert main(["download", "--db", "lamda"]) == 1
+    assert "give a molecule" in capsys.readouterr().err

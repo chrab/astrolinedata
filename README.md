@@ -101,6 +101,7 @@ or `--db chianti`:
 astrolinedata download CO --db lamda                 # LAMDA co.dat
 astrolinedata download H2O --db emaa --isomer ortho  # spin isomer (or ortho-1H2-16O)
 astrolinedata download HCN --db emaa --dataset all   # all transition types: __rot, __hfs, __hfs-hot
+astrolinedata download --all --db lamda              # every current LAMDA datafile
 astrolinedata download "Ne III" --db chianti         # local CHIANTI database: e and H+ rates
 ```
 

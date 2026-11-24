@@ -474,6 +474,84 @@ def download(
     return [get_backend(iso.database, cfg).fetch(iso, force=force, nu_range=nu_range, smin=smin) for iso in isos]
 
 
+def download_all(
+    database: str,
+    *,
+    force: bool = False,
+    numax: float | None = None,
+    refresh: bool = False,
+    config: Config | None = None,
+) -> tuple[list[Path], list[tuple[str, str]]]:
+    """Download and convert all current datasets of an NLTE database.
+
+    For every molecule of the catalogue, all datasets of all isotopologues and spin
+    isomers are taken, as ``download(molecule, database=database, dataset="all",
+    all_isotopologues=True)`` gives them. A dataset that fails (download error, a file
+    that is not supported, ...) is skipped with a warning; the others continue.
+
+    Parameters
+    ----------
+    database : str
+        ``"lamda"``, ``"emaa"`` or ``"chianti"`` (CHIANTI: all ions of the local
+        database).
+    force : bool, optional
+        Download again even if the data is cached.
+    numax : float or None, optional
+        CHIANTI only: highest level energy [cm-1] (replaces ``[chianti] e_max``, see
+        :func:`download`).
+    refresh : bool, optional
+        Read the catalogue (index and molecule pages) again even if the cached copy is
+        recent.
+    config : Config or None, optional
+        Configuration. Default: from :func:`~astrolinedata.config.load_config`.
+
+    Returns
+    -------
+    tuple
+        The paths of the written ``.json`` metadata files, and the failures as
+        ``(name, error message)`` pairs (name: dataset, or molecule if its datasets
+        could not be selected).
+
+    Raises
+    ------
+    ValueError
+        If ``database`` is not an NLTE database, or ``numax`` is given for another
+        database than CHIANTI.
+    ImportError
+        If a required package is missing (CHIANTI: ChiantiPy); then nothing can be
+        converted.
+    """
+    cfg = _config(config)
+    be = get_backend(database, cfg)
+    if be.kind != "nlte":
+        raise ValueError(f"download_all is only available for NLTE databases (lamda, emaa, chianti), not {database}")
+    if numax is not None:
+        if be.name != "chianti":
+            raise ValueError("numax is only available for CHIANTI (highest level energy)")
+        cfg, _ = _chianti_level_limit(cfg, make_nu_range(None, numax))
+        be = get_backend(database, cfg)
+    molecules = list(dict.fromkeys(e.molecule for e in be.list_species(refresh=refresh)))
+    datasets: dict[str, Isotopologue] = {}
+    failed: list[tuple[str, str]] = []
+    for molecule in molecules:
+        try:
+            for iso in be.select(molecule, None, "all", all_isotopologues=True):
+                datasets.setdefault(iso.name, iso)
+        except (NotFoundError, DatasetChoiceError, DownloadError, OSError, ValueError) as exc:
+            logger.warning("%s %s: no datasets selected: %s", database, molecule, str(exc).splitlines()[0])
+            failed.append((molecule, str(exc)))
+    logger.info("%s: %d datasets of %d molecules", database, len(datasets), len(molecules))
+    paths: list[Path] = []
+    for i, (name, iso) in enumerate(datasets.items(), 1):
+        logger.info("%s: %d/%d %s", database, i, len(datasets), name)
+        try:
+            paths.append(be.fetch(iso, force=force))
+        except (NotFoundError, DownloadError, OSError, ValueError, RuntimeError) as exc:
+            logger.warning("%s %s: skipped: %s", database, name, str(exc).splitlines()[0])
+            failed.append((name, str(exc)))
+    return paths, failed
+
+
 def _chianti_level_limit(cfg: Config, nu_range: tuple[float, float]) -> tuple[Config, None]:
     """Turn a wavenumber limit into the CHIANTI level limit ``[chianti] e_max``.
 

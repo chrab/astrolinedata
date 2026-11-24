@@ -279,6 +279,14 @@ def test_numax_sets_level_limit(backend, fake_reader):
         ald.download("Ne III", database="chianti", smin=1e-20, config=backend.config)
 
 
+def test_download_all(backend, fake_reader):
+    """All ions of the local database; an ion without .wgfa file is a failure, not a stop."""
+    paths, failed = ald.download_all("chianti", numax=10000.0, config=backend.config)
+    assert sorted(p.name for p in paths) == ["1H__h_1.json", "20Ne_p2__ne_3.json"]
+    assert [name for name, _ in failed] == ["59Co_p__co_2"] and "no wgfa file" in failed[0][1]
+    assert json.loads(paths[0].read_text())["chianti"]["e_max"] == pytest.approx(10000.0 * C2)
+
+
 def test_check_updates(backend, fake_reader, xuvtop):
     assert backend.check_updates() == []  # no local data
     backend.config.chianti_e_max = 50000.0

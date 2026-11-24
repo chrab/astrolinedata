@@ -60,6 +60,24 @@ spin isomer. ``--all-isos`` includes all spin isomers.
 HITRAN/ExoMol: HDO under H2O, DCO+ under HCO+, H2D+ and D2H+ under H3+. LAMDA page
 names (``H2D+``) and EMAA names without isomer prefix are accepted as well.
 
+**Everything.** ``--all`` downloads all current datasets of one NLTE database: for
+every molecule all datasets, isotopologues and spin isomers (as ``--dataset all
+--all-isos``); CHIANTI: all ions of the local database.
+
+.. code-block:: bash
+
+   astrolinedata download --all --db lamda
+   astrolinedata download --all --db chianti --numax 50000   # with a level limit
+
+.. code-block:: python
+
+   paths, failed = ald.download_all("lamda")
+
+A dataset that fails (download error, partners outside the format, ...) is skipped; the
+others continue. The failures are listed at the end, and the exit status is then 1.
+Cached files are not downloaded again (``--force`` does). ``--all`` cannot be combined
+with a molecule or the other selection options.
+
 .. _chianti:
 
 CHIANTI (atoms and atomic ions)

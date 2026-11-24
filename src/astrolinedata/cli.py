@@ -7,7 +7,8 @@ The CLI is a thin layer over :mod:`astrolinedata.api`. Sub-commands:
 ``search``
     Search a molecule or iso slug in all databases (:func:`~astrolinedata.api.search`).
 ``download``
-    Download and convert isotopologues (:func:`~astrolinedata.api.download`).
+    Download and convert isotopologues (:func:`~astrolinedata.api.download`); with
+    ``--all --db DB`` all datasets of an NLTE database (:func:`~astrolinedata.api.download_all`).
 ``datasets``
     List the ExoMol line-list datasets of a molecule (:func:`~astrolinedata.api.datasets`).
 ``local``
@@ -110,6 +111,11 @@ def cmd_search(args, cfg: Config) -> int:
 
 def cmd_download(args, cfg: Config) -> int:
     """Run ``astrolinedata download``: download, convert and print the data files."""
+    if args.all:
+        return _download_all(args, cfg)
+    if args.molecule is None:
+        print("error: give a molecule, or --all with an NLTE database (--db lamda, emaa or chianti)", file=sys.stderr)
+        return 1
     paths = api.download(
         args.molecule,
         args.isotopologue,
@@ -130,6 +136,29 @@ def cmd_download(args, cfg: Config) -> int:
             if path.with_suffix(ext).is_file():
                 print(path.with_suffix(ext))
     return 0
+
+
+def _download_all(args, cfg: Config) -> int:
+    """Run ``astrolinedata download --all --db DB``: all current datasets of an NLTE database."""
+    if args.db is None:
+        print("error: --all needs an NLTE database: --db lamda, emaa or chianti", file=sys.stderr)
+        return 1
+    others = {
+        "a molecule": args.molecule, "an isotopologue": args.isotopologue, "--dataset": args.dataset,
+        "--all-isos": args.all_isos, "--isomer": args.isomer, "--numin": args.numin, "--smin": args.smin,
+        "--format": args.output_format, "--allow-large": args.allow_large,
+    }
+    given = [name for name, value in others.items() if value not in (None, False)]
+    if given:
+        print(f"error: --all downloads everything; it cannot be combined with {', '.join(given)}", file=sys.stderr)
+        return 1
+    paths, failed = api.download_all(args.db, force=args.force, numax=args.numax, config=cfg)
+    for path in paths:
+        print(path.with_suffix(".dat"))
+    print(f"{len(paths)} datasets written to {cfg.output_dir / args.db}, {len(failed)} failed")
+    for name, error in failed:
+        print(f"  {name}: {error.splitlines()[0]}")
+    return 1 if failed else 0
 
 
 def cmd_datasets(args, cfg: Config) -> int:
@@ -322,7 +351,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.set_defaults(func=cmd_search)
 
     s = sub.add_parser("download", help="download and convert isotopologues")
-    s.add_argument("molecule", help="molecule formula, e.g. H2O, CO, SiO")
+    s.add_argument("molecule", nargs="?", help="molecule formula, e.g. H2O, CO, SiO (not with --all)")
     s.add_argument(
         "isotopologue", nargs="?",
         help="HITRAN local id (1, 2, ...), AFGL code or iso slug (28Si-16O); default: main isotopologue",
@@ -343,6 +372,10 @@ def build_parser() -> argparse.ArgumentParser:
         "--isomer", choices=["ortho", "para", "meta", "A", "E", "o", "p", "m", "none"],
         help="spin isomer of NLTE data (lamda, emaa), none: datasets without spin isomer; also as prefix "
              "of the isotopologue: ortho-1H2-16O",
+    )
+    s.add_argument(
+        "--all", action="store_true",
+        help="all current datasets of an NLTE database (--db lamda, emaa or chianti); failures are listed at the end",
     )
     s.add_argument("--force", action="store_true", help="download again even if cached")
     s.add_argument(
