@@ -86,6 +86,17 @@ with the iso slug of the main isotope (``20Ne_p2``) and the CHIANTI name as data
 - ``e_max`` [K]: only levels with E/k up to this value (default 10\ :sup:`5` K). The
   levels are numbered 1..N in CHIANTI's order; the ``.json`` lists the CHIANTI number of
   each level (``chianti.chianti_levels``).
+
+  For one download, ``--numax`` (Python: ``numax=``) sets the limit as a wavenumber
+  [cm\ :sup:`-1`] instead: it is converted to E/k (``e_max = numax × 1.4387769`` K) and
+  replaces ``e_max``. The lines then have wavenumbers up to ``numax`` too. The file name
+  stays the same, so a new download with another limit overwrites the file; the limit
+  used is in the ``.json`` (``chianti.e_max``). ``--numin`` is not available.
+
+  .. code-block:: bash
+
+     astrolinedata download "O I" --db chianti --numax 50000   # levels up to 50 000 cm-1
+
 - ``temperatures`` [K]: the grid of the rate coefficients (default 10 K to 30 000 K).
 
 How the data are converted (the values are taken unchanged, except for the factor

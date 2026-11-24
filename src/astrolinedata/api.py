@@ -25,6 +25,7 @@ Examples
 from __future__ import annotations
 
 import dataclasses
+import math
 import os
 import re
 from pathlib import Path
@@ -370,6 +371,12 @@ def download(
         range. The output files get the range in their name, e.g.
         ``12C-1H3__AYYJ__0-2000.par``. Default: no selection; a missing limit means
         0 or no upper limit.
+
+        CHIANTI: ``numax`` is the highest level energy [cm-1] to keep. It is converted to
+        E/k [K] and replaces ``[chianti] e_max`` for this download; the lines then have
+        wavenumbers up to ``numax`` too. ``numin`` is not available (the lowest levels
+        are always needed). The file name does not change; the ``.json`` records the
+        limit (``chianti.e_max`` [K]). Other NLTE databases accept no range.
     smin : float or None, optional
         Intensity cutoff: only lines with S >= ``smin`` [cm-1/(molecule cm-2)] at
         296 K are converted, S as in the line list (HITRAN: scaled with the natural
@@ -399,7 +406,7 @@ def download(
         (with ``all_isotopologues``: only if no isotopologue is left to download).
     ValueError
         If ``database``, ``output_format``, the wavenumber range or ``smin`` is
-        invalid, or no line is selected.
+        invalid, or no line is selected. For CHIANTI: if ``numin`` is given.
     ImportError
         If FITS output is requested and astropy is not installed.
     TooLargeError
@@ -421,6 +428,8 @@ def download(
     if allow_large:
         cfg = dataclasses.replace(cfg, exomol_max_transitions=0)
     nlte = database is not None and get_backend(database, cfg).kind == "nlte"
+    if nlte and get_backend(database, cfg).name == "chianti" and nu_range is not None:
+        cfg, nu_range = _chianti_level_limit(cfg, nu_range)
     if not nlte:
         if spin_isomer is not None:
             raise ValueError("a spin isomer needs an NLTE database: database='lamda' or 'emaa'")
@@ -463,6 +472,39 @@ def download(
     else:
         isos = [resolve(molecule, isotopologue, database, dataset=dataset, config=cfg)]
     return [get_backend(iso.database, cfg).fetch(iso, force=force, nu_range=nu_range, smin=smin) for iso in isos]
+
+
+def _chianti_level_limit(cfg: Config, nu_range: tuple[float, float]) -> tuple[Config, None]:
+    """Turn a wavenumber limit into the CHIANTI level limit ``[chianti] e_max``.
+
+    Parameters
+    ----------
+    cfg : Config
+        The configuration.
+    nu_range : tuple of float
+        ``(numin, numax)`` [cm-1] from :func:`~astrolinedata.backends.base.make_nu_range`.
+
+    Returns
+    -------
+    tuple
+        The configuration with ``chianti_e_max = numax * C2`` [K] (unchanged without
+        ``numax``), and None: no wavenumber selection is left for the backend.
+
+    Raises
+    ------
+    ValueError
+        If ``numin`` is given (> 0).
+    """
+    from .backends.chianti import C2
+
+    lo, hi = nu_range
+    if lo > 0:
+        raise ValueError("CHIANTI: only numax (the highest level energy [cm-1]) is available, not numin")
+    if math.isinf(hi):
+        return cfg, None
+    e_max = hi * C2
+    logger.info("CHIANTI: levels up to %g cm-1 (E/k = %g K)", hi, e_max)
+    return dataclasses.replace(cfg, chianti_e_max=e_max), None
 
 
 def local_species(

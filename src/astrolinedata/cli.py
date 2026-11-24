@@ -350,7 +350,10 @@ def build_parser() -> argparse.ArgumentParser:
         help="output format: par (.par/.pf/.kv), fits (one .fits file) or both; default from the config",
     )
     s.add_argument("--numin", type=float, metavar="CM-1", help="lowest wavenumber to keep [cm-1]")
-    s.add_argument("--numax", type=float, metavar="CM-1", help="highest wavenumber to keep [cm-1]")
+    s.add_argument(
+        "--numax", type=float, metavar="CM-1",
+        help="highest wavenumber to keep [cm-1]; CHIANTI: highest level energy [cm-1] (replaces [chianti] e_max)",
+    )
     s.add_argument(
         "--smin", type=float, metavar="S",
         help="lowest line intensity to keep: S(296 K) [cm-1/(molecule cm-2)] as in the line list",

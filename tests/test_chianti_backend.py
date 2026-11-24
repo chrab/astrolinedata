@@ -264,6 +264,21 @@ def test_convert(backend, fake_reader, xuvtop):
     assert data.collisions[0].partner_text.startswith("4 Ne++ + e -- Ref: CHIANTI 11.0.2: e ref")
 
 
+def test_numax_sets_level_limit(backend, fake_reader):
+    """download(numax=) [cm-1] replaces [chianti] e_max [K] for that download only."""
+    js = ald.download("Ne III", database="chianti", numax=10000.0, config=backend.config)[0]
+    meta = json.loads(js.read_text())
+    assert meta["chianti"]["e_max"] == pytest.approx(10000.0 * C2)
+    assert meta["n_levels"] == 3  # level 5 (20000 cm-1) is above the limit now
+    assert read_lamda(js.with_suffix(".dat")).source.endswith(f"levels up to E/k = {10000.0 * C2:g} K")
+    assert js.name == "20Ne_p2__ne_3.json"  # no selection in the file name
+    assert backend.config.chianti_e_max == 1e5  # the configuration itself is unchanged
+    with pytest.raises(ValueError, match="only numax"):
+        ald.download("Ne III", database="chianti", numin=100.0, config=backend.config)
+    with pytest.raises(ValueError, match="intensity cutoff is not available for NLTE data"):
+        ald.download("Ne III", database="chianti", smin=1e-20, config=backend.config)
+
+
 def test_check_updates(backend, fake_reader, xuvtop):
     assert backend.check_updates() == []  # no local data
     backend.config.chianti_e_max = 50000.0
