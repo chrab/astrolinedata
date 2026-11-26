@@ -376,6 +376,36 @@ Local database (version 11.0.2 checked, read with ChiantiPy 0.16.1); user guide
   It has no atomic masses (the old script used mendeleev; we use IUPAC standard atomic
   weights, `species.STANDARD_ATOMIC_WEIGHT`).
 
+## CDMS (and the JPL catalogue format)
+
+Classic CDMS catalogue <https://cdms.astro.uni-koeln.de/classic/entries/> (checked
+2026-11-25). Database papers: Müller et al. 2005, J. Mol. Struct. 742, 215,
+doi:10.1016/j.molstruc.2005.01.027; Endres et al. 2016, J. Mol. Spectrosc. 327, 95,
+doi:10.1016/j.jms.2016.03.005. Format: Pickett et al. 1998, JQSRT 60, 883 (JPL
+`catdoc.pdf`).
+
+- Species list: `partition_function.html`, a `<pre>` table: tag, name, number of lines,
+  lg Q at 1000, 500, 300, 225, 150, 75, 37.5, 18.75, 9.375, 5, 2.725 K (`---` = none).
+  933 entries; names such as `CO, v=0`, `C-13-O`, `HC-13-N-15, v2=1`, `O-atom`,
+  `c-C3H2`, `g-n-C3H7CN, v30=1`. No main H2O entry (it is in JPL).
+- Entry `c<tag:06d>.cat`: one line per transition,
+  `F13.4,F8.4,F8.4,I2,F10.4,I3,I7,I4,6I2,6I2` = FREQ [MHz], ERR, LGINT (log10 I(300 K)
+  [nm² MHz]), DR, ELO [cm⁻¹], GUP, TAG (negative: measured frequency), QNFMT, QN', QN".
+  QNFMT = Q·100 + H·10 + NQN; H marks half-integer quantum numbers (bit 0 = last),
+  written rounded up (J = 1/2 as 1). The degeneracy follows from the last quantum number
+  if NQN > MOD(Q,5), else from the first (`catdoc.pdf`, Sect. 5). Two-character values
+  above 99 / below -9 use letters (`A0` = 100, `a0` = -10; SPCAT convention).
+- Documentation `e<tag:06d>.cat`: HTML lines `key|value`: Version (`2*`), Date of Entry,
+  comments (references), µa/µb/µc [D], Q(T) (also 300 K). CO+ (28513): µa = 2.61 D,
+  Q(300) = 212.7784.
+- Einstein A from the intensities: A = 2.7964e-16 · I · ν² · Q(300) / g_u /
+  (e^(−E_l/kT) − e^(−E_u/kT)), T = 300 K, ν in MHz. Checked: CO 1–0 7.20e-8 s⁻¹ (LAMDA
+  7.203e-8).
+- There is no level list: levels and weights are derived from the lines. A state that is
+  only a lower state gets the nuclear-spin factor of the upper state of its line
+  (radiative transitions keep the spin symmetry): ortho/para H2O gives 1, 9, 3, ...
+- No collision data.
+
 ## Open points found while writing these notes
 
 - **ExoMol Q(T) source (resolved 2026-11-15).** The code now uses the dataset's own `.pf`

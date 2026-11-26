@@ -62,7 +62,7 @@ def test_search(seeded_cache):
     (co,) = ald.search("13C-16O", "hitran", config=seeded_cache)["hitran"]
     assert co.local_iso_id == 2
     assert ald.search("99Si-16O", config=seeded_cache) == {"hitran": [], "exomol": [], "lamda": [], "emaa": [],
-                                                            "chianti": []}
+                                                            "chianti": [], "cdms": []}
 
 
 def _fake_fetch(monkeypatch):

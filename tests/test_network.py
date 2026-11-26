@@ -103,3 +103,16 @@ def test_emaa_download_and_convert(config):
     assert any(r["key"].startswith("EMAA_CO_Rotation_") for r in meta["references"])
     assert pylamda.read(meta_path.with_suffix(".dat")).n_levels == meta["n_levels"]
     assert isinstance(ald.check_updates("emaa", config=config), list)
+
+
+def test_cdms_download_and_convert(config):
+    """CDMS: species list, entry and documentation, LAMDA file without partners, update check."""
+    entries = ald.list_species("cdms", "CO+", config=config, refresh=True)
+    assert {e.dataset for e in entries} >= {"c028513"}
+    (meta_path,) = ald.download("CO+", database="cdms", config=config)
+    meta = json.loads(meta_path.read_text())
+    assert meta["kind"] == "nlte" and meta["collision_partners"] == [] and meta["database_version"]
+    assert meta["cdms"]["q300"] > 200 and meta["cdms"]["dipole"]
+    data = pylamda.read(meta_path.with_suffix(".dat"))
+    assert data.collisions == [] and data.n_lines == meta["n_lines"] > 50
+    assert ald.check_updates("cdms", config=config) == []

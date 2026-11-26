@@ -22,7 +22,9 @@ formats are included.
 It also fetches NLTE data (energy levels, Einstein A, collision rates) from `LAMDA
 <https://home.strw.leidenuniv.nl/~moldata/>`_ and `EMAA <https://emaa.osug.fr>`_, and
 converts atoms and ions from a local `CHIANTI <https://www.chiantidatabase.org>`_
-database, all in the LAMDA/RADEX format with references and metadata (:doc:`nlte`).
+database and the levels and lines of `CDMS <https://cdms.astro.uni-koeln.de>`_ entries
+(without collision data), all in the LAMDA/RADEX format with references and metadata
+(:doc:`nlte`).
 
 .. code-block:: python
 
@@ -56,6 +58,7 @@ database, all in the LAMDA/RADEX format with references and metadata (:doc:`nlte
    api/index
    design
    design_nlte
+   design_basecol
    sources
 
 .. toctree::

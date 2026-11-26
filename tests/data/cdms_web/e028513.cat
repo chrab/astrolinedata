@@ -1,0 +1,71 @@
+HTML-Title|CO+, v=0
+Species tag|028513
+Species name|CO<sup>+</sup>, <font color="red"><i>v</i> = 0</font>
+Species state|CO<sup>+</sup>, <sup>2</sup>&Sigma;<sup>+</sup>, <i>v</i> = 0
+image|PNG/CO_cat.png
+Version|2*
+Date of Entry|Aug. 2013
+Contributor|H. S. P. M&uuml;ller<br>S. Spezzano
+comments|With respect to version 1 from June 2009, the data set 
+comments|has been reevaluated. An isotopic invariant fit was 
+comments|performed as described in<br><font color="#064898">
+comments|(1) S. Spezzano, S. Br&uuml;nken, H. S. P. M&uuml;ller, 
+comments|G. Klapper, F. Lewen, K. M. Menten, and S. Schlemmer, 
+comments|2013, <i>J. Phys. Chem. A</i> <b>117</b>, 9814</font>.<br>
+comments|Transition frequencies for the main isotopolog were 
+comments|mostly taken from (1) and from<br><font color="#064898">
+comments|(2) M. Bogey, C. Demuynck, and J. L. Destombes,
+comments|1983, <i>J. Chem. Phys.</i> <b>79</b>, 4704</font>.<br>
+comments|Additional data were taken from<br><font color="#064898">
+comments|(4) K. V. L. N. Sastry, P. Helmlnger, E. Herbst, 
+comments|and F. C. De Lucia,
+comments|1981, <i>Astrophys. J.</i>, <b>250</b>, L91</font>;<br>
+comments|and from<br><font color="#064898">
+comments|(5) F. C. van den Heuvel and A. Dymanus,
+comments|1982, <i>Chem. Phys. Lett.</i> <b>92</b>, 219</font>.<br>
+comments|Data for <sup>13</sup>CO<sup>+</sup> and C<sup>18</sup>O<sup>+</sup> 
+comments|come from (1) and (2) while those for <sup>13</sup>C<sup>18</sup>O<sup>+</sup> 
+comments|are entirely from (2). Transitions with uncertainties 
+comments|> 250&nbsp;kHz have not been merged.<br> 
+comments|Also used in the fit were infrared transitions 
+comments|published by<br><font color="#064898">
+comments|(6) P. B. Davies and W. J. Rothwell, 
+comments|1985, <i>J. Chem. Phys.</i> <b>83</b>, 5450</font>.<br>
+comments|Two pairs of transitions (<i>N</i/>&nbsp;= 
+comments|8&nbsp;&#150;&nbsp;9 and 5&nbsp;&#150;&nbsp;4)
+comments|with residuals much larger than the uncertainties 
+comments|were omitted. 
+comments|In addition, <i>Y</i><sub>20</sub> and <i>Y</i><sub>30</sub> 
+comments|were taken from<br><font color="#064898">
+comments|(7) W. Szajna, R. Kepa, and M. Zachwieja, 
+comments|2004, <i>Eur. Phys. J. D</i> <b>30</b>, 49</font>.<br>
+comments|Predictions beyond 2&nbsp;THz should be viewed 
+comments|with some caution.<br>
+comments|The dipole moment value was published by<br><font color="#064898">
+comments|(8) J. K. Thompson, S. Rainville, and D. E. Pritchard, 
+comments|2004, <i>Nature</i> <b>430</b>, 58</font>.<br>
+Lines Listed|97
+Frequency / GHz|&lt; 4327
+Max. <i>J</i>|37
+log STR0|-5.0
+log STR1|-6.0
+Isotope Corr.|-0.0
+Egy / (cm<sup>&#150;1</sup>)|0.0
+&nbsp;<i>&micro;<sub>a</sub></i> / D|2.61
+&nbsp;<i>&micro;<sub>b</sub></i> / D|&nbsp;
+&nbsp;<i>&micro;<sub>c</sub></i> / D|&nbsp;
+&nbsp;<i>A</i>|&nbsp;
+&nbsp;<i>B</i>|58983.04
+&nbsp;<i>C</i>|&nbsp;
+&nbsp;Q(1000.)|741.1968
+&nbsp;Q(500.0)|355.0015
+&nbsp;Q(300.0)|212.7784
+&nbsp;Q(225.0)|159.7184
+&nbsp;Q(150.0)|106.6844
+&nbsp;Q(75.00)|53.6703
+&nbsp;Q(37.50)|27.1739
+&nbsp;Q(18.75)|13.9354
+&nbsp;Q(9.375)|7.3333
+&nbsp;Q(5.000)|4.2845
+&nbsp;Q(2.725)|2.7711
+detected in ISM/CSM|yes

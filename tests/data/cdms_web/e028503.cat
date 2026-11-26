@@ -1,0 +1,42 @@
+HTML-Title|CO, v=0
+Species tag|028503
+Species name|CO, <font color="red"><i>v</i> = 0</font>
+Species state|Carbon Monoxide, <i>v</i> = 0
+image|PNG/CO_cat.png
+Version|1
+Date of Entry|Oct. 2000
+Contributor|H. S. P. M&uuml;ller
+comments|The experimental measurements were summarized by<br><font color="#064898">
+comments|(1) G. Winnewisser, S. P. Belov, T. Klaus, and R. Schieder,
+comments|1997, <i>J. Mol. Spectrosc.</i>, <b>184</b>, 468</font>.<br>
+comments|The dipole moment and dipole centrifugal corrections are taken from<br>
+comments|<font color="#064898">(2) D. Goorvitch
+comments|1994, <i>Astrophys. J. Suppl.</i> <b>95</b>, 535</font>.<br>
+comments|This entry utilizes the same data set as the JPL entry created
+comments|Aug. 1997 by H. S. P. M&uuml;ller.
+Lines Listed|95
+Frequency / GHz|&lt; 10330
+Max. <i>J</i>|95
+log STR0|-40.0
+log STR1|-40.0
+Isotope Corr.|-0.0
+Egy / (cm<sup>-1</sup>)|0.0
+&nbsp;<i>&micro;<sub>a</sub></i> / D|0.11011
+&nbsp;<i>&micro;<sub>b</sub></i> / D|&nbsp;
+&nbsp;<i>&micro;<sub>c</sub></i> / D|&nbsp;
+&nbsp;<i>A</i> / MHz|&nbsp;
+&nbsp;<i>B</i> / MHz|57635.968
+&nbsp;<i>C</i> / MHz|&nbsp;
+&nbsp;Q(2000.)|726.7430
+&nbsp;Q(1000.)|362.6910
+&nbsp;Q(500.0)|181.3025
+&nbsp;Q(300.0)|108.8651
+&nbsp;Q(225.0)|81.7184
+&nbsp;Q(150.0)|54.5814
+&nbsp;Q(75.00)|27.4545
+&nbsp;Q(37.50)|13.8965
+&nbsp;Q(18.75)|7.1223
+&nbsp;Q(9.375)|3.7435
+&nbsp;Q(5.000)|2.1824
+&nbsp;Q(2.725)|1.4053
+detected in ISM/CSM|yes

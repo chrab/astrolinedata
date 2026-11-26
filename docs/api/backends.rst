@@ -38,3 +38,22 @@ CHIANTI
 -------
 
 .. automodule:: astrolinedata.backends.chianti
+
+Catalogue base (CDMS)
+---------------------
+
+.. automodule:: astrolinedata.backends.catbackend
+
+CDMS
+----
+
+.. automodule:: astrolinedata.backends.cdms
+
+Spectroscopic catalogues
+------------------------
+
+.. automodule:: astrolinedata.spectro
+
+.. automodule:: astrolinedata.spectro.catfile
+
+.. automodule:: astrolinedata.spectro.names

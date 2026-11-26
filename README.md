@@ -103,6 +103,7 @@ astrolinedata download H2O --db emaa --isomer ortho  # spin isomer (or ortho-1H2
 astrolinedata download HCN --db emaa --dataset all   # all transition types: __rot, __hfs, __hfs-hot
 astrolinedata download --all --db lamda              # every current LAMDA datafile
 astrolinedata download "Ne III" --db chianti         # local CHIANTI database: e and H+ rates
+astrolinedata download CO+ --db cdms                 # CDMS: levels and lines, no collision data
 ```
 
 Output: `<output>/<db>/<molecule>/[<isomer>-]<iso_slug>__<dataset>.dat` (LAMDA format,

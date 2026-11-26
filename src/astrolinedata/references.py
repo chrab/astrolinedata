@@ -172,6 +172,35 @@ REFERENCES: dict[str, dict] = {
   doi     = {10.3847/1538-4357/ad6765},
 }""",
     },
+    "Muller2005": {
+        "doi": "10.1016/j.molstruc.2005.01.027",
+        "note": "CDMS (Cologne Database for Molecular Spectroscopy)",
+        "bibtex": """@article{Muller2005,
+  author  = {M{\\"u}ller, H. S. P. and Schl{\\"o}der, F. and Stutzki, J. and Winnewisser, G.},
+  title   = {{The Cologne Database for Molecular Spectroscopy, CDMS: a useful tool for
+             astronomers and spectroscopists}},
+  journal = {Journal of Molecular Structure},
+  volume  = {742},
+  pages   = {215},
+  year    = {2005},
+  doi     = {10.1016/j.molstruc.2005.01.027},
+}""",
+    },
+    "Endres2016": {
+        "doi": "10.1016/j.jms.2016.03.005",
+        "note": "CDMS in the Virtual Atomic and Molecular Data Centre (VAMDC)",
+        "bibtex": """@article{Endres2016,
+  author  = {Endres, C. P. and Schlemmer, S. and Schilke, P. and Stutzki, J.
+             and M{\\"u}ller, H. S. P.},
+  title   = {{The Cologne Database for Molecular Spectroscopy, CDMS, in the Virtual Atomic
+             and Molecular Data Centre, VAMDC}},
+  journal = {Journal of Molecular Spectroscopy},
+  volume  = {327},
+  pages   = {95},
+  year    = {2016},
+  doi     = {10.1016/j.jms.2016.03.005},
+}""",
+    },
 }
 
 

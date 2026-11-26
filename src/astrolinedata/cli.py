@@ -59,10 +59,12 @@ def _iso_row(iso: Isotopologue) -> str:
             f"{iso.molecule:8s} {iso.iso_slug:22s} M={iso.mol_id:<3d} I={iso.local_iso_id:<3d}"
             f" AFGL={iso.afgl or '-':6s} abundance={abundance}"
         )
-    if iso.database in ("lamda", "emaa", "chianti"):  # NLTE data: spin isomer, variant, notes
+    if iso.database in ("lamda", "emaa", "chianti", "cdms"):  # NLTE data: spin isomer, variant, notes
         slug = f"{iso.spin_isomer}-{iso.iso_slug}" if iso.spin_isomer else (iso.iso_slug or "(not mapped)")
         if iso.database == "chianti":
             note = f"{iso.formula}; CHIANTI {iso.version}"
+        elif iso.database == "cdms":
+            note = f"CDMS: {iso.formula}"
         elif iso.database == "emaa":
             note = (f"{iso.extra['type']} ({iso.version})" if iso.extra.get("type")
                     else "") + f"; EMAA: {iso.extra.get('species')}"
@@ -114,7 +116,7 @@ def cmd_download(args, cfg: Config) -> int:
     if args.all:
         return _download_all(args, cfg)
     if args.molecule is None:
-        print("error: give a molecule, or --all with an NLTE database (--db lamda, emaa or chianti)", file=sys.stderr)
+        print("error: give a molecule, or --all with an NLTE database (--db lamda, emaa, chianti or cdms)", file=sys.stderr)
         return 1
     paths = api.download(
         args.molecule,
@@ -141,7 +143,7 @@ def cmd_download(args, cfg: Config) -> int:
 def _download_all(args, cfg: Config) -> int:
     """Run ``astrolinedata download --all --db DB``: all current datasets of an NLTE database."""
     if args.db is None:
-        print("error: --all needs an NLTE database: --db lamda, emaa or chianti", file=sys.stderr)
+        print("error: --all needs an NLTE database: --db lamda, emaa, chianti or cdms", file=sys.stderr)
         return 1
     others = {
         "a molecule": args.molecule, "an isotopologue": args.isotopologue, "--dataset": args.dataset,
@@ -375,7 +377,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     s.add_argument(
         "--all", action="store_true",
-        help="all current datasets of an NLTE database (--db lamda, emaa or chianti); failures are listed at the end",
+        help="all current datasets of an NLTE database (--db lamda, emaa, chianti or cdms); failures are listed at the end",
     )
     s.add_argument("--force", action="store_true", help="download again even if cached")
     s.add_argument(
@@ -385,7 +387,8 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--numin", type=float, metavar="CM-1", help="lowest wavenumber to keep [cm-1]")
     s.add_argument(
         "--numax", type=float, metavar="CM-1",
-        help="highest wavenumber to keep [cm-1]; CHIANTI: highest level energy [cm-1] (replaces [chianti] e_max)",
+        help="highest wavenumber to keep [cm-1]; CHIANTI, CDMS: highest level energy [cm-1] "
+             "(CHIANTI: replaces [chianti] e_max)",
     )
     s.add_argument(
         "--smin", type=float, metavar="S",

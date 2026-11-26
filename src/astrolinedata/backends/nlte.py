@@ -176,6 +176,10 @@ class NlteBackend(Backend):
     kind = "nlte"
     #: References of the database itself (keys of :data:`~astrolinedata.references.REFERENCES`).
     database_references: tuple[str, ...] = ()
+    #: The backend takes ``numax`` of a download as the highest level energy [cm-1]
+    #: (passed to :meth:`convert` as ``nu_range = (0, numax)``). CHIANTI has its own
+    #: setting (``[chianti] e_max``).
+    numax_levels: bool = False
 
     def output_paths(
         self, iso: Isotopologue, nu_range: NuRange | None = None, smin: float | None = None

@@ -15,6 +15,9 @@ Each supported database is one subclass of :class:`~astrolinedata.backends.base.
 * :class:`~astrolinedata.backends.chianti.ChiantiBackend` (``"chianti"``): NLTE data of
   atoms and atomic ions from a local CHIANTI database (converted with ChiantiPy), same
   base class.
+* :class:`~astrolinedata.backends.cdms.CdmsBackend` (``"cdms"``): levels and radiative
+  transitions from the CDMS catalogue as LAMDA files without collision data
+  (:class:`~astrolinedata.backends.catbackend.CatalogueBackend`).
 
 This package re-exports the backend classes, the exceptions and
 :class:`~astrolinedata.backends.base.UpdateInfo`, and provides :data:`BACKENDS` and
@@ -25,6 +28,7 @@ from __future__ import annotations
 
 from ..config import Config
 from .base import Backend, DatasetChoiceError, NotFoundError, TooLargeError, UpdateInfo
+from .cdms import CdmsBackend
 from .chianti import ChiantiBackend
 from .emaa import EmaaBackend
 from .exomol import ExomolBackend
@@ -39,6 +43,7 @@ BACKENDS: dict[str, type[Backend]] = {
     "lamda": LamdaBackend,
     "emaa": EmaaBackend,
     "chianti": ChiantiBackend,
+    "cdms": CdmsBackend,
 }
 
 
@@ -49,7 +54,7 @@ def get_backend(database: str, config: Config) -> Backend:
     ----------
     database : str
         Database name, a key of :data:`BACKENDS` (``"hitran"``, ``"exomol"``,
-        ``"lamda"``, ``"emaa"``, ``"chianti"``); case is ignored.
+        ``"lamda"``, ``"emaa"``, ``"chianti"``, ``"cdms"``); case is ignored.
     config : Config
         Configuration passed to the backend (:class:`~astrolinedata.config.Config`).
 
@@ -76,4 +81,4 @@ def get_backend(database: str, config: Config) -> Backend:
     return cls(config)
 
 
-__all__ = ["BACKENDS", "Backend", "ChiantiBackend", "DatasetChoiceError", "EmaaBackend", "ExomolBackend", "HitranBackend", "LamdaBackend", "NotFoundError", "TooLargeError", "UpdateInfo", "get_backend"]
+__all__ = ["BACKENDS", "Backend", "CdmsBackend", "ChiantiBackend", "DatasetChoiceError", "EmaaBackend", "ExomolBackend", "HitranBackend", "LamdaBackend", "NotFoundError", "TooLargeError", "UpdateInfo", "get_backend"]

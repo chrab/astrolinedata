@@ -203,7 +203,7 @@ def resolve(
         (``"28Si-16O"``). Default: the main isotopologue (HITRAN) or the first one
         listed in ``exomol.all`` (ExoMol).
     database : str or None, optional
-        ``"hitran"``, ``"exomol"``, ``"lamda"``, ``"emaa"`` or ``"chianti"``. Default:
+        ``"hitran"``, ``"exomol"``, ``"lamda"``, ``"emaa"``, ``"chianti"`` or ``"cdms"``. Default:
         guessed, see Notes (only HITRAN or ExoMol; NLTE databases must be given).
     dataset : str or None, optional
         Dataset name, e.g. ``"EBJT"``, ``"HITRAN2024"``, ``"oh2o@daniel"`` (LAMDA
@@ -343,7 +343,7 @@ def download(
         Default: the main isotopologue (HITRAN) or the first listed one (ExoMol).
         Ignored if ``all_isotopologues`` is True.
     database : str or None, optional
-        ``"hitran"``, ``"exomol"``, ``"lamda"``, ``"emaa"`` or ``"chianti"``. Default:
+        ``"hitran"``, ``"exomol"``, ``"lamda"``, ``"emaa"``, ``"chianti"`` or ``"cdms"``. Default:
         guessed (see :func:`resolve`; NLTE databases are never guessed).
     dataset : str or None, optional
         Dataset name. Default: the recommended ExoMol dataset, the current HITRAN
@@ -376,7 +376,8 @@ def download(
         E/k [K] and replaces ``[chianti] e_max`` for this download; the lines then have
         wavenumbers up to ``numax`` too. ``numin`` is not available (the lowest levels
         are always needed). The file name does not change; the ``.json`` records the
-        limit (``chianti.e_max`` [K]). Other NLTE databases accept no range.
+        limit (``chianti.e_max`` [K]). CDMS: ``numax`` is the highest level energy
+        [cm-1] too (``cdms.e_max`` in the ``.json``). LAMDA and EMAA accept no range.
     smin : float or None, optional
         Intensity cutoff: only lines with S >= ``smin`` [cm-1/(molecule cm-2)] at
         296 K are converted, S as in the line list (HITRAN: scaled with the natural
@@ -430,15 +431,17 @@ def download(
     nlte = database is not None and get_backend(database, cfg).kind == "nlte"
     if nlte and get_backend(database, cfg).name == "chianti" and nu_range is not None:
         cfg, nu_range = _chianti_level_limit(cfg, nu_range)
+    if nlte and nu_range is not None and getattr(get_backend(database, cfg), "numax_levels", False):
+        nu_range = _level_limit_range(nu_range, database)
     if not nlte:
         if spin_isomer is not None:
             raise ValueError("a spin isomer needs an NLTE database: database='lamda' or 'emaa'")
         if dataset is not None and str(dataset).strip().lower() == "all":
-            raise ValueError("dataset='all' is only available for NLTE databases (lamda, emaa, chianti)")
+            raise ValueError("dataset='all' is only available for NLTE databases (lamda, emaa, chianti, cdms)")
     if nlte:
-        if nu_range is not None or smin is not None:
-            raise ValueError("a wavenumber range or intensity cutoff is not available for NLTE data")
         be = get_backend(database, cfg)
+        if smin is not None or (nu_range is not None and not be.numax_levels):
+            raise ValueError("a wavenumber range or intensity cutoff is not available for NLTE data")
         isos = be.select(molecule, None if isotopologue is None else str(isotopologue), dataset,
                          spin_isomer=spin_isomer, all_isotopologues=all_isotopologues)
         logger.info("%s: %d dataset(s): %s", database, len(isos), ", ".join(i.name for i in isos))
@@ -492,13 +495,13 @@ def download_all(
     Parameters
     ----------
     database : str
-        ``"lamda"``, ``"emaa"`` or ``"chianti"`` (CHIANTI: all ions of the local
+        ``"lamda"``, ``"emaa"``, ``"chianti"`` or ``"cdms"`` (CHIANTI: all ions of the local
         database).
     force : bool, optional
         Download again even if the data is cached.
     numax : float or None, optional
-        CHIANTI only: highest level energy [cm-1] (replaces ``[chianti] e_max``, see
-        :func:`download`).
+        CHIANTI and CDMS: highest level energy [cm-1] (CHIANTI: replaces
+        ``[chianti] e_max``, see :func:`download`).
     refresh : bool, optional
         Read the catalogue (index and molecule pages) again even if the cached copy is
         recent.
@@ -524,12 +527,16 @@ def download_all(
     cfg = _config(config)
     be = get_backend(database, cfg)
     if be.kind != "nlte":
-        raise ValueError(f"download_all is only available for NLTE databases (lamda, emaa, chianti), not {database}")
+        raise ValueError(f"download_all is only available for NLTE databases (lamda, emaa, chianti, cdms), not {database}")
+    nu_range = None
     if numax is not None:
-        if be.name != "chianti":
-            raise ValueError("numax is only available for CHIANTI (highest level energy)")
-        cfg, _ = _chianti_level_limit(cfg, make_nu_range(None, numax))
-        be = get_backend(database, cfg)
+        if be.name == "chianti":
+            cfg, _ = _chianti_level_limit(cfg, make_nu_range(None, numax))
+            be = get_backend(database, cfg)
+        elif be.numax_levels:
+            nu_range = _level_limit_range(make_nu_range(None, numax), database)
+        else:
+            raise ValueError(f"numax (highest level energy) is not available for {database}")
     molecules = list(dict.fromkeys(e.molecule for e in be.list_species(refresh=refresh)))
     datasets: dict[str, Isotopologue] = {}
     failed: list[tuple[str, str]] = []
@@ -545,11 +552,43 @@ def download_all(
     for i, (name, iso) in enumerate(datasets.items(), 1):
         logger.info("%s: %d/%d %s", database, i, len(datasets), name)
         try:
-            paths.append(be.fetch(iso, force=force))
+            paths.append(be.fetch(iso, force=force, nu_range=nu_range))
         except (NotFoundError, DownloadError, OSError, ValueError, RuntimeError) as exc:
             logger.warning("%s %s: skipped: %s", database, name, str(exc).splitlines()[0])
             failed.append((name, str(exc)))
     return paths, failed
+
+
+def _level_limit_range(nu_range: tuple[float, float], database: str) -> tuple[float, float] | None:
+    """Check a wavenumber range used as level limit (``numax`` only).
+
+    For the NLTE backends with ``numax_levels`` (CDMS, ...), ``numax`` is the highest
+    level energy [cm-1].
+
+    Parameters
+    ----------
+    nu_range : tuple of float
+        ``(numin, numax)`` [cm-1].
+    database : str
+        Database name for the messages.
+
+    Returns
+    -------
+    tuple of float or None
+        ``(0, numax)``, or None without an upper limit.
+
+    Raises
+    ------
+    ValueError
+        If ``numin`` is given (> 0).
+    """
+    lo, hi = nu_range
+    if lo > 0:
+        raise ValueError(f"{database}: only numax (the highest level energy [cm-1]) is available, not numin")
+    if math.isinf(hi):
+        return None
+    logger.info("%s: levels up to %g cm-1", database, hi)
+    return (0.0, hi)
 
 
 def _chianti_level_limit(cfg: Config, nu_range: tuple[float, float]) -> tuple[Config, None]:

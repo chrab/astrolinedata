@@ -1,5 +1,5 @@
-NLTE data (LAMDA, EMAA, CHIANTI)
-================================
+NLTE data (LAMDA, EMAA, CHIANTI, CDMS)
+======================================
 
 Besides line lists, ``astrolinedata`` downloads data for non-LTE line radiative
 transfer: energy levels, Einstein A coefficients and collision rate coefficients, from
@@ -9,11 +9,14 @@ transfer: energy levels, Einstein A coefficients and collision rate coefficients
 * **EMAA**, Excitation of Molecules and Atoms for Astrophysics
   (https://emaa.osug.fr, database ``emaa``), and
 * **CHIANTI**, atoms and atomic ions from a local CHIANTI database
-  (https://www.chiantidatabase.org, database ``chianti``; see :ref:`chianti` below).
+  (https://www.chiantidatabase.org, database ``chianti``; see :ref:`chianti` below),
+* **CDMS**, the Cologne Database for Molecular Spectroscopy
+  (https://cdms.astro.uni-koeln.de, database ``cdms``): levels and radiative transitions
+  only, **without collision data** (see :ref:`cdms` below).
 
-LAMDA and EMAA use the LAMDA/RADEX file format; the output is in that format for all
-three. NLTE databases are never guessed: give ``--db lamda``, ``--db emaa`` or
-``--db chianti`` (Python: ``database=``).
+LAMDA and EMAA use the LAMDA/RADEX file format; the output is in that format for all.
+NLTE databases are never guessed: give ``--db lamda``, ``--db emaa``, ``--db chianti``
+or ``--db cdms`` (Python: ``database=``).
 
 Downloading
 -----------
@@ -151,6 +154,43 @@ local path of the database.
 than the installed one (the CHIANTI website is not checked). References: Dere et al.
 1997 and Dufresne et al. 2024 (version 11), plus the CHIANTI references of each ion in
 the file.
+
+.. _cdms:
+
+CDMS (levels and lines, no collision data)
+------------------------------------------
+
+CDMS has no collision data. Its catalogue entries are converted to LAMDA files with the
+levels and radiative transitions only (``!NUMBER OF COLL PARTNERS`` = 0), e.g. as a
+basis to which collision rates from another file are added later.
+
+.. code-block:: bash
+
+   astrolinedata list cdms CO+                     # entries (tags) of CO+
+   astrolinedata download CO+ --db cdms            # CO+, v=0 (tag 28513)
+   astrolinedata download CO+ --db cdms --dataset c028519   # CO+, v=1
+   astrolinedata download CO --db cdms --numax 500 # levels up to 500 cm-1
+
+- **Datasets**: one per CDMS entry (tag), named ``c<tag>`` with 6 digits (``c028513``).
+  Without ``--dataset`` the entry of the vibrational ground state (``v=0``) of the main
+  isotopologue is taken. The CDMS name (``CO+, v=0``, ``C-13-O``) is parsed into the
+  molecule and the iso slug; entries in other notations (``c-C3H2``, ``HC(O)OH``) are
+  listed by their CDMS name, without iso slug. Output e.g.
+  ``cdms/CO_p/12C-16O_p__c028513.dat``.
+- **Levels**: from the lines of the entry; lower state energies as given, upper ones
+  from E\ :sub:`low` + ν. The weights are the upper state degeneracies of the catalogue;
+  a state that is only a lower state gets the nuclear-spin factor of the upper state of
+  its line. Labels: the quantum numbers joined by ``_`` (``1_1.5`` = N=1, J=1.5).
+  Entries with hyperfine structure for only some levels are not supported.
+- **Lines**: frequencies of the catalogue; Einstein A from the 300 K intensities with
+  Q(300 K) of the entry's documentation (Pickett et al. 1998). The dipole moment of the
+  documentation is noted in the file.
+- ``--numax`` (Python: ``numax=``): highest level energy [cm\ :sup:`-1`] (``cdms.e_max``
+  in the ``.json``); ``--numin`` is not available.
+- **Updates**: the version of each local entry in its documentation page.
+
+References: Müller et al. 2005, Endres et al. 2016, and the references of the entry (in
+``cdms.documentation`` of the ``.json``).
 
 Output
 ------
@@ -313,6 +353,7 @@ Updates
   revision history after your download.
 - **EMAA**: a new version of a downloaded transition type, transition types you have not
   downloaded, and entries of EMAA's news page after your download.
+- **CDMS**: a new version of a downloaded entry, or an entry that is gone.
 
 For a changed dataset the new version is compared with yours, and the report says what
 changed (e.g. "new collision partner H", "p-H2: 1 rates changed").

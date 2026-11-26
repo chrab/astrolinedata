@@ -102,8 +102,9 @@ def config(tmp_path) -> Config:
 @pytest.fixture
 def seeded_cache(config):
     """Cache with the HITRAN iso-meta page, the ExoMol master file, the ExoMol API
-    answer for SiO and the LAMDA index (trimmed to CO, H2O, OH, HCN, CCH, C2S, CH2) with these molecule
-    pages (all fresh, so nothing is downloaded)."""
+    answer for SiO, the LAMDA index (trimmed to CO, H2O, OH, HCN, CCH, C2S, CH2) with these molecule
+    pages, the EMAA pages and the CDMS species list (trimmed; all fresh, so nothing is
+    downloaded)."""
     hitran = config.cache_for("hitran")
     exomol = config.cache_for("exomol")
     hitran.mkdir(parents=True)
@@ -123,6 +124,10 @@ def seeded_cache(config):
         shutil.copy(answer, emaa / "api" / answer.name.removeprefix("colliders_"))
     for p in emaa.rglob("*"):
         os.utime(p)
+    cdms = config.cache_for("cdms")
+    cdms.mkdir(parents=True)
+    shutil.copy(DATA / "cdms_web" / "partition_function.html", cdms / "partition_function.html")
+    os.utime(cdms / "partition_function.html")
     shutil.copy(DATA / "hitran_iso_meta.html", hitran / "iso_meta.html")
     shutil.copy(DATA / "exomol.all", exomol / "exomol.all")
     (exomol / "api").mkdir()
