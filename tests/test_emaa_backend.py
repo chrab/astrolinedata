@@ -163,7 +163,9 @@ def test_check_updates(seeded_cache, served):
     upd = reports["New EMAA version of HCN Rotation"]
     assert (upd.local_version, upd.remote_version) == ("2021-09-18", "2027-01-02")
     n_he = new.partner("He").n_transitions
-    assert f"He: {n_he} -> {n_he} transitions" in upd.details and "1 rate differs by more than 1e-06 (relative), up to a factor 1.5" in upd.details
+    # the report text is pylamda's (compare); check only its stable parts
+    assert f"He: {n_he} -> {n_he} transitions" in upd.details and "differs by more than 1e-06" in upd.details
+    assert "B/A 1.5" in upd.details
     assert reports["EMAA news: Updated datafiles for HCN by He."].species == ["1H-12C-14N__rot"]
 
 
