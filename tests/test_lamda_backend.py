@@ -9,7 +9,7 @@ import requests
 from astrolinedata import net
 from astrolinedata.backends import DatasetChoiceError, NotFoundError, get_backend
 from astrolinedata.backends import lamda as lamda_mod
-from astrolinedata.backends.lamda import load_lamda_table, mentions, parse_history
+from astrolinedata.backends.lamda import load_lamda_table, mentions, parse_history, parse_index
 from astrolinedata.backends.nlte import split_spin_isomer
 from pylamda import read as read_lamda
 from astrolinedata.metadata import read_kv
@@ -68,7 +68,7 @@ def served(monkeypatch):
 # ------------------------------------------------------------------- table
 def test_table_is_consistent():
     rows = load_lamda_table()
-    assert len(rows) == 97 and len({r["file"] for r in rows}) == 97
+    assert len(rows) == 102 and len({r["file"] for r in rows}) == 102
     by_file = {r["file"]: r for r in rows}
     assert (by_file["co.dat"]["molecule"], by_file["co.dat"]["iso_slug"]) == ("CO", "12C-16O")
     assert by_file["oh2o@daniel.dat"]["spin_isomer"] == "ortho"
@@ -76,6 +76,16 @@ def test_table_is_consistent():
     assert by_file["o-h2d+.dat"]["molecule"] == "H3+" and by_file["o-h2d+.dat"]["iso_slug"] == "1H2-2H_p"
     assert by_file["ahcooch3.dat"]["molecule"] == "HCOOCH3"
     assert all(r["spin_isomer"] in (None, "ortho", "para", "A", "E") for r in rows)
+    # pages linked without quotes on the LAMDA index (CCH = C2H, C2S, CH2)
+    assert (by_file["c2h_oph2.dat"]["molecule"], by_file["c2h_oph2.dat"]["page"]) == ("C2H", "CCH")
+    assert by_file["ch2_h2_para.dat"]["spin_isomer"] == "para"
+
+
+def test_parse_index_without_quotes():
+    """LAMDA's index links some pages without quotes (<a href=CCH.html>)."""
+    html = ('<a href="CO.html">CO</a> <a href=CCH.html> <b>C2H</b></a> <a href = \'C2S.html\'>x</a>'
+            '<a href=CH2.html>CH2</a> <a href="molformat.html">format</a> <a href="http://x.org/a.html">y</a>')
+    assert parse_index(html) == ["CO", "CCH", "C2S", "CH2"]
 
 
 def test_split_spin_isomer():
@@ -91,7 +101,7 @@ def test_catalogue_and_find(seeded_cache):
     be = get_backend("lamda", seeded_cache)
     assert be.kind == "nlte"
     cat = be.catalogue()
-    assert len(cat) == 97  # all table files; the seeded pages link all of theirs
+    assert len(cat) == 102  # all table files; the seeded pages link all of theirs
     co = be.find("CO")
     assert (co.dataset, co.iso_slug, co.extra["file"]) == ("co", "12C-16O", "co.dat")
     assert be.find("CO", "13C-16O").dataset == "13co"
@@ -201,7 +211,7 @@ def test_check_updates(seeded_cache, served):
     be.fetch(be.find("C"))
     # LAMDA pages not reachable: reported, the cached pages are not used
     assert "Could not read the LAMDA pages" in [r.title for r in be.check_updates()]
-    for page in ("index.html", "CO.html", "H2O.html", "OH.html", "HCN.html"):
+    for page in ("index.html", "CO.html", "H2O.html", "OH.html", "HCN.html", "CCH.html", "C2S.html", "CH2.html"):
         url = lamda_mod.BASE_URL + ("" if page == "index.html" else page)
         served["texts"][url] = (DATA / "lamda_web" / page).read_text()
     history = (DATA / "lamda_web" / "database.history").read_text()
@@ -311,11 +321,11 @@ def test_download_all(seeded_cache, served, capsys, monkeypatch):
         served["files"][f] = DATA / "lamda" / ("catom.dat" if f == "catom.dat" else "s-h.dat")
     paths, failed = ald.download_all("lamda", config=seeded_cache)
     assert sorted(p.name for p in paths) == ["12C__catom.json", "1H-2H-16O__hdo.json", "ortho-1H2-16O__oh2o@daniel.json"]
-    assert len(failed) == 97 - 3  # not served: 404, each skipped
+    assert len(failed) == 102 - 3  # not served: 404, each skipped
     assert all(name and "404" in error for name, error in failed)
     with pytest.raises(ValueError, match="only available for NLTE"):
         ald.download_all("hitran", config=seeded_cache)
-    with pytest.raises(ValueError, match="only available for CHIANTI"):
+    with pytest.raises(ValueError, match="not available for lamda"):
         ald.download_all("lamda", numax=1000.0, config=seeded_cache)
 
     # command line (the same files, now cached)
@@ -325,7 +335,7 @@ def test_download_all(seeded_cache, served, capsys, monkeypatch):
     monkeypatch.setenv("ASTROLINEDATA_CONFIG", str(seeded_cache.cache_dir.parent / "nodelay.toml"))
     assert main(["download", "--all", "--db", "lamda"]) == 1  # some failed
     out = capsys.readouterr().out
-    assert "3 datasets written to" in out and "94 failed" in out
+    assert "3 datasets written to" in out and "99 failed" in out
     assert main(["download", "--all"]) == 1
     assert "--all needs an NLTE database" in capsys.readouterr().err
     assert main(["download", "CO", "--all", "--db", "lamda"]) == 1

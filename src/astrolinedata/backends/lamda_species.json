@@ -1,6 +1,6 @@
 {
  "description": "LAMDA datafiles (https://home.strw.leidenuniv.nl/~moldata/) mapped to molecule, iso slug and spin isomer. Curated by hand: LAMDA's file names do not encode this reliably. page = LAMDA molecule page that links the file, label = the link text there, variant = short description, comment = assumptions made. See docs/design_nlte.md (2.3).",
- "updated": "2026-11-15",
+ "updated": "2026-11-26",
  "files": [
   {
    "file": "arh+.dat",
@@ -951,6 +951,56 @@
    "variant": "",
    "label": "SO-H2",
    "comment": ""
+  },
+  {
+   "file": "c2h_h2_e.dat",
+   "page": "CCH",
+   "molecule": "C2H",
+   "iso_slug": "12C2-1H",
+   "spin_isomer": null,
+   "variant": "hfs, H2 and e",
+   "label": "H2 and e-",
+   "comment": "LAMDA page CCH"
+  },
+  {
+   "file": "c2h_oph2.dat",
+   "page": "CCH",
+   "molecule": "C2H",
+   "iso_slug": "12C2-1H",
+   "spin_isomer": null,
+   "variant": "hfs, o/p-H2",
+   "label": "o/p H2 (hfs)",
+   "comment": "LAMDA page CCH"
+  },
+  {
+   "file": "ccs.dat",
+   "page": "C2S",
+   "molecule": "C2S",
+   "iso_slug": "12C2-32S",
+   "spin_isomer": null,
+   "variant": "",
+   "label": "C2S-H2",
+   "comment": "the file names the molecule CCS"
+  },
+  {
+   "file": "ch2_h2_ortho.dat",
+   "page": "CH2",
+   "molecule": "CH2",
+   "iso_slug": "12C-1H2",
+   "spin_isomer": "ortho",
+   "variant": "",
+   "label": "ortho-CH2-H2",
+   "comment": "H2 rates scaled from He (file header)"
+  },
+  {
+   "file": "ch2_h2_para.dat",
+   "page": "CH2",
+   "molecule": "CH2",
+   "iso_slug": "12C-1H2",
+   "spin_isomer": "para",
+   "variant": "",
+   "label": "para-CH2-H2",
+   "comment": "H2 rates scaled from He (file header)"
   },
   {
    "file": "so2@highT.dat",

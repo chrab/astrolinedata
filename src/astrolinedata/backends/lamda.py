@@ -103,7 +103,8 @@ def parse_index(text: str) -> list[str]:
         Page names without ``.html`` (``CO``, ``H2O``, ``H2D+``, ...), in page order,
         each once; links to pages that are not molecule pages are left out.
     """
-    pages = re.findall(r'href=["\']([^"\'/:#?]+)\.html["\']', text, flags=re.I)
+    # quotes are optional: the index has e.g. <a href=CCH.html> (C2H), C2S, CH2
+    pages = re.findall(r'href\s*=\s*["\']?([^"\'\s<>/:#?]+)\.html(?=["\'\s>])', text, flags=re.I)
     return list(dict.fromkeys(p for p in pages if p.lower() not in _NOT_MOLECULE_PAGES))
 
 

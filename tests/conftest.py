@@ -102,7 +102,7 @@ def config(tmp_path) -> Config:
 @pytest.fixture
 def seeded_cache(config):
     """Cache with the HITRAN iso-meta page, the ExoMol master file, the ExoMol API
-    answer for SiO and the LAMDA index (trimmed to CO, H2O, OH, HCN) with these molecule
+    answer for SiO and the LAMDA index (trimmed to CO, H2O, OH, HCN, CCH, C2S, CH2) with these molecule
     pages (all fresh, so nothing is downloaded)."""
     hitran = config.cache_for("hitran")
     exomol = config.cache_for("exomol")
