@@ -433,3 +433,152 @@ def formula_composition(formula: str) -> tuple[frozenset, str] | None:
     if pos != len(body) or not counts:
         return None
     return frozenset(counts.items()), charge
+
+
+@dataclass(frozen=True)
+class IsotopeReading:
+    """One reading of a formula with mass numbers (see :func:`isotope_formula_readings`).
+
+    Attributes
+    ----------
+    molecule : str
+        Parent molecule: main isotopes, ``D``/``T`` -> ``H`` (``"HCO+"``).
+    iso_slug : str
+        The isotopologue (``"1H-13C-16O_p"``).
+    """
+
+    molecule: str
+    iso_slug: str
+
+
+#: Largest difference between a mass number and the one of :data:`DEFAULT_MASS_NUMBER`
+#: that is taken as an isotope (C: 8-16, O: 12-20, S: 28-36, Fe: 52-60).
+_MAX_MASS_OFFSET = 4
+_ISO_TOKEN = re.compile(r"\d+|[A-Z][a-z]?")
+
+
+def isotope_formula_readings(text: str) -> list[IsotopeReading]:
+    """Read a formula with mass numbers in front of atoms, e.g. ``H13CO+``, ``13CO``, ``C18O``.
+
+    The common notation of isotopologues: a mass number stands directly in front of its
+    atom, other atoms are the main isotope; ``D`` and ``T`` are ²H and ³H. A number
+    between two atoms can be the count of the first atom, the mass number of the second,
+    or both (``H213CO`` = H2 + 13C). It is taken as a mass number only if it is at least
+    10 and within :data:`_MAX_MASS_OFFSET` of the main isotope of the atom; a number at
+    the start is always a mass number. So ``C2H`` and ``HC3N`` have no isotope reading
+    (hydrogen isotopes are written D/T), while ``C18O`` is C + 18O.
+
+    Parameters
+    ----------
+    text : str
+        The formula, with an optional charge (``+``, ``++``, ``-``) at the end and
+        optional ``^`` before mass numbers (``H2^13CO``).
+
+    Returns
+    -------
+    list of IsotopeReading
+        All readings with at least one mass number or D/T, each once (usually one).
+        Empty if there is none or the text is not such a formula; the readings are not
+        checked against a database (see :func:`astrolinedata.api.resolve`).
+
+    Examples
+    --------
+    ::
+
+        H13CO+   -> HCO+   1H-13C-16O_p
+        13C18O   -> CO     13C-18O
+        N15NH+   -> N2H+   14N-15N-1H_p
+        HDO      -> H2O    1H-2H-16O
+        C2H      -> (none: a count, not a mass number)
+    """
+    s = text.strip().replace("^", "")
+    signs = len(s) - len(s.rstrip("+-"))
+    charge = s[len(s) - signs:] if signs else ""
+    body = s[: len(s) - signs] if signs else s
+    if (charge and len(set(charge)) != 1) or not body:
+        return []
+    tokens = _ISO_TOKEN.findall(body)
+    if "".join(tokens) != body or tokens[-1].isdigit() and len(tokens) == 1:
+        return []
+    # atoms: element and the number that follows it (if any)
+    atoms: list[str] = []
+    numbers: list[str] = []  # numbers[i]: the digits between atom i-1 and atom i ("" if none)
+    lead = ""
+    pending = ""
+    for tok in tokens:
+        if tok.isdigit():
+            if pending:
+                return []  # two numbers in a row
+            pending = tok
+        else:
+            if tok not in DEFAULT_MASS_NUMBER and tok not in _ISOTOPE_SYMBOLS:
+                return []
+            if not atoms:
+                lead = pending
+            else:
+                numbers.append(pending)
+            atoms.append(tok)
+            pending = ""
+    tail = pending  # count of the last atom
+
+    def masses_ok(element: str, mass: str, leading: bool) -> bool:
+        if element in _ISOTOPE_SYMBOLS or mass.startswith("0"):
+            return False
+        m = int(mass)
+        return abs(m - DEFAULT_MASS_NUMBER[element]) <= _MAX_MASS_OFFSET and (leading or m >= 10)
+
+    if lead and not masses_ok(atoms[0], lead, True):
+        return []
+    # each number between atoms: split into count (of the atom before) and mass (of the atom after)
+    options: list[list[tuple[str, str]]] = []
+    for i, num in enumerate(numbers):
+        splits = []
+        for k in range(len(num) + 1):
+            count, mass = num[:k], num[k:]
+            if count.startswith("0") or (mass and not masses_ok(atoms[i + 1], mass, False)):
+                continue
+            splits.append((count, mass))
+        if not splits:
+            return []
+        options.append(splits)
+
+    readings: dict[str, IsotopeReading] = {}
+    for choice in _product(options):
+        parts = []  # (element, mass, count)
+        for i, element in enumerate(atoms):
+            mass = lead if i == 0 else choice[i - 1][1]
+            count = tail if i == len(atoms) - 1 else choice[i][0]
+            if element in _ISOTOPE_SYMBOLS:
+                element, iso_mass = _ISOTOPE_SYMBOLS[element]
+                mass = str(iso_mass)
+            parts.append((element, int(mass) if mass else None, int(count or 1)))
+        if all(m is None for _, m, _ in parts) and not any(a in _ISOTOPE_SYMBOLS for a in atoms):
+            continue  # no isotope marker: the plain formula
+        slug_atoms: list[list] = []
+        for element, mass, n in parts:
+            mass = mass if mass is not None else DEFAULT_MASS_NUMBER[element]
+            if slug_atoms and slug_atoms[-1][:2] == [mass, element]:
+                slug_atoms[-1][2] += n
+            else:
+                slug_atoms.append([mass, element, n])
+        parent: list[list] = []
+        for element, _, n in parts:
+            if parent and parent[-1][0] == element:
+                parent[-1][1] += n
+            else:
+                parent.append([element, n])
+        suffix = ""
+        if charge:
+            suffix = ("_p" if charge[0] == "+" else "_m") + (str(len(charge)) if len(charge) > 1 else "")
+        slug = "-".join(f"{m}{el}{n if n > 1 else ''}" for m, el, n in slug_atoms) + suffix
+        molecule = "".join(f"{el}{n if n > 1 else ''}" for el, n in parent) + charge
+        readings.setdefault(slug, IsotopeReading(molecule, slug))
+    return list(readings.values())
+
+
+def _product(options: list[list]) -> list[tuple]:
+    """Cartesian product of the options (one tuple per combination)."""
+    out: list[tuple] = [()]
+    for opts in options:
+        out = [prev + (o,) for prev in out for o in opts]
+    return out

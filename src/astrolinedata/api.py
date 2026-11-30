@@ -38,7 +38,7 @@ from .fortran import write_fortran_module
 from .log import logger
 from .net import DownloadError
 from .references import export_bibtex
-from .species import Isotopologue
+from .species import Isotopologue, isotope_formula_readings
 
 
 def _config(config: Config | None) -> Config:
@@ -154,11 +154,57 @@ def search(
         be = get_backend(db, cfg)
         try:
             hits = be.search(query)
+            if not hits:  # a formula with mass numbers: H13CO+, 13CO, HDO
+                for reading in isotope_formula_readings(query):
+                    hits += [e for e in be.search(reading.iso_slug) if e not in hits]
         except DownloadError as exc:
             logger.warning("%s: %s", db, exc)
             hits = []
         results[db] = hits
     return results
+
+
+def _isotope_formula(be: Backend, molecule: str, isotopologue) -> tuple[str, object]:
+    """Turn a formula with mass numbers (``H13CO+``) into parent molecule and iso slug.
+
+    Only if no isotopologue is given and the database does not know ``molecule`` as it
+    is (known names always win). The readings of
+    :func:`~astrolinedata.species.isotope_formula_readings` are checked against the
+    catalogue; the one that the database has is used.
+
+    Parameters
+    ----------
+    be : Backend
+        The database.
+    molecule : str
+        Molecule as given by the user.
+    isotopologue : str, int or None
+        Isotopologue as given by the user.
+
+    Returns
+    -------
+    tuple
+        ``(molecule, isotopologue)``, unchanged if nothing applies.
+
+    Raises
+    ------
+    NotFoundError
+        If several readings are in the database.
+    """
+    if isotopologue is not None:
+        return molecule, isotopologue
+    readings = isotope_formula_readings(molecule)
+    if not readings or be.list_species(molecule):
+        return molecule, isotopologue
+    found = [r for r in readings
+             if any(e.iso_slug.casefold() == r.iso_slug.casefold() for e in be.list_species(r.molecule))]
+    if len(found) > 1:
+        raise NotFoundError(f"{be.name}: {molecule!r} can mean " + " or ".join(f"{r.molecule} {r.iso_slug}" for r in found)
+                            + "; give the molecule and the iso slug")
+    if not found:
+        return molecule, isotopologue
+    logger.info("%s: %s = %s, isotopologue %s", be.name, molecule, found[0].molecule, found[0].iso_slug)
+    return found[0].molecule, found[0].iso_slug
 
 
 #: ExoMol-style iso slug: mass number + element (+ count), joined by "-", e.g. 1H2-16O, 14N-16O_p
@@ -248,6 +294,7 @@ def resolve(
     cfg = _config(config)
     if database is not None:
         be = get_backend(database, cfg)
+        molecule, isotopologue = _isotope_formula(be, molecule, isotopologue)
         if be.kind == "nlte":
             return be.find(molecule, isotopologue, dataset, spin_isomer=spin_isomer)
         if spin_isomer is not None:
@@ -259,7 +306,8 @@ def resolve(
     errors: list[str] = []
     for db in order:
         try:
-            iso = get_backend(db, cfg).find(molecule, isotopologue, dataset)
+            be = get_backend(db, cfg)
+            iso = be.find(*_isotope_formula(be, molecule, isotopologue), dataset)
         except DatasetChoiceError:
             raise  # the database is right, the user has to pick a dataset
         except NotFoundError as exc:
@@ -442,6 +490,7 @@ def download(
         be = get_backend(database, cfg)
         if smin is not None or (nu_range is not None and not be.numax_levels):
             raise ValueError("a wavenumber range or intensity cutoff is not available for NLTE data")
+        molecule, isotopologue = _isotope_formula(be, molecule, isotopologue)
         isos = be.select(molecule, None if isotopologue is None else str(isotopologue), dataset,
                          spin_isomer=spin_isomer, all_isotopologues=all_isotopologues)
         logger.info("%s: %d dataset(s): %s", database, len(isos), ", ".join(i.name for i in isos))
@@ -449,6 +498,7 @@ def download(
         if database is None:
             database = resolve(molecule, None, None, dataset=dataset, config=cfg).database
         be = get_backend(database, cfg)
+        molecule, _ = _isotope_formula(be, molecule, None)  # H13CO+ -> all isotopologues of HCO+
         slugs = list(dict.fromkeys(e.iso_slug for e in be.list_species(molecule)))
         if not slugs:
             be.find(molecule)  # raises a helpful NotFoundError

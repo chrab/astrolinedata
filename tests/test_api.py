@@ -170,3 +170,26 @@ def test_add_partner_files(tmp_path, capsys):
     assert "e: 3 transitions added (0 with levels not in the target)" in capsys.readouterr().out
     assert main(["add-partner", str(target), str(src), "H"]) == 2
     assert "already has collision partner H" in capsys.readouterr().err
+
+
+def test_isotope_formulas(seeded_cache, monkeypatch):
+    """Formulas with mass numbers (13CO, H13CN, HDO) are found as parent molecule + iso slug."""
+    from astrolinedata.backends.lamda import LamdaBackend
+
+    hits = ald.search("13CO", ["hitran", "lamda"], config=seeded_cache)
+    assert [e.iso_slug for e in hits["hitran"]] == ["13C-16O"] and [e.dataset for e in hits["lamda"]] == ["13co"]
+    assert [e.dataset for e in ald.search("H13CN", "lamda", config=seeded_cache)["lamda"]] == ["h13cn@xpol"]
+    iso = ald.resolve("13CO", config=seeded_cache)  # database guessed: HITRAN
+    assert (iso.database, iso.molecule, iso.iso_slug) == ("hitran", "CO", "13C-16O")
+    iso = ald.resolve("HDO", database="lamda", config=seeded_cache)
+    assert (iso.molecule, iso.iso_slug, iso.dataset) == ("H2O", "1H-2H-16O", "hdo")
+    # download: the NLTE path selects the same dataset
+    fetched = []
+    monkeypatch.setattr(LamdaBackend, "fetch",
+                        lambda self, iso, force=False, nu_range=None, smin=None: fetched.append(iso.name) or iso.name)
+    ald.download("H13CN", database="lamda", config=seeded_cache)
+    assert fetched == ["1H-13C-14N__h13cn@xpol"]
+    # known names are not read as isotopes; unknown isotopologues stay not found
+    assert ald.resolve("CO", database="lamda", config=seeded_cache).iso_slug == "12C-16O"
+    with pytest.raises(NotFoundError):
+        ald.resolve("13C17O", database="lamda", config=seeded_cache)

@@ -53,6 +53,7 @@ Command line
    astrolinedata list exomol --molecules         # all ExoMol molecules
    astrolinedata search SiO                      # search all databases
    astrolinedata search 29Si-16O                 # search an isotopologue by iso slug
+   astrolinedata search H13CO+                   # ... or by formula with mass numbers
    astrolinedata download CO                     # HITRAN, main isotopologue
    astrolinedata download H2O 2                  # HITRAN local isotopologue id 2 (H2-18O)
    astrolinedata download CO --all-isos          # all CO isotopologues
@@ -149,3 +150,11 @@ Choose the cutoff with the temperatures of your model in mind.
 
 Isotopologues are named in ExoMol style for all databases: ``1H2-16O``, ``12C-16O2``,
 ``14N-16O_p`` (the "iso slug").
+
+Instead of molecule and iso slug, a formula with mass numbers can be given: ``13CO``,
+``C18O``, ``H13CO+``, ``HC15N``, ``N15NH+``, and ``D``/``T`` for hydrogen (``HDO``,
+``DCO+``). It is read as the parent molecule plus the iso slug
+(``H13CO+`` = ``HCO+`` + ``1H-13C-16O_p``) if the database has that isotopologue. A
+number in front of an atom is a mass number if it is at least 10 (or at the start) and
+close to the main isotope; otherwise it is a count, so ``C2H`` and ``HC3N`` keep their
+meaning, and a molecule name that the database knows always wins.

@@ -45,6 +45,7 @@ astrolinedata list hitran CO                  # isotopologues of CO in HITRAN
 astrolinedata list exomol --molecules         # all ExoMol molecules
 astrolinedata search SiO                      # search all databases
 astrolinedata search 29Si-16O                 # search an isotopologue by iso slug
+astrolinedata search H13CO+                   # ... or by formula with mass numbers (13CO, HDO, DCO+)
 astrolinedata download CO                     # HITRAN, main isotopologue
 astrolinedata download H2O 2                  # HITRAN local isotopologue id 2 (H2-18O)
 astrolinedata download CO --all-isos          # all CO isotopologues
@@ -72,6 +73,12 @@ species is given:
 | iso slug, e.g. `28Si-16O` | ExoMol; HITRAN if ExoMol does not have it |
 | number (HITRAN local id, AFGL code) or HITRAN formula | HITRAN |
 | molecule only | HITRAN if it has the molecule, otherwise ExoMol |
+
+A formula with mass numbers (`13CO`, `C18O`, `H13CO+`, `HC15N`, `N15NH+`; `D`/`T` for
+hydrogen: `HDO`, `DCO+`) is read as the parent molecule plus the iso slug, if the
+database knows that isotopologue: `download H13CO+ --db emaa` = `download HCO+
+1H-13C-16O_p --db emaa`. Known molecule names always win, and a number below 10
+between two atoms is a count (`C2H`, `HC3N`).
 
 The chosen database is printed. For ExoMol the recommended dataset is used by
 default. If an isotopologue has no recommended dataset, the only available one is

@@ -75,3 +75,34 @@ def test_standard_atomic_weights():
     assert len(STANDARD_ATOMIC_WEIGHT) == 30 and set(STANDARD_ATOMIC_WEIGHT) <= set(DEFAULT_MASS_NUMBER)
     assert STANDARD_ATOMIC_WEIGHT["Ne"] == 20.180 and STANDARD_ATOMIC_WEIGHT["Fe"] == 55.845
     assert (DEFAULT_MASS_NUMBER["Ne"], DEFAULT_MASS_NUMBER["Ar"], DEFAULT_MASS_NUMBER["Ni"]) == (20, 40, 58)
+
+
+# ------------------------------------------------------------------- isotope formulas
+@pytest.mark.parametrize("text, readings", [
+    ("H13CO+", [("HCO+", "1H-13C-16O_p")]),
+    ("13CO", [("CO", "13C-16O")]),
+    ("C18O", [("CO", "12C-18O")]),
+    ("C17O", [("CO", "12C-17O")]),
+    ("HC15N", [("HCN", "1H-12C-15N")]),
+    ("N15NH+", [("N2H+", "14N-15N-1H_p")]),  # the order of the atoms is kept
+    ("15NNH+", [("N2H+", "15N-14N-1H_p")]),
+    ("HDO", [("H2O", "1H-2H-16O")]),
+    ("D2O", [("H2O", "2H2-16O")]),
+    ("DCO+", [("HCO+", "2H-12C-16O_p")]),
+    ("H213CO", [("H2CO", "1H2-13C-16O")]),  # count 2, mass 13
+    ("H2^13CO", [("H2CO", "1H2-13C-16O")]),
+    ("29SiO", [("SiO", "29Si-16O")]),
+    ("13C+", [("C+", "13C_p")]),
+    ("13C18O", [("CO", "13C-18O"), ("C18O", "13C18-16O")]),  # the database decides
+    ("C2H", []),   # a count (H isotopes are written D/T)
+    ("C3H2", []),
+    ("HC3N", []),
+    ("CO", []),    # no isotope: the plain formula
+    ("O++", []),
+    ("c-C3H2", []),
+    ("1H-13C-16O_p", []),  # an iso slug, not a formula
+])
+def test_isotope_formula_readings(text, readings):
+    from astrolinedata.species import isotope_formula_readings
+
+    assert [(r.molecule, r.iso_slug) for r in isotope_formula_readings(text)] == readings

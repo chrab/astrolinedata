@@ -315,6 +315,19 @@ files = [
 ]
 
 [[package]]
+name = "chiantipy"
+version = "0.16.1"
+description = "A Python interface to the CHIANTI atomic database"
+optional = true
+python-versions = ">=3.10"
+groups = ["main"]
+markers = "extra == \"chianti\""
+files = [
+    {file = "chiantipy-0.16.1-py3-none-any.whl", hash = "sha256:4e2b04a1bfb3ec607677c36fd0e653988376b523cdfbc220262f81a49ec23782"},
+    {file = "chiantipy-0.16.1.tar.gz", hash = "sha256:39e4646948a9ee042541ed0389bc66a5826dacfcb953b249b122848468994123"},
+]
+
+[[package]]
 name = "click"
 version = "8.5.1"
 description = "Composable command line interface toolkit"
@@ -1759,6 +1772,30 @@ files = [
 windows-terminal = ["colorama (>=0.4.6)"]
 
 [[package]]
+name = "pylamda"
+version = "0.1.0"
+description = "Work with and work on molecular Line data in the LAMDA format."
+optional = false
+python-versions = ">=3.11"
+groups = ["main"]
+files = []
+develop = false
+
+[package.dependencies]
+numpy = ">=1.26"
+requests = ">=2.31"
+
+[package.extras]
+dev = ["matplotlib (>=3.8)", "myst-parser (>=4.0)", "pytest (>=8)", "pytest-cov (>=5)", "ruff (>=0.6)", "sphinx (>=8.2)", "sphinx-copybutton (>=0.5)", "sphinx-rtd-theme (>=3.0)"]
+plot = ["matplotlib (>=3.8)"]
+
+[package.source]
+type = "git"
+url = "https://github.com/chrab/pylamda.git"
+reference = "HEAD"
+resolved_reference = "c3fa7a7e856c24196b2c2cfd386f99ed867a0da1"
+
+[[package]]
 name = "pyparsing"
 version = "3.3.3"
 description = "pyparsing - Classes and methods to define and execute parsing grammars"
@@ -2368,6 +2405,7 @@ socks = ["pysocks (>=1.5.6,!=1.5.7,<2.0)"]
 zstd = ["backports-zstd (>=1.0.0) ; python_version < \"3.14\""]
 
 [extras]
+chianti = ["ChiantiPy"]
 dev = ["myst-parser", "pytest", "sphinx", "sphinx-argparse", "sphinx-copybutton", "sphinx-rtd-theme"]
 exomol = ["pyexocross"]
 fits = ["astropy"]
@@ -2375,4 +2413,4 @@ fits = ["astropy"]
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.12,<3.13"
-content-hash = "0f58df9d32909f1ecf77f79b30c5897d647dfca95ae2123037b9e9f9cb213ef3"
+content-hash = "fb3bd6244352cdd0a77431ba27ce0db86bb0291c3c77c8e9bc48858ec4fb072b"
