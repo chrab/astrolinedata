@@ -153,7 +153,10 @@ local path of the database.
 ``astrolinedata updates`` reports local files converted from another CHIANTI version
 than the installed one (the CHIANTI website is not checked). References: Dere et al.
 1997 and Dufresne et al. 2024 (version 11), plus the CHIANTI references of each ion in
-the file.
+the file: those of the ``.elvlc`` file on the level-count line, those of the ``.wgfa``
+file on the line-count line (each in one line; continuation lines joined, the ones the
+``.elvlc`` file has already and the ``wgfa_tidy`` notes left out), those of the
+``.scups`` and ``.psplups`` files on the partner lines.
 
 .. _cdms:
 
@@ -226,7 +229,10 @@ references in EMAA's ``-- Ref:`` style:
 
 - Line 2: the molecule, and the dataset DOI if the database has one (EMAA).
 - The level-count line: the type of levels and the reference of levels and lines
-  (EMAA).
+  (EMAA; CHIANTI: the ``.elvlc`` references).
+- The line-count line: the reference of the radiative transitions (CHIANTI: the
+  ``.wgfa`` references, without those of the ``.elvlc`` file and without the
+  ``wgfa_tidy`` notes).
 - Each partner line: ``<ID> <molecule> + <partner> -- Ref: <reference>``. LAMDA's free
   text is kept as the reference.
 - After the data: ``!SOURCE:`` and the notes of the original file, as comment lines.
@@ -252,7 +258,7 @@ isotopologue, ``spin_isomer``, mass, download date, references):
 - ``kind = "nlte"``, ``n_levels``, ``n_lines``, ``e_max`` [cm\ :sup:`-1`];
 - ``collision_partners``: name, ID, number of transitions, T range, reference and DOIs
   per partner;
-- ``level_type``, ``level_reference``, ``dataset_doi``;
+- ``level_type``, ``level_reference``, ``line_reference`` (CHIANTI), ``dataset_doi``;
 - LAMDA: ``lamda`` (file, page, variant, comment on assumptions), the version is the
   file's ``Last-Modified`` date; EMAA: ``emaa`` (species, type, id, DOI id), the version
   is the date of the transition type; CHIANTI: ``chianti`` (ion, settings, what was left

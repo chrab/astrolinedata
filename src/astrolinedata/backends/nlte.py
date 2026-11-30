@@ -375,7 +375,7 @@ def nlte_metadata(data: LamdaData) -> dict:
     -------
     dict
         ``kind`` ("nlte"), ``n_levels``, ``n_lines``, ``e_max`` [cm-1] (None without
-        levels), ``level_type``, ``level_reference``, ``dataset_doi``,
+        levels), ``level_type``, ``level_reference``, ``line_reference``, ``dataset_doi``,
         ``collision_partners`` (per partner: ``name``, ``id``, ``n_transitions``,
         ``t_min``, ``t_max`` [K], ``reference``, ``dois``).
     """
@@ -386,6 +386,7 @@ def nlte_metadata(data: LamdaData) -> dict:
         "e_max": float(data.level_energy.max()) if data.n_levels else None,
         "level_type": data.level_type or None,
         "level_reference": data.level_reference or None,
+        "line_reference": data.line_reference or None,
         "dataset_doi": data.dataset_doi,
         "collision_partners": [
             {
@@ -406,7 +407,7 @@ def data_references(iso: Isotopologue, data: LamdaData) -> list[dict]:
     """References with a DOI found in the data (dataset, levels, collision partners).
 
     References without a DOI stay as text in the metadata (``level_reference``,
-    ``collision_partners[].reference``).
+    ``line_reference``, ``collision_partners[].reference``).
 
     Parameters
     ----------
@@ -425,7 +426,7 @@ def data_references(iso: Isotopologue, data: LamdaData) -> list[dict]:
     """
     by_doi: dict[str, list[str]] = {}
     for ref in data.references():
-        what = {"dataset": "dataset", "levels": "levels and radiative data"}.get(
+        what = {"dataset": "dataset", "levels": "levels and radiative data", "lines": "radiative transitions"}.get(
             ref["role"], f"collision rates with {ref['partner']}"
         )
         for doi in ref["dois"]:

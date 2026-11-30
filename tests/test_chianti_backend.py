@@ -20,9 +20,11 @@ from astrolinedata.backends.chianti import (
     ChiantiRates,
     chianti_to_lamda,
     format_ref,
+    format_wgfa_ref,
     ion_molecule,
     ion_slug,
     parse_ion,
+    ref_entries,
     roman,
     round_significant,
 )
@@ -65,6 +67,61 @@ def test_format_ref():
     assert format_ref(lines, "11.0.2") == "CHIANTI 11.0.2: observed energy levels: NIST; A values: Smith 2000"
 
 
+# the ref lists of ne_3 (CHIANTI 11.0.2) as ChiantiPy reads them
+NE3_ELVLC = [
+    "%filename: ne_3.elvlc",
+    '%observed energy levels: Fuhr, J.R., et al., 1999, "NIST Atomic Spectra Database" ver. 2.0',
+    "March 1999. NIST Physical Reference Data",
+    "%theoretical energy levels: Bhatia & Landi, 2005, ADNDT, 89, 139",
+    "comment: the NIST energy of level 2s2.2p3(2D).3p 3P2 has been associated to level 2s2.2p3(2D)3p 1D2",
+    "%produced as part of the Arcetri/Cambridge/NRL 'CHIANTI' atomic data base collaboration",
+    "%",
+    "% E. Landi - Sept 2003",
+]
+NE3_WGFA = [
+    "%filename: ne_3.wgfa",
+    '%observed energy levels: Fuhr, J.R., et al., 1999, "NIST Atomic Spectra Database" ver. 2.0',
+    "March 1999. NIST Physical Reference Data",
+    "%theoretical energy levels: Bhatia & Landi, 2005, ADNDT, 89, 139",
+    "%A-values (transitions 2-5, 4-5): Daw A., Parkinson W.H., Smith P.L., Calamai A.G., 2000, ApJ, 533, 179",
+    "%A values and oscillator strengths: Bhatia & Landi, 2005, ADNDT, 89, 139",
+    "%comment: The A-values from Daw et al. are experimentally determined and have",
+    "accuracies of +/- 9% (2-5) and +/- 7% (4-5)",
+    "%produced as part of the Arcetri/Cambridge/NRL 'CHIANTI' atomic data base collaboration",
+    "%",
+    "% E. Landi - Feb 2004",
+    "",
+    "K. Dere  -  minimum branching ratio =   1.00e-05  :  2017 December 06",
+    "%File processed with wgfa_tidy by pryoung on  6-Mar-2019",
+    "%File processed with wgfa_tidy by pryoung on 31-May-2023",
+]
+
+
+def test_ref_entries_join_continuation_lines():
+    entries = ref_entries(NE3_ELVLC)
+    assert entries[1] == ('observed energy levels: Fuhr, J.R., et al., 1999, "NIST Atomic Spectra Database" '
+                          "ver. 2.0 March 1999. NIST Physical Reference Data")
+    assert entries[3].startswith("comment: the NIST energy")  # a statement of its own, not joined
+    assert entries[-1] == "E. Landi - Sept 2003"  # "%" is no entry
+    # after an empty line: a new entry
+    assert ref_entries(NE3_WGFA)[-3] == "K. Dere - minimum branching ratio = 1.00e-05 : 2017 December 06"
+
+
+def test_format_wgfa_ref():
+    """The .wgfa references without those of .elvlc and without the wgfa_tidy notes, in one line."""
+    assert format_wgfa_ref(NE3_WGFA, NE3_ELVLC, "11.0.2") == (
+        "CHIANTI 11.0.2: filename: ne_3.wgfa; "
+        "A-values (transitions 2-5, 4-5): Daw A., Parkinson W.H., Smith P.L., Calamai A.G., 2000, ApJ, 533, 179; "
+        "A values and oscillator strengths: Bhatia & Landi, 2005, ADNDT, 89, 139; "
+        "comment: The A-values from Daw et al. are experimentally determined and have accuracies of +/- 9% (2-5) "
+        "and +/- 7% (4-5); "
+        "produced as part of the Arcetri/Cambridge/NRL 'CHIANTI' atomic data base collaboration; "
+        "E. Landi - Feb 2004; "
+        "K. Dere - minimum branching ratio = 1.00e-05 : 2017 December 06"
+    )
+    assert format_wgfa_ref(NE3_ELVLC[1:5], NE3_ELVLC, "11.0.2") == ""  # all in .elvlc: nothing left
+
+
 # ------------------------------------------------------------ conversion
 def _ion(**changes) -> ChiantiIon:
     """A small synthetic ion covering the conversion rules.
@@ -91,6 +148,7 @@ def _ion(**changes) -> ChiantiIon:
         lvl1=np.array([1, 1, 2, 1, 1]), lvl2=np.array([2, 3, 4, 5, 2]),
         avalue=np.array([1e-3, 1.0, 2e-4, 0.5, 9.0]),
         temperatures=temps, collisions=[e, p], level_reference="CHIANTI 11.0.2: levels",
+        line_reference="CHIANTI 11.0.2: A values",
     )
     return replace(ion, **changes)
 
@@ -130,6 +188,7 @@ def test_chianti_to_lamda(tmp_path):
     write_lamda(data, tmp_path / "x.dat")
     back = read_lamda(tmp_path / "x.dat")
     assert back.partners == ["e"] and back.n_levels == 4 and back.level_reference == "CHIANTI 11.0.2: levels"
+    assert back.line_reference == "CHIANTI 11.0.2: A values"  # on the NLIN line
     np.testing.assert_array_equal(back.collisions[0].rates, e.rates)
 
 

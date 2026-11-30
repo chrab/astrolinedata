@@ -27,6 +27,10 @@ Conversion rules (:func:`chianti_to_lamda`; design: ``docs/design_nlte.md``):
 * **Lines**: all ``.wgfa`` entries between kept levels, except two-photon continua
   (wavelength 0). Frequency from CHIANTI's (vacuum) wavelength, E_up from the level
   energy.
+* **References**: the ``.elvlc`` references for the levels (NLEV line, ``Ref:``), the
+  ``.wgfa`` references for the radiative transitions (NLIN line, ``Ref:``) without the
+  ones the ``.elvlc`` file has already (:func:`format_wgfa_ref`), and the ``.scups`` and
+  ``.psplups`` references for the partners.
 * **Collisions**: electrons (``e``, ``.scups``) and protons (``H+``, ``.psplups``), the
   de-excitation rate coefficients of ChiantiPy at the temperatures of
   ``[chianti] temperatures``. Temperatures at which a fit gives a negative rate for any
@@ -241,7 +245,9 @@ class ChiantiIon:
     collisions : list of ChiantiRates
         Electrons and, if CHIANTI has them, protons.
     level_reference : str
-        Reference of the levels and radiative data (:func:`format_ref`).
+        Reference of the levels (``.elvlc``, :func:`format_ref`).
+    line_reference : str
+        Reference of the radiative transitions (``.wgfa``, :func:`format_wgfa_ref`).
     """
 
     name: str
@@ -259,14 +265,87 @@ class ChiantiIon:
     temperatures: np.ndarray
     collisions: list[ChiantiRates] = field(default_factory=list)
     level_reference: str = ""
+    line_reference: str = ""
+
+
+# a CHIANTI reference line without "%" that starts a statement ("comment: the NIST
+# energy ..."), not the continuation of the line before
+_REF_LABEL = re.compile(r"^[A-Za-z][\w ().,/-]{0,40}:")
+# the CHIANTI signature line, followed by the author and date ("% E. Landi - Feb 2004")
+_SIGNATURE = re.compile(r"^produced (?:as part of|for)\b.*\bCHIANTI\b", re.I)
+
+
+def ref_entries(ref_lines) -> list[str]:
+    """The entries of a CHIANTI ``ref`` list, with continuation lines joined.
+
+    A line that starts with ``%`` starts an entry. A line without ``%`` continues the
+    entry before it (``March 1999. NIST Physical Reference Data`` after the line of
+    Fuhr et al.), unless it follows an empty line or starts a statement of its own
+    (``comment: ...``). ``%`` and blank lines, and the end marker ``-1``, are no entries.
+
+    Parameters
+    ----------
+    ref_lines : list of str
+        The ``ref`` entries of a ChiantiPy file dictionary.
+
+    Returns
+    -------
+    list of str
+        The entries, without ``%`` and with single spaces.
+    """
+    entries: list[str] = []
+    joinable = False
+    for raw in ref_lines:
+        line = str(raw).strip()
+        text = " ".join(line.lstrip("%").split())
+        if not text or text == "-1":
+            joinable = False
+            continue
+        if not line.startswith("%") and joinable and not _REF_LABEL.match(text):
+            entries[-1] = f"{entries[-1]} {text}"
+            continue
+        entries.append(text)
+        joinable = True
+    return entries
+
+
+def format_wgfa_ref(wgfa_lines, elvlc_lines, version: str) -> str:
+    """One-line reference of the radiative transitions from the ``.wgfa`` references.
+
+    The entries (:func:`ref_entries`) of the ``.wgfa`` file without those the ``.elvlc``
+    file has already (CHIANTI repeats the energy references there, as the wavelengths
+    come from the energies) and without the processing notes of ``wgfa_tidy``
+    (``File processed with ...``). The CHIANTI signature (``produced as part of ...
+    CHIANTI ...``) stays even if repeated, as it belongs to the author and date after
+    it. ``filename:`` and the other notes stay. The rest is joined with ``"; "`` and
+    prefixed with the CHIANTI version.
+
+    Parameters
+    ----------
+    wgfa_lines, elvlc_lines : list of str
+        The ``ref`` entries of the ``.wgfa`` and ``.elvlc`` file dictionaries.
+    version : str
+        CHIANTI version.
+
+    Returns
+    -------
+    str
+        ``"CHIANTI <version>: <references>"``, or ``""`` if nothing is left.
+    """
+    known = {e.lower() for e in ref_entries(elvlc_lines)}
+    entries = [
+        e for e in ref_entries(wgfa_lines)
+        if not e.lower().startswith("file processed with") and (e.lower() not in known or _SIGNATURE.match(e))
+    ]  # fmt: skip
+    return f"CHIANTI {version}: " + "; ".join(dict.fromkeys(entries)) if entries else ""
 
 
 def format_ref(ref_lines, version: str) -> str:
     """One-line reference from the reference lines of one or more CHIANTI files.
 
-    Comment markers (``%``), blank lines, the end marker ``-1``, ``filename:`` lines and
-    processing notes (``File processed with ...``) are removed, repeated lines (the
-    ``.wgfa`` file repeats the ``.elvlc`` references) are kept once; the rest is joined
+    The entries (:func:`ref_entries`: continuation lines joined; ``%``, blank lines and
+    the end marker ``-1`` removed) without ``filename:`` lines and processing notes
+    (``File processed with ...``). Repeated entries are kept once; the rest is joined
     with ``"; "`` and prefixed with the CHIANTI version.
 
     Parameters
@@ -281,9 +360,8 @@ def format_ref(ref_lines, version: str) -> str:
     str
         ``"CHIANTI <version>: <references>"``.
     """
-    lines = [str(r).strip().lstrip("%").strip() for r in ref_lines]
     skip = ("filename:", "file processed with")
-    lines = [x for x in lines if x and x != "-1" and not x.lower().startswith(skip)]
+    lines = [x for x in ref_entries(ref_lines) if not x.lower().startswith(skip)]
     return f"CHIANTI {version}: " + "; ".join(dict.fromkeys(lines))
 
 
@@ -445,6 +523,7 @@ def chianti_to_lamda(ion: ChiantiIon, e_max: float) -> tuple[LamdaData, dict]:
         line_eup=round_significant(energy[line_up - 1] * C2, SIGNIFICANT_DIGITS["eup"]),
         collisions=collisions,
         level_reference=ion.level_reference,
+        line_reference=ion.line_reference,
         notes=notes,
     )
     return data, info
@@ -550,7 +629,8 @@ def read_chianti_ion(name: str, temperatures, xuvtop: Path, log_path: Path | Non
         wvl=np.asarray(wg["wvl"], dtype=float), lvl1=np.asarray(wg["lvl1"], dtype=int),
         lvl2=np.asarray(wg["lvl2"], dtype=int), avalue=np.asarray(wg["avalue"], dtype=float),
         temperatures=temps, collisions=collisions,
-        level_reference=format_ref([*el["ref"], *wg["ref"]], version),
+        level_reference=format_ref(el["ref"], version),
+        line_reference=format_wgfa_ref(wg["ref"], el["ref"], version),
     )
 
 
