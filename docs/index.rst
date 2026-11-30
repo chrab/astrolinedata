@@ -59,6 +59,7 @@ database and the levels and lines of `CDMS <https://cdms.astro.uni-koeln.de>`_ e
    design
    design_nlte
    design_basecol
+   design_extend
    sources
 
 .. toctree::
