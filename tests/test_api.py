@@ -193,3 +193,21 @@ def test_isotope_formulas(seeded_cache, monkeypatch):
     assert ald.resolve("CO", database="lamda", config=seeded_cache).iso_slug == "12C-16O"
     with pytest.raises(NotFoundError):
         ald.resolve("13C17O", database="lamda", config=seeded_cache)
+
+
+def test_updates_command_says_what_was_checked(config, tmp_path, monkeypatch, capsys):
+    """Without a report: the number of local datasets checked, or that there is no local data."""
+    import json
+
+    from astrolinedata.cli import main
+
+    species = config.output_dir / "lamda" / "CO"
+    species.mkdir(parents=True)
+    (species / "12C-16O__co.json").write_text(json.dumps({"database": "lamda", "dataset": "co"}))
+    monkeypatch.setattr(ald.api, "check_updates", lambda databases=None, config=None: [])
+    monkeypatch.setenv("ASTROLINEDATA_CACHE_DIR", str(config.cache_dir))
+    monkeypatch.setenv("ASTROLINEDATA_OUTPUT_DIR", str(config.output_dir))
+    assert main(["updates", "--db", "lamda", "--db", "emaa"]) == 0
+    out = capsys.readouterr().out
+    assert "lamda: no updates (1 local dataset checked)" in out
+    assert "emaa: no local data, nothing to check" in out

@@ -252,11 +252,21 @@ def cmd_add_partner(args, cfg: Config) -> int:
 
 
 def cmd_updates(args, cfg: Config) -> int:
-    """Run ``astrolinedata updates``: print the update reports."""
+    """Run ``astrolinedata updates``: print the update reports.
+
+    A database without a report gets one line: the number of local datasets that were
+    checked, or that there is no local data (then nothing was checked).
+    """
     reports = api.check_updates(args.db, config=cfg)
-    if not reports:
-        print("no updates found (or no local data to compare)")
-        return 0
+    reported = {r.database for r in reports}
+    for db in api._databases(args.db):
+        if db in reported:
+            continue
+        n = len(api.backend(db, config=cfg).local_metadata())
+        if n:
+            print(f"{db}: no updates ({n} local dataset{'s' if n != 1 else ''} checked)")
+        else:
+            print(f"{db}: no local data, nothing to check")
     for r in reports:
         date = f"[{r.date}] " if r.date else ""
         print(f"{r.database}: {date}{r.title}")
