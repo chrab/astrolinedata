@@ -43,7 +43,7 @@ from pylamda import read as read_lamda
 from ..log import logger
 from ..metadata import now_iso
 from ..net import TIMEOUT, USER_AGENT, DownloadError, cached_text, get_text, polite_download
-from ..references import dataset_reference, reference
+from ..references import reference
 from ..species import DEFAULT_MASS_NUMBER, Isotopologue, molecule_matches, molecule_matches_casefold
 from .base import DatasetChoiceError, NotFoundError, NuRange, UpdateInfo
 from .nlte import (
