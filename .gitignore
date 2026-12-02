@@ -24,3 +24,7 @@ docs/_build/
 
 # papers and manuals (copyrighted, local only; see docs/sources.md)
 refs/
+
+# pixi environments (pixi.lock is committed)
+.pixi/*
+!.pixi/config.toml

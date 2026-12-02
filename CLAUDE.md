@@ -21,30 +21,30 @@ https://pyexocross.readthedocs.io/en/latest/
 
 ## Environment and commands
 
-Always use the `LINEDATA` conda env (Python 3.12 only, because of PyExoCross).
+Use the pixi environment (Python 3.12 only, because of PyExoCross). The configuration is
+in `[tool.pixi.*]` of `pyproject.toml`, the exact versions in `pixi.lock` (committed).
 
 ```bash
-conda activate LINEDATA
-poetry install --only-root        # editable install; deps are already in the conda env
-pip install --no-deps -e /home/rab/git/pylamda   # pylamda (LAMDA files), from the local clone
-pytest                            # offline tests (~45 s, includes a real PyExoCross run; real HTTP requests fail)
-pytest --network                  # also hits hitran.org and exomol.com
-pytest --network --large          # plus the CH3 HITRAN/ExoMol comparison (~350 MB, 9 GB RAM)
-sphinx-build -W -b html docs docs/_build/html   # documentation (warnings are errors)
-astrolinedata --help
+pixi install                      # .pixi/envs/default: editable astrolinedata, all extras, dev extra, wget
+pixi run test                     # offline tests (real HTTP requests fail)
+pixi run test --network           # also hits hitran.org, exomol.com, LAMDA, EMAA, CDMS
+pixi run test --network --large   # plus the CH3 HITRAN/ExoMol comparison (~350 MB, 9 GB RAM)
+pixi run -e fortran test          # with gfortran and CFITSIO (environment "fortran")
+pixi run lint                     # ruff check src tests (classic default rules)
+pixi run docs                     # sphinx-build -W -b html docs docs/_build/html
+pixi run build                    # sdist and wheel (hatchling) into dist/
+pixi run astrolinedata --help
 ```
 
-- Use `poetry install --only-root`, not a plain `poetry install`: the full install
-  reinstalls conda packages from PyPI.
-- pytest and Sphinx are the `dev` extra (`[project.optional-dependencies]`), not a poetry group.
-  `poetry install --only-root` does not install it; use `pip install -e ".[dev]"` or
-  install them with conda.
-- `poetry.toml` sets `virtualenvs.create = false`, so poetry installs into the active
-  conda env. With `conda run -n LINEDATA poetry ...` from a shell where another env is
-  active, also set `CONDA_PREFIX=/Users/work/miniforge3/envs/LINEDATA` and unset
-  `VIRTUAL_ENV` (`env -u VIRTUAL_ENV ...`; it can point at another env, which poetry
-  prefers), otherwise poetry picks the other env. `poetry lock` needs the sandbox
-  disabled (it writes to the poetry cache in `~/Library/Caches`).
+- pixi is in `~/.pixi/bin` (not on the PATH of the Claude Code sandbox). Inside the sandbox
+  set the caches to `$TMPDIR` (`PIXI_CACHE_DIR`, `RATTLER_CACHE_DIR`, `UV_CACHE_DIR`,
+  `XDG_CACHE_HOME`; `~/.cache/rattler` is read-only there) and allow the hosts
+  `conda.anaconda.org`, `pypi.org`, `files.pythonhosted.org`, `conda-mapping.prefix.dev`
+  for `pixi lock`/`pixi install`.
+- pylamda comes from PyPI (`pylamda>=0.2.0`). To test with the local clone:
+  `pixi run python -m pip install --no-deps -e ../pylamda` (undone by the next `pixi install`).
+- The old conda env `LINEDATA` (with an astropy/numpy combination that breaks 12 FITS and
+  PyExoCross tests) is no longer needed; the pixi environment passes all tests.
 - `conda run` does not pass stdin: run Python from a script file, not a heredoc.
 - `HITRAN_API_KEY` is set as a conda env variable of `LINEDATA` (not needed by the current
   code, see below).
@@ -169,7 +169,7 @@ docs/               Sphinx documentation (Read the Docs: .readthedocs.yaml, docs
   reproduces HITRAN files byte for byte but ExoMol files only value for value.
 - astropy writes `None` as an undefined keyword value and reads it back as `None`; a
   failed checksum check in astropy is only a warning.
-- The LINEDATA env has CFITSIO (conda-forge, with the Fortran wrappers); the Fortran FITS
+- The pixi environment `fortran` has CFITSIO (conda-forge, with the Fortran wrappers); the Fortran FITS
   test finds it via `sys.prefix/lib` or `ASTROLINEDATA_CFITSIO_LIBDIR`.
 - **CHIANTI/ChiantiPy**: ChiantiPy reads `XUVTOP` once, at import (`ChiantiPy.tools.data`
   loads masterlist, ip, abundances), so the backend sets it before the first import and
@@ -181,5 +181,4 @@ docs/               Sphinx documentation (Read the Docs: .readthedocs.yaml, docs
   `XUVTOP`; `test_real_chianti_ne3` uses the user's database if set at collection time.
   Importing ChiantiPy also imports matplotlib (MPLCONFIGDIR warnings in the sandbox).
 - Inside the Claude Code sandbox, pyarrow prints harmless `sysctlbyname ... Operation not
-  permitted` lines, and writing into the conda env (pip/poetry install) needs the sandbox
-  disabled.
+  permitted` lines.

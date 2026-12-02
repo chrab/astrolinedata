@@ -432,8 +432,8 @@ selection: CH3/AYYJ has 2.06e9 transitions in 10 files (18 GB download, ~330 GB 
 - Name: **`astrolinedata`**, used for the PyPI package, the import name
   (`import astrolinedata`) and the CLI command (`astrolinedata download …`).
 - Installable Python package (e.g. via pip).
-- Managed with poetry. Development happens in the `LINEDATA` conda env, so poetry must use
-  that env (`poetry config virtualenvs.create false`).
+- Development environment with pixi (`[tool.pixi.*]` in `pyproject.toml`, `pixi.lock`);
+  build backend hatchling. (Until 2026-12-02: poetry in the `LINEDATA` conda env.)
 - Database-specific dependencies are optional extras, e.g.
   `pip install astrolinedata[exomol]` for PyExoCross and `astrolinedata[fits]` for astropy
   (FITS output), so the core installs with few dependencies.

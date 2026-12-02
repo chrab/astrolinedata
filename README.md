@@ -25,13 +25,13 @@ all written in the LAMDA/RADEX format with references and metadata.
 Python 3.12 is required (PyExoCross supports only 3.12).
 
 ```bash
-conda activate LINEDATA
-poetry install --only-root      # editable install of astrolinedata itself
-# or: pip install -e ".[exomol]"
+pip install -e ".[exomol]"      # in an existing Python 3.12 environment
 ```
 
-For the tests and the documentation install the `dev` extra (pytest, Sphinx):
-`pip install -e ".[dev]"`.
+For development use pixi: `pixi install` creates the environment (Python 3.12, all
+extras, the `dev` extra with pytest, ruff and Sphinx), then `pixi run test`, `pixi run
+lint`, `pixi run docs` (see `docs/development.rst`). Without pixi, install the `dev`
+extra: `pip install -e ".[dev]"`.
 
 ExoMol support needs PyExoCross (`pip install "astrolinedata[exomol]"`) and `wget`.
 FITS output needs astropy (`pip install "astrolinedata[fits]"`).
