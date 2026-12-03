@@ -65,6 +65,40 @@ docstring, not taken from the type hints).
 
 Read the Docs builds the same way (``.readthedocs.yaml``, warnings fail the build).
 
+Releases
+--------
+
+``.github/workflows/publish.yml`` publishes a release. Set the version in
+``pyproject.toml`` (``pixi workspace version minor``), move the ``Unreleased`` entries of
+``CHANGELOG.md`` under the new version, commit, then push a tag with the same version:
+
+.. code-block:: bash
+
+   git tag -a v0.3.0 -m "astrolinedata 0.3.0"
+   git push origin v0.3.0
+
+The workflow builds the package and uploads it to TestPyPI. Check the release there, for
+example in a new virtual environment (the dependencies come from PyPI):
+
+.. code-block:: bash
+
+   pip install -i https://test.pypi.org/simple/ --extra-index-url https://pypi.org/simple/ astrolinedata==0.3.0
+
+Then approve the job ``pypi`` in the workflow run ("Review deployments"). It uploads the
+same files to PyPI. Both uploads use Trusted Publishing: TestPyPI and PyPI must each list
+this repository, ``publish.yml`` and the environment (``testpypi`` or ``pypi``) as a
+publisher, and the GitHub environment ``pypi`` needs required reviewers.
+
+Continuous integration
+----------------------
+
+GitHub Actions (``.github/workflows/tests.yml``) runs ruff, the tests on Python 3.12 with
+all extras, and the documentation build. A separate job runs
+py-cov-action/python-coverage-comment-action: on ``main`` it stores the coverage badge
+on the branch ``python-coverage-comment-action-data`` (used in the README); on pull
+requests it posts the coverage as a comment. Read the Docs builds the documentation from
+``.readthedocs.yaml`` with the versions pinned in ``docs/requirements.txt``.
+
 Design notes
 ------------
 

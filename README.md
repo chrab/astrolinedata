@@ -1,7 +1,7 @@
 <h1 align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/_static/astrolinedata-logo-dark.svg">
-    <img src="docs/_static/astrolinedata-logo.svg" alt="astrolinedata" width="600">
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/chrab/astrolinedata/main/docs/_static/astrolinedata-logo-dark.svg">
+    <img src="https://raw.githubusercontent.com/chrab/astrolinedata/main/docs/_static/astrolinedata-logo.svg" alt="astrolinedata" width="600">
   </picture>
 </h1>
 
@@ -13,8 +13,7 @@
 </p>
 
 `astrolinedata` fetches spectroscopic line data from public databases, converts it to
-one common format and keeps track of versions, updates and references. It is a tool for
-managing the data; the data themselves come from the databases.
+one or two common formats and keeps track of versions, updates and references. It is a tool for managing the data; the data themselves come from the databases.
 
 | Kind | Databases | Output |
 | --- | --- | --- |
@@ -35,6 +34,8 @@ For development: `pixi install`, then `pixi run test`, `pixi run lint`, `pixi ru
 
 ## Quick start
 
+### Command line tools
+
 `ald` is a short alias of `astrolinedata`.
 
 ```bash
@@ -46,6 +47,8 @@ ald to-fits out/hitran/OH/16O-1H__HITRAN2024.par --reduced   # .red.fits from a 
 ald updates                                    # changes since the downloads
 ald refs references.bib                        # BibTeX for all local data
 ```
+
+### Python API
 
 ```python
 import astrolinedata as ald
@@ -66,6 +69,3 @@ Every `.json` file lists what to cite for its data (database papers, dataset DOI
 `astrolinedata refs` collects them into one BibTeX file. Please cite the original
 databases.
 
-## License
-
-MIT

@@ -7,6 +7,7 @@
 - Docs: Shorter README; the details are in the documentation.
 - Docs: README badges (Python, documentation, coverage, license); GitHub workflow for
   tests, coverage and docs.
+- Docs: Workflow that publishes tagged releases on TestPyPI and, after approval, on PyPI.
 
 ## 0.2.0 (2026-12-03)
 
