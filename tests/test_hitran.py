@@ -274,6 +274,19 @@ def test_output_formats(seeded_cache):
     assert existing() == [".fits", ".json", ".kv", ".par", ".pf"]
     assert meta["output_format"] == "both" and read_fits(stem.with_suffix(".fits")).metadata == meta
 
+    # fits-reduced: <name>.red.fits; the files of the earlier downloads are kept
+    seeded_cache.output_format = "fits-reduced"
+    meta = json.loads(be.convert(iso).read_text())
+    assert existing() == [".fits", ".fits", ".json", ".kv", ".par", ".pf"]  # .fits and .red.fits
+    assert meta["output_format"] == "both+fits-reduced" and meta["files"]["red.fits"] == stem.name + ".red.fits"
+    red = read_fits(stem.with_name(stem.name + ".red.fits"))
+    assert red.layout == "reduced" and red.header["NLINES"] == 3
+    for f in stem.parent.iterdir():
+        f.unlink()
+    meta = json.loads(be.convert(iso).read_text())  # fresh: only the reduced file
+    assert sorted(p.name for p in stem.parent.iterdir()) == [stem.name + ".json", stem.name + ".red.fits"]
+    assert meta["output_format"] == "fits-reduced"
+
 
 def test_check_updates_page_not_readable(seeded_cache, monkeypatch):
     """A failed fetch of hitran.org is reported as an item, as by the ExoMol backend."""

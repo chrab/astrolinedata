@@ -135,7 +135,7 @@ paths = ald.download("CO")                       # -> [.../hitran/CO/12C-16O__HI
 ald.download("SiO", "28Si-16O")                  # ExoMol, recommended dataset
 ald.download("SiO", "28Si-16O", dataset="EBJT")
 ald.download("CO", "13C-16O", database="hitran")
-ald.download("CO", output_format="fits")         # "par" (default), "fits" or "both"
+ald.download("CO", output_format="fits")         # "par" (default), "fits", "both" or "fits-reduced"
 data = ald.read_fits(".../hitran/CO/12C-16O__HITRAN2024.fits")
 data.header["MASS"], data.lines["nu"], data.T, data.Q, data.metadata
 ald.fits_to_par("in.fits", "out.par")            # .par from a FITS file
@@ -178,7 +178,7 @@ e_max = 100000.0     # [K] highest level energy kept
 temperatures = [10.0, 100.0, 1000.0, 10000.0]   # [K] rate grid (default: 23 values, 10-30000 K)
 
 [output]
-format = "par"       # "par" (.par/.pf/.kv), "fits" (one .fits file) or "both"
+format = "par"       # "par" (.par/.pf/.kv), "fits" (one .fits file), "both" or "fits-reduced" (.red.fits)
 
 [logging]
 verbose = false
@@ -192,6 +192,7 @@ verbose = false
                                                          .json
                                                          .kv
                                                          .fits       (--format fits/both)
+                                                         .red.fits   (--format fits-reduced: only what ProDiMo needs)
                                                          .def.json   (ExoMol only, original)
 ```
 

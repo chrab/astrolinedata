@@ -134,9 +134,10 @@ def cmd_download(args, cfg: Config) -> int:
         config=cfg,
     )
     for path in paths:
-        for ext in (".par", ".fits", ".dat"):
-            if path.with_suffix(ext).is_file():
-                print(path.with_suffix(ext))
+        for ext in (".par", ".fits", ".red.fits", ".dat"):
+            out = path.with_name(path.name.removesuffix(".json") + ext)
+            if out.is_file():
+                print(out)
     return 0
 
 
@@ -308,9 +309,9 @@ def cmd_to_fits(args, cfg: Config) -> int:
     failed = 0
     for path in args.files:
         if args.remove_par:  # to_fits checks before it deletes anything
-            print(api.to_fits(path, remove_par=True))
+            print(api.to_fits(path, remove_par=True, reduced=args.reduced))
             continue
-        fits_path = api.to_fits(path)
+        fits_path = api.to_fits(path, reduced=args.reduced)
         if args.check:
             result = api.check_fits(fits_path)
             print(f"{fits_path}: {result.summary()}")
@@ -429,7 +430,8 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--force", action="store_true", help="download again even if cached")
     s.add_argument(
         "--format", choices=OUTPUT_FORMATS, dest="output_format",
-        help="output format: par (.par/.pf/.kv), fits (one .fits file) or both; default from the config. "
+        help="output format: par (.par/.pf/.kv), fits (one .fits file), both, or fits-reduced (one .red.fits "
+             "file with only the line data ProDiMo needs); default from the config. "
              "Files of the other format from an earlier download are kept (format both)",
     )
     s.add_argument("--numin", type=float, metavar="CM-1", help="lowest wavenumber to keep [cm-1]")
@@ -518,6 +520,8 @@ def build_parser() -> argparse.ArgumentParser:
                         "only if the check (--check) passes")
     s.add_argument("--check", action="store_true",
                    help="check that the FITS file holds exactly the data of the .par and .pf files")
+    s.add_argument("--reduced", action="store_true",
+                   help="write the reduced layout <name>.red.fits (only the line data ProDiMo needs)")
     s.set_defaults(func=cmd_to_fits)
 
     s = sub.add_parser("from-fits", help="write .par/.pf/.kv/.json files from FITS files (reverse of to-fits)")
@@ -527,7 +531,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.set_defaults(func=cmd_from_fits)
 
     s = sub.add_parser("check-fits", help="check that FITS files hold exactly the data of their .par/.pf files")
-    s.add_argument("files", nargs="+", type=Path, help="FITS file of each line list")
+    s.add_argument("files", nargs="+", type=Path, help="FITS file (.fits or .red.fits) of each line list")
     s.add_argument("--par", type=Path, help=".par file to compare with (default: the one next to the FITS file)")
     s.add_argument("--pf", type=Path, help=".pf file to compare with (default: the one next to the FITS file)")
     s.set_defaults(func=cmd_check_fits)

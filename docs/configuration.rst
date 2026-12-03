@@ -50,7 +50,7 @@ Configuration file
    delay = 0.5        # [s] pause between two datafile downloads from a server
 
    [output]
-   format = "par"     # "par" (.par/.pf/.kv), "fits" (one .fits file) or "both"
+   format = "par"     # "par" (.par/.pf/.kv), "fits" (one .fits file), "both" or "fits-reduced"
 
    [logging]
    verbose = false

@@ -14,6 +14,7 @@ and CHIANTI is written as LAMDA-format ``.dat`` files: see :doc:`nlte`.
                                                             .kv
                                                             .json
                                                             .fits       (format "fits" or "both")
+                                                            .red.fits   (format "fits-reduced")
                                                             .def.json   (ExoMol only, original)
 
 One isotopologue per file. A wavenumber selection (``--numin``/``--numax``) adds the
@@ -34,9 +35,12 @@ upper limit); an intensity cutoff (``--smin``) adds ``__Smin<smin>``, e.g.
      - ``.fits``, ``.json``
    * - ``both``
      - ``.par``, ``.pf``, ``.kv``, ``.fits``, ``.json``
+   * - ``fits-reduced``
+     - ``.red.fits`` (only the line data ProDiMo needs, see below), ``.json``
 
-Files of the other format from an earlier download are not removed: they are written
-again from the same data, and the output format becomes ``both``. So ``--format fits``
+Files of another format from an earlier download are not removed: they are written
+again from the same data, and the output format becomes the combination (``both``, or
+e.g. ``par+fits-reduced``). So ``--format fits``
 after a ``.par`` download adds the ``.fits`` file and keeps the ``.par``, ``.pf`` and
 ``.kv`` files (and ``--format par`` after a FITS download keeps the ``.fits``). The
 directory always matches the ``files`` list in the ``.json``. To keep only the FITS file,
@@ -244,6 +248,18 @@ The values are exactly those of the ``.par`` file:
 the same arrays as :func:`~astrolinedata.formats.par.read_par`, and
 :func:`~astrolinedata.formats.fits.fits_to_par` writes a ``.par`` file again. The
 FITS file is about half the size of the ``.par`` file.
+
+Reduced FITS file
+-----------------
+
+``<name>.red.fits`` (format ``fits-reduced``, or ``astrolinedata to-fits --reduced``) has
+the same HDUs as the full FITS file, but ``LINES`` has only the columns that ProDiMo uses:
+``nu``, ``a``, ``elower``, the four quanta codes, ``gp`` and ``gpp``. A line takes 48
+instead of 85 bytes (OH, HITRAN2024: 2.8 instead of 4.8 MB). The PRIMARY keyword
+``ALDLAYOU`` is ``'reduced'`` (``'full'`` in the full file). The values are those of the
+full file; a reduced file cannot be converted back to ``.par``. In Fortran it is read with
+``ald_read_fits_red`` (:doc:`fortran`); in Python :func:`~astrolinedata.formats.fits.read_fits`
+returns only the reduced columns.
 
 Line lists that were downloaded as ``.par`` files are converted afterwards with
 ``astrolinedata to-fits <file.par>`` (Python: :func:`~astrolinedata.api.to_fits`); nothing

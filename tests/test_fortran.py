@@ -193,6 +193,69 @@ def test_fortran_fits_reader_matches_python(tmp_path, cfitsio_libdir):
     assert out["n"].strip() == "2"
 
 
+RED_DRIVER = """
+program test_red
+  use astrolinedata_reader
+  use astrolinedata_reader_fits
+  implicit none
+  type(ald_red_species) :: sp
+  type(ald_species) :: full
+  integer :: ierr, i
+  character(len=256) :: msg
+  call ald_read_fits_red(FILENAME, sp, ierr, msg)
+  if (ierr /= 0) then
+    print '(A)', 'ERROR '//trim(msg)
+    stop 1
+  end if
+  print '(A,I0)', 'n=', sp%lines%n
+  print '(A,I0,1X,I0)', 'ids=', sp%mol_id, sp%iso_id
+  print '(A,ES17.9)', 'nu2=', sp%lines%nu(2)
+  print '(A,ES17.9)', 'a1=', sp%lines%A(1)
+  print '(A,ES17.9)', 'elower1=', sp%lines%elower(1)
+  print '(A,2ES17.9)', 'g1=', sp%lines%gup(1), sp%lines%glow(1)
+  print '(A,I0,1X,I0)', 'tables=', size(sp%lines%qn_global), size(sp%lines%qn_local)
+  do i = 1, sp%lines%n
+    print '(A,I0,3A)', 'gu', i, '=[', ald_red_global_upper(sp%lines, i), ']'
+    print '(A,I0,3A)', 'gl', i, '=[', ald_red_global_lower(sp%lines, i), ']'
+    print '(A,I0,3A)', 'lu', i, '=[', ald_red_local_upper(sp%lines, i), ']'
+    print '(A,I0,3A)', 'll', i, '=[', ald_red_local_lower(sp%lines, i), ']'
+  end do
+  print '(A,I0)', 'npf=', sp%pf%n
+  print '(A,A)', 'iso=', trim(sp%isotopologue)
+  call ald_read_fits(FILENAME, full, ierr, msg)
+  print '(A,I0)', 'full_ierr=', ierr
+end program test_red
+"""
+
+
+@pytest.mark.fortran
+@pytest.mark.parametrize("name", ["species.red.fits", "species.fits"])
+def test_fortran_reduced_fits_reader(tmp_path, cfitsio_libdir, name):
+    """ald_read_fits_red reads .red.fits and the reduced columns of a full .fits file."""
+    pytest.importorskip("astropy")
+    from astrolinedata.formats.fits import write_fits
+
+    _write_species(tmp_path)
+    par = tmp_path / "species.par"
+    par.write_text(par.read_text().replace("99A", "991"))
+    write_fits(tmp_path / name, par, [5.0, 10.0, 15.0], [2.0, 4.0, 8.0], META, reduced=name.endswith(".red.fits"))
+    write_fortran_module(tmp_path)
+    (tmp_path / "driver.f90").write_text(RED_DRIVER.replace("FILENAME", f"'{name}'"))
+    libdir = str(cfitsio_libdir)
+    out = _run(tmp_path, [MODULE_FILE, FITS_MODULE_FILE, "driver.f90"],
+               [f"-L{libdir}", "-lcfitsio", f"-Wl,-rpath,{libdir}"])
+    assert out["n"] == "2" and out["ids"] == "99 1"
+    assert float(out["nu2"]) == pytest.approx(2143.271)
+    assert float(out["a1"]) == 0.5 and float(out["elower1"]) == 100.0
+    assert [float(v) for v in out["g1"].split()] == [3.0, 1.0]
+    assert out["tables"] == "3 3"  # global: "1", "0", blank; local: three distinct strings
+    assert out["gu1"] == out["gu2"] == "[" + "1".rjust(15) + "]"
+    assert out["gl1"] == "[" + "0".rjust(15) + "]" and out["gl2"] == "[" + " " * 15 + "]"
+    assert out["lu1"] == "[     R  3e     ]" and out["ll2"] == "[" + "P 12".rjust(15) + "]"
+    assert out["npf"] == "3" and out["iso"] == "12C-16O"
+    assert out["full_ierr"] == ("4" if name.endswith(".red.fits") else "0")  # ald_read_fits refuses .red.fits
+
+
 HELPER_DRIVER = """
 program test_helpers
   use astrolinedata_reader

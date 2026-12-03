@@ -175,7 +175,10 @@ success, otherwise ``errmsg`` (optional) holds the reason.
    * - ``ald_read_fits(filename, sp, ierr, errmsg)``
      - read a ``.fits`` file: header keywords, ``LINES`` (quanta decoded through
        ``QN_GLOBAL``/``QN_LOCAL``), ``PARTFUNC`` (1 cannot open, 2 CFITSIO error,
-       3 quanta code outside its table)
+       3 quanta code outside its table, 4 reduced file)
+   * - ``ald_read_fits_red(filename, sp, ierr, errmsg)``
+     - read the reduced line data of a ``.red.fits`` file (or the reduced columns of a
+       full ``.fits`` file) into an ``ald_red_species`` (see :ref:`fortran-reduced`)
    * - ``ald_pf_interp(pf, T, inrange)``
      - Q(T) by linear interpolation; outside the grid the end value, and ``inrange``
        (optional) is ``.false.``; no extrapolation
@@ -190,6 +193,33 @@ success, otherwise ``errmsg`` (optional) holds the reason.
 
 For the same data, the text and the FITS reader give identical contents of
 ``ald_species``.
+
+.. _fortran-reduced:
+
+Reduced FITS files
+------------------
+
+``<name>.red.fits`` (output format ``fits-reduced``) has only the line data ProDiMo
+uses. ``ald_read_fits_red`` reads it into ``ald_red_species``: the header fields of
+``ald_species`` plus ``mol_id`` and ``iso_id``, the partition function ``pf``, and
+``lines`` of type ``ald_red_linelist``:
+
+.. code-block:: fortran
+
+   type(ald_red_species) :: red
+   call ald_read_fits_red("out/hitran/CO/12C-16O__HITRAN2024.red.fits", red, ierr, msg)
+   do i = 1, red%lines%n
+     ! red%lines%nu(i), %A(i), %elower(i), %gup(i), %glow(i)
+     print *, ald_red_global_upper(red%lines, i), ald_red_local_upper(red%lines, i)
+   end do
+   q = ald_pf_interp(red%pf, 1500.0_ald_dp)
+
+The quanta are stored as codes (``global_upper``, ``global_lower``, ``local_upper``,
+``local_lower``: rows of the lookup tables ``qn_global`` and ``qn_local``), which needs
+much less memory than four 15-character strings per line. ``ald_red_global_upper``,
+``ald_red_global_lower``, ``ald_red_local_upper`` and ``ald_red_local_lower`` return the
+strings of line ``i`` (V′, V″, Q′, Q″). ``ald_read_fits_red`` also reads a full ``.fits``
+file (only these columns); ``ald_read_fits`` refuses a reduced file (``ierr = 4``).
 
 .. _fortran-whole-lines:
 

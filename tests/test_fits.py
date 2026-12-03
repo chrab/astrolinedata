@@ -422,3 +422,69 @@ def test_cli_check_fits_and_from_fits(tmp_path, data_dir, capsys):
     assert "--overwrite" in capsys.readouterr().err
     assert main(["from-fits", str(fits_path), "--overwrite"]) == 0
     assert main(["check-fits", str(fits_path)]) == 0
+
+
+# ------------------------------------------------------------------- reduced layout (.red.fits)
+def test_reduced_layout(data_dir, tmp_path):
+    from astrolinedata.formats.fits import REDUCED_COLUMN_NAMES, check_fits
+
+    par = data_dir / "hitran_h2o_iso2_sample.par"
+    write_fits(tmp_path / "x.fits", par, [5.0], [1.0], _meta())
+    write_fits(tmp_path / "x.red.fits", par, [5.0], [1.0], _meta(), reduced=True)
+    with astropy_fits.open(tmp_path / "x.red.fits", checksum=True) as hdul:
+        hdul.verify("exception")
+        assert [h.name for h in hdul] == ["PRIMARY", "LINES", "QN_GLOBAL", "QN_LOCAL", "PARTFUNC", "METADATA"]
+        assert [c.name for c in hdul["LINES"].columns] == list(REDUCED_COLUMN_NAMES)
+        assert hdul["LINES"].header["NAXIS1"] == 48 and hdul[0].header["ALDLAYOU"] == "reduced"
+    full, red = read_fits(tmp_path / "x.fits"), read_fits(tmp_path / "x.red.fits")
+    assert (full.layout, red.layout) == ("full", "reduced")
+    assert list(red.lines) == ["molec_id", "local_iso_id", *REDUCED_COLUMN_NAMES]
+    for name in red.lines:  # the same values as in the full file
+        assert list(red.lines[name]) == list(full.lines[name]), name
+    assert red.header["NLINES"] == full.header["NLINES"] and list(red.T) == list(full.T)
+    assert (tmp_path / "x.red.fits").stat().st_size <= (tmp_path / "x.fits").stat().st_size
+    with pytest.raises(ValueError, match="reduced FITS file"):
+        fits_to_par(tmp_path / "x.red.fits", tmp_path / "back.par")
+    result = check_fits(tmp_path / "x.red.fits", par)
+    assert result.ok and result.reduced and result.summary().startswith("same values:")
+    # a changed value is found
+    lines = par.read_text().splitlines(keepends=True)
+    changed = tmp_path / "changed.par"
+    changed.write_text("".join([lines[0][:25] + "9.999E-01" + lines[0][34:]] + lines[1:]))
+    assert check_fits(tmp_path / "x.red.fits", changed).differing_columns == {"a": 1}
+
+
+def test_files_without_layout_keyword_are_full(data_dir, tmp_path):
+    write_fits(tmp_path / "x.fits", data_dir / "hitran_h2o_iso2_sample.par", [5.0], [1.0], _meta())
+    with astropy_fits.open(tmp_path / "x.fits", mode="update") as hdul:
+        del hdul[0].header["ALDLAYOU"]
+    assert read_fits(tmp_path / "x.fits", checksum=False).layout == "full"
+
+
+def test_format_name():
+    from astrolinedata.backends.base import format_name
+
+    assert format_name(["par", "pf", "kv"]) == "par"
+    assert format_name(["par", "pf", "kv", "fits"]) == "both"
+    assert format_name(["red.fits"]) == "fits-reduced"
+    assert format_name(["par", "pf", "kv", "red.fits"]) == "par+fits-reduced"
+    assert format_name(["par", "pf", "kv", "fits", "red.fits"]) == "both+fits-reduced"
+    assert format_name(["fits", "red.fits"]) == "fits+fits-reduced"
+
+
+def test_to_fits_reduced(tmp_path, data_dir):
+    import json
+
+    import astrolinedata as ald
+
+    stem = _par_set(tmp_path, data_dir)
+    red = ald.to_fits(stem.with_suffix(".par"), reduced=True, check=True)
+    assert red.name == "28Si-16O__TEST.red.fits"
+    meta = json.loads(stem.with_suffix(".json").read_text())
+    assert meta["output_format"] == "par+fits-reduced" and meta["files"]["red.fits"] == red.name
+    assert ald.check_fits(red).ok  # the .red.fits path is used as given
+    with pytest.raises(ValueError, match="reduced FITS file"):
+        ald.from_fits(red)
+    ald.to_fits(stem.with_suffix(".par"), reduced=True, remove_par=True)
+    meta = json.loads(stem.with_suffix(".json").read_text())
+    assert meta["output_format"] == "fits-reduced" and set(meta["files"]) == {"def", "red.fits", "json"}

@@ -9,6 +9,14 @@
 !>             into the same 15-character strings as in the .par file
 !>   PARTFUNC  binary table -> partition function
 !>
+!> Reduced files (<name>.red.fits, keyword ALDLAYOU = 'reduced') hold only the line
+!> data ProDiMo uses; read them with ald_read_fits_red into an ald_red_species
+!> (ald_read_fits refuses them). ald_read_fits_red also reads full files (only the
+!> reduced columns):
+!>   type(ald_red_species) :: red
+!>   call ald_read_fits_red("path/to/12C-16O__HITRAN2024.red.fits", red, ierr, msg)
+!>   ! red%lines%nu(i), red%lines%A(i), ald_red_global_upper(red%lines, i), red%pf
+!>
 !> Needs CFITSIO (link with -lcfitsio) and astrolinedata_reader.f90.
 !>
 !> Usage:
@@ -27,7 +35,8 @@
 module astrolinedata_reader_fits
   use, intrinsic :: ieee_arithmetic, only: ieee_is_nan
   use astrolinedata_reader, only: ald_dp, ald_species, ald_linelist, ald_partfunc, &
-                                  ald_quanta_len, ald_ncodes, ald_allocate_lines
+                                  ald_quanta_len, ald_ncodes, ald_allocate_lines, &
+                                  ald_red_species, ald_red_linelist
   implicit none
   private
 
@@ -36,7 +45,7 @@ module astrolinedata_reader_fits
   integer, parameter :: key_missing = 202     !< CFITSIO status: keyword does not exist
   integer, parameter :: bad_code = 1001       !< own status: quanta code outside its lookup table
 
-  public :: ald_read_fits
+  public :: ald_read_fits, ald_read_fits_red
 
 contains
 
@@ -86,12 +95,14 @@ contains
     end if
   end subroutine key_int
 
-  !> String keyword; an undefined value gives ''.
-  subroutine key_str(unit, key, val, status)
+  !> String keyword; an undefined value gives ''. With missing_ok, a keyword that does
+  !> not exist (files written by older versions) also gives '' instead of an error.
+  subroutine key_str(unit, key, val, status, missing_ok)
     integer, intent(in) :: unit
     character(len=*), intent(in) :: key
     character(len=*), intent(out) :: val
     integer, intent(inout) :: status
+    logical, intent(in), optional :: missing_ok
     character(len=80) :: comment
     val = ''
     if (status /= 0) return
@@ -99,6 +110,12 @@ contains
     if (status == value_undefined) then
       status = 0
       val = ''
+    else if (status == key_missing .and. present(missing_ok)) then
+      if (missing_ok) then
+        status = 0
+        val = ''
+        call ftcmsg()
+      end if
     end if
   end subroutine key_str
 
@@ -266,17 +283,15 @@ contains
     call read_column(unit, 'Q', n, pf%Q, status)
   end subroutine read_partfunc
 
-  !> Read an astrolinedata FITS file (header keywords, LINES and PARTFUNC).
-  subroutine ald_read_fits(filename, sp, ierr, errmsg)
+  !> Open a FITS file read-only; on failure ierr = 1, the message is set and the unit is
+  !> freed.
+  subroutine open_fits(filename, unit, ierr, errmsg)
     character(len=*), intent(in) :: filename
-    type(ald_species), intent(out) :: sp
-    integer, intent(out) :: ierr
+    integer, intent(out) :: unit, ierr
     character(len=*), intent(out), optional :: errmsg
-    integer :: unit, status, close_status, blocksize, mol_id, iso_id
+    integer :: status, close_status, blocksize
     character(len=30) :: text
-
     ierr = 0
-    call set_msg(errmsg, '')
     status = 0
     call ftgiou(unit, status)
     call ftopen(unit, filename, 0, blocksize, status)
@@ -285,6 +300,52 @@ contains
       ierr = 1
       call set_msg(errmsg, 'cannot open '//trim(filename)//': '//trim(text))
       close_status = 0
+      call ftfiou(unit, close_status)
+    end if
+  end subroutine open_fits
+
+  !> CFITSIO status -> ierr (2 = CFITSIO error, 3 = bad quanta code) and message; close the file.
+  subroutine finish(unit, filename, status, ierr, errmsg)
+    integer, intent(in) :: unit, status
+    character(len=*), intent(in) :: filename
+    integer, intent(inout) :: ierr
+    character(len=*), intent(out), optional :: errmsg
+    integer :: close_status
+    character(len=30) :: text
+    if (status == bad_code) then
+      ierr = 3
+      call set_msg(errmsg, trim(filename)//': quanta code outside its QN_GLOBAL/QN_LOCAL table')
+    else if (status /= 0) then
+      call ftgerr(status, text)
+      ierr = 2
+      call set_msg(errmsg, trim(filename)//': '//trim(text))
+    end if
+    close_status = 0
+    call ftclos(unit, close_status)
+    call ftfiou(unit, close_status)
+  end subroutine finish
+
+  !> Read an astrolinedata FITS file (header keywords, LINES and PARTFUNC).
+  !> ierr: 0 = ok, 1 = cannot open, 2 = CFITSIO error, 3 = bad quanta code,
+  !> 4 = reduced file (use ald_read_fits_red).
+  subroutine ald_read_fits(filename, sp, ierr, errmsg)
+    character(len=*), intent(in) :: filename
+    type(ald_species), intent(out) :: sp
+    integer, intent(out) :: ierr
+    character(len=*), intent(out), optional :: errmsg
+    integer :: unit, status, close_status, mol_id, iso_id
+    character(len=16) :: layout
+
+    call set_msg(errmsg, '')
+    call open_fits(filename, unit, ierr, errmsg)
+    if (ierr /= 0) return
+    status = 0
+    call key_str(unit, 'ALDLAYOU', layout, status, missing_ok=.true.)
+    if (status == 0 .and. trim(layout) == 'reduced') then
+      ierr = 4
+      call set_msg(errmsg, trim(filename)//': reduced FITS file (not all .par fields); read it with ald_read_fits_red')
+      close_status = 0
+      call ftclos(unit, close_status)
       call ftfiou(unit, close_status)
       return
     end if
@@ -303,18 +364,70 @@ contains
     call key_int(unit, 'ISO_ID', iso_id, status)
     call read_lines(unit, sp%lines, mol_id, iso_id, status)
     call read_partfunc(unit, sp%pf, status)
-
-    if (status == bad_code) then
-      ierr = 3
-      call set_msg(errmsg, trim(filename)//': quanta code outside its QN_GLOBAL/QN_LOCAL table')
-    else if (status /= 0) then
-      call ftgerr(status, text)
-      ierr = 2
-      call set_msg(errmsg, trim(filename)//': '//trim(text))
-    end if
-    close_status = 0
-    call ftclos(unit, close_status)
-    call ftfiou(unit, close_status)
+    call finish(unit, filename, status, ierr, errmsg)
   end subroutine ald_read_fits
+
+  !> LINES columns of the reduced layout (also present in full files)
+  subroutine read_red_lines(unit, lines, status)
+    integer, intent(in) :: unit
+    type(ald_red_linelist), intent(out) :: lines
+    integer, intent(inout) :: status
+    integer :: n
+
+    n = 0
+    call ftmnhd(unit, binary_tbl, 'LINES', 0, status)
+    call ftgnrw(unit, n, status)
+    if (status /= 0) return
+    lines%n = n
+    allocate(lines%nu(n), lines%A(n), lines%elower(n), lines%gup(n), lines%glow(n))
+    allocate(lines%global_upper(n), lines%global_lower(n), lines%local_upper(n), lines%local_lower(n))
+    call read_column(unit, 'nu', n, lines%nu, status)
+    call read_column(unit, 'a', n, lines%A, status)
+    call read_column(unit, 'elower', n, lines%elower, status)
+    call read_column(unit, 'gp', n, lines%gup, status)
+    call read_column(unit, 'gpp', n, lines%glow, status)
+    call read_int_column(unit, 'global_upper_quanta', n, 0, lines%global_upper, status)
+    call read_int_column(unit, 'global_lower_quanta', n, 0, lines%global_lower, status)
+    call read_int_column(unit, 'local_upper_quanta', n, 0, lines%local_upper, status)
+    call read_int_column(unit, 'local_lower_quanta', n, 0, lines%local_lower, status)
+    call read_lookup(unit, 'QN_GLOBAL', lines%qn_global, status)
+    call read_lookup(unit, 'QN_LOCAL', lines%qn_local, status)
+    if (status /= 0) return
+    if (any(lines%global_upper < 1 .or. lines%global_upper > size(lines%qn_global)) .or. &
+        any(lines%global_lower < 1 .or. lines%global_lower > size(lines%qn_global)) .or. &
+        any(lines%local_upper < 1 .or. lines%local_upper > size(lines%qn_local)) .or. &
+        any(lines%local_lower < 1 .or. lines%local_lower > size(lines%qn_local))) status = bad_code
+  end subroutine read_red_lines
+
+  !> Read the reduced line data of an astrolinedata FITS file (<name>.red.fits, or the
+  !> reduced columns of a full <name>.fits) into an ald_red_species.
+  !> ierr: 0 = ok, 1 = cannot open, 2 = CFITSIO error, 3 = bad quanta code.
+  subroutine ald_read_fits_red(filename, sp, ierr, errmsg)
+    character(len=*), intent(in) :: filename
+    type(ald_red_species), intent(out) :: sp
+    integer, intent(out) :: ierr
+    character(len=*), intent(out), optional :: errmsg
+    integer :: unit, status
+
+    call set_msg(errmsg, '')
+    call open_fits(filename, unit, ierr, errmsg)
+    if (ierr /= 0) return
+    status = 0
+    call key_str(unit, 'DATABASE', sp%database, status)
+    call key_str(unit, 'DATASET', sp%dataset, status)
+    call key_str(unit, 'MOLECULE', sp%molecule, status)
+    call key_str(unit, 'ISOTOPOL', sp%isotopologue, status)
+    call key_int(unit, 'MOLEC_ID', sp%mol_id, status)
+    call key_int(unit, 'ISO_ID', sp%iso_id, status)
+    call key_real(unit, 'MASS', sp%mass, status)
+    call key_real(unit, 'ABUNDANC', sp%abundance, status)
+    call key_real(unit, 'G_I', sp%g_i, status)
+    call key_log(unit, 'ABUNSCAL', sp%abundance_scaled, status)
+    call key_real(unit, 'WLMIN', sp%wl_min, status, missing_ok=.true.)
+    call key_real(unit, 'WLMAX', sp%wl_max, status, missing_ok=.true.)
+    call read_red_lines(unit, sp%lines, status)
+    call read_partfunc(unit, sp%pf, status)
+    call finish(unit, filename, status, ierr, errmsg)
+  end subroutine ald_read_fits_red
 
 end module astrolinedata_reader_fits

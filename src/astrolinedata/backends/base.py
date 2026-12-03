@@ -172,12 +172,42 @@ def tabulated_pf_on_grid(
     return temps, [float(v) for v in np.interp(temps, t_native, np.asarray(q_native, dtype=float))]
 
 
-#: Data files written per output format (``Config.output_format``: ``"par"``, ``"fits"``
-#: or ``"both"``), as file extensions. The ``.json`` metadata is always written in
-#: addition. ``par``: line list, partition function and ``key = value`` metadata;
-#: ``fits``: one FITS file per isotopologue.
-FORMAT_FILES = {"par": ("par", "pf", "kv"), "fits": ("fits",), "both": ("par", "pf", "kv", "fits")}
-_DATA_FILES = ("par", "pf", "kv", "fits")
+#: Data files written per output format (``Config.output_format``: ``"par"``, ``"fits"``,
+#: ``"both"`` or ``"fits-reduced"``), as file extensions. The ``.json`` metadata is always
+#: written in addition. ``par``: line list, partition function and ``key = value``
+#: metadata; ``fits``: one FITS file per isotopologue; ``fits-reduced``: one FITS file with
+#: only the LINES columns ProDiMo needs (``<name>.red.fits``).
+FORMAT_FILES = {
+    "par": ("par", "pf", "kv"),
+    "fits": ("fits",),
+    "both": ("par", "pf", "kv", "fits"),
+    "fits-reduced": ("red.fits",),
+}
+_DATA_FILES = ("par", "pf", "kv", "fits", "red.fits")
+#: The file groups that a format is made of; the first file of a group is its data file.
+_FORMAT_GROUPS = {"par": ("par", "pf", "kv"), "fits": ("fits",), "fits-reduced": ("red.fits",)}
+
+
+def format_name(files) -> str:
+    """Name of the output format of a set of data files.
+
+    Parameters
+    ----------
+    files : iterable of str
+        File extensions (``"par"``, ``"pf"``, ``"kv"``, ``"fits"``, ``"red.fits"``).
+
+    Returns
+    -------
+    str
+        A name of :data:`FORMAT_FILES`, or several joined by ``+`` for combinations
+        that have no name of their own, e.g. ``"par+fits-reduced"``,
+        ``"both+fits-reduced"``; ``""`` if no group is complete.
+    """
+    present = set(files)
+    parts = [group for group, exts in _FORMAT_GROUPS.items() if set(exts) <= present]
+    if "par" in parts and "fits" in parts:
+        parts = ["both"] + [p for p in parts if p not in ("par", "fits")]
+    return "+".join(parts)
 
 
 class DatasetChoiceError(NotFoundError):
@@ -377,7 +407,8 @@ class Backend(ABC):
         Returns
         -------
         dict of str to pathlib.Path
-            Path per extension (``"par"``, ``"pf"``, ``"json"``, ``"kv"``, ``"fits"``):
+            Path per extension (``"par"``, ``"pf"``, ``"json"``, ``"kv"``, ``"fits"``,
+            ``"red.fits"``):
             ``<output_dir>/<molecule_dir>/<iso_slug>__<dataset>.<ext>``, where
             ``molecule_dir`` is the molecule with charges written as ``_p``/``_m``.
             Nothing is created; which files are written depends on the output format
@@ -385,11 +416,11 @@ class Backend(ABC):
         """
         name = iso.name + selection_suffix(nu_range, smin)
         directory = self.output_dir / iso.molecule_dir
-        return {ext: directory / f"{name}.{ext}" for ext in ("par", "pf", "json", "kv", "fits")}
+        return {ext: directory / f"{name}.{ext}" for ext in ("par", "pf", "json", "kv", "fits", "red.fits")}
 
     @staticmethod
     def _existing_outputs(paths: dict[str, Path]) -> frozenset[str]:
-        """Data files (``par``, ``pf``, ``kv``, ``fits``) that exist before a conversion.
+        """Data files (``par``, ``pf``, ``kv``, ``fits``, ``red.fits``) that exist before a conversion.
 
         Backends call this before they write the ``.par`` file and pass the result to
         :meth:`_write_outputs`, so that files of an earlier download are kept.
@@ -422,28 +453,31 @@ class Backend(ABC):
         files not in the format (the intermediate ``.par``/``.pf`` for ``fits``), then
         writes the ``.json`` and returns its path.
 
-        Files of the other format that existed before the conversion (``existing``) are
+        Files of another format that existed before the conversion (``existing``) are
         not deleted: they are written again from the same data, and the output format
-        becomes ``both``. So ``--format fits`` after a ``.par`` download (or ``--format
-        par`` after a FITS download) adds the new file and keeps the old one.
+        becomes the combination (:func:`format_name`, e.g. ``both`` or
+        ``par+fits-reduced``). So ``--format fits`` after a ``.par`` download (or
+        ``--format par`` after a FITS download) adds the new file and keeps the old one.
         """
-        fmt = self.config.output_format
-        other = {"fits": {"par", "pf"}, "par": {"fits"}}.get(fmt, set())
-        if other & existing:
-            logger.info("keeping the existing %s files of an earlier download (output format both)",
-                        "/".join(f".{ext}" for ext in sorted(other & existing)))
-            fmt = "both"
-        keep = FORMAT_FILES[fmt]
+        keep = set(FORMAT_FILES[self.config.output_format])
+        for exts in _FORMAT_GROUPS.values():
+            if exts[0] in existing and not set(exts) <= keep:
+                logger.info("keeping the existing .%s of an earlier download", exts[0])
+                keep |= set(exts)
+        fmt = format_name(keep)
         meta["output_format"] = fmt
         meta["files"] = {
-            **{ext: paths[ext].name for ext in ("par", "pf", "json", "kv", "fits") if ext in keep or ext == "json"},
+            **{ext: paths[ext].name for ext in (*_DATA_FILES, "json") if ext in keep or ext == "json"},
             **meta.get("files", {}),
         }
-        if "fits" in keep:
+        if "fits" in keep or "red.fits" in keep:
             from ..formats.fits import FITS_FORMAT_VERSION, write_fits
 
             meta["fits_format_version"] = FITS_FORMAT_VERSION
-            write_fits(paths["fits"], paths["par"], temperatures, q_values, meta)
+            if "fits" in keep:
+                write_fits(paths["fits"], paths["par"], temperatures, q_values, meta)
+            if "red.fits" in keep:
+                write_fits(paths["red.fits"], paths["par"], temperatures, q_values, meta, reduced=True)
         if "kv" in keep:
             write_kv(paths["kv"], meta)
         for ext in _DATA_FILES:
@@ -678,7 +712,7 @@ class Backend(ABC):
         ImportError
             If FITS output is configured for a line list and astropy is not installed.
         """
-        if self.kind == "lines" and "fits" in FORMAT_FILES[self.config.output_format]:
+        if self.kind == "lines" and any(ext.endswith("fits") for ext in FORMAT_FILES[self.config.output_format]):
             from ..formats.fits import _require_astropy
 
             _require_astropy()  # fail before a long download/conversion

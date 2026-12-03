@@ -18,7 +18,7 @@ All high-level functions are available directly from the package (they are defin
    ald.download("SiO", "28Si-16O", dataset="EBJT")
    ald.download("CO", "13C-16O", database="hitran")
    ald.download("CO", all_isotopologues=True)
-   ald.download("CO", output_format="fits")         # "par" (default), "fits" or "both"
+   ald.download("CO", output_format="fits")         # "par" (default), "fits", "both" or "fits-reduced"
    ald.download("CH3", "12C-1H3", numin=0, numax=2000, allow_large=True)  # only 0-2000 cm-1
    ald.download("CH3", "12C-1H3", numax=200, smin=1e-28, allow_large=True)  # and S(296 K) >= 1e-28
    ald.download("CO", database="lamda")             # NLTE data (LAMDA, EMAA): see nlte

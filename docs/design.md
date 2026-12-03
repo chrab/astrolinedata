@@ -136,16 +136,24 @@ Examples (leading blanks omitted): MgH/XAB global `X2SIGMA+  8` (state, v), loca
 | `par` (**default**) | `.par`, `.pf`, `.kv`, `.json` |
 | `fits` | `.fits`, `.json` |
 | `both` | all of the above |
+| `fits-reduced` | `.red.fits` (reduced FITS layout, see below), `.json` |
 
 The backends always produce the `.par` and `.pf` first (HITRAN records and PyExoCross
 `.par` unchanged). The FITS writer converts them afterwards, then the files not
 requested are deleted (the intermediate `.par`/`.pf` of a `fits` download). Files of the
 other format that existed before the conversion are kept and written again, and the output
-format becomes `both` (changed 2026-12-03; before, they were deleted). So the directory
+format becomes the combination, e.g. `both` or `par+fits-reduced` (changed 2026-12-03;
+before, they were deleted). So the directory
 always matches the `files` entry of the `.json`. The `.json`
 is always written: the library listing and the update check read it.
 
 ### FITS format
+
+(Reduced layout, `<isotopologue>__<dataset>.red.fits`, output format `fits-reduced`,
+added 2026-12-03: the same HDUs, but `LINES` has only `nu`, `a`, `elower`, the four quanta
+codes, `gp` and `gpp`, the fields that ProDiMo's `read_hitran` uses; 48 instead of 85 bytes
+per line. `ALDLAYOU = 'reduced'`. Fortran: `ald_read_fits_red` into `ald_red_species`,
+which keeps the quanta as codes plus the two lookup tables.)
 
 One FITS file per isotopologue, `<isotopologue>__<dataset>.fits`, uncompressed.
 **There is one layout for all databases:** every HDU, column and keyword is always
@@ -160,6 +168,7 @@ that into -1 (numbers), `''` (strings) or `.false.`.
 | `ORIGIN` | `'astrolinedata'` | | |
 | `ALDVERS` | astrolinedata version | `'0.1.0'` | |
 | `ALDFORM` | FITS layout version (currently 1) | `1` | `1` |
+| `ALDLAYOU` | `'full'`, or `'reduced'` for `<name>.red.fits` (missing in files before 2026-12-03: full) | `'full'` | `'full'` |
 | `DATE` | creation date (UTC) | | |
 | `DATABASE` | database | `'hitran'` | `'exomol'` |
 | `DATASET` | dataset / line list | `'HITRAN2024'` | `'EBJT'` |

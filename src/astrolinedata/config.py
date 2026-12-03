@@ -43,7 +43,7 @@ Unknown sections or keys in a file are an error. Example file::
     delay = 0.5           # pause between two datafile downloads from a server [s]
 
     [output]
-    format = "par"        # "par", "fits" or "both"
+    format = "par"        # "par", "fits", "both" or "fits-reduced"
 
     [logging]
     verbose = false
@@ -86,9 +86,10 @@ DEFAULT_CHIANTI_TEMPERATURES = (
 #: (the HITRAN ``q<N>.txt`` files).
 Q_SOURCES = ("hapi", "qfile")
 #: Allowed values of ``[output] format``: ``"par"`` = ``.par`` + ``.pf`` + ``.kv``,
-#: ``"fits"`` = one ``.fits`` file, ``"both"`` = all of them. The ``.json`` metadata file is
+#: ``"fits"`` = one ``.fits`` file, ``"both"`` = all of them, ``"fits-reduced"`` = one
+#: ``.red.fits`` file with only the line data ProDiMo needs. The ``.json`` metadata file is
 #: always written.
-OUTPUT_FORMATS = ("par", "fits", "both")
+OUTPUT_FORMATS = ("par", "fits", "both", "fits-reduced")
 
 # TOML section/key -> Config attribute
 _KEYS = {

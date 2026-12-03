@@ -47,6 +47,13 @@ written as ``<name>.part`` and renamed when it is complete.
 **Checksums.** Every HDU has ``CHECKSUM`` and ``DATASUM`` (FITS checksum convention),
 computed by this module while writing. :func:`read_fits` lets astropy verify them.
 
+**Reduced layout** (``write_fits(..., reduced=True)``, files ``<name>.red.fits``, output
+format ``fits-reduced``): the same HDUs, but LINES has only the columns that ProDiMo uses
+(:data:`REDUCED_LINE_COLUMNS`: ``nu``, ``a``, ``elower``, the four quanta codes, ``gp``,
+``gpp``), so a line takes 48 instead of 85 bytes. The PRIMARY keyword ``ALDLAYOU`` is
+``'reduced'`` (``'full'`` otherwise; files without it are full). A reduced file cannot be
+converted back to a ``.par`` file.
+
 **Reading.** :func:`read_fits` returns a :class:`FitsData` whose ``lines`` have the
 same keys and types as :func:`~astrolinedata.formats.par.read_par` gives for the
 ``.par`` file (float32 columns hold the ``.par`` value rounded to float32);
@@ -161,6 +168,14 @@ LINE_COLUMNS: tuple[FitsColumn, ...] = (
     FitsColumn("gp", "E", ">f4"),
     FitsColumn("gpp", "E", ">f4"),
 )
+#: The LINES columns of the reduced layout: those that ProDiMo uses (wavenumber, Einstein
+#: A, lower-state energy, quanta, statistical weights), in the order of :data:`LINE_COLUMNS`.
+REDUCED_COLUMN_NAMES = ("nu", "a", "elower", "global_upper_quanta", "global_lower_quanta",
+                        "local_upper_quanta", "local_lower_quanta", "gp", "gpp")
+#: Columns of the LINES table of the reduced layout (``ALDLAYOU = 'reduced'``).
+#:
+#: :meta hide-value:
+REDUCED_LINE_COLUMNS: tuple[FitsColumn, ...] = tuple(c for c in LINE_COLUMNS if c.name in REDUCED_COLUMN_NAMES)
 #: Columns of the PARTFUNC table, temperature [K] and partition function Q(T).
 #:
 #: :meta hide-value:
@@ -174,6 +189,8 @@ QUANTA_COLUMN = FitsColumn("quanta", f"{QUANTA_WIDTH}A", f"S{QUANTA_WIDTH}", kin
 #:
 #: :meta hide-value:
 LINE_DTYPE = np.dtype([c.numpy_field for c in LINE_COLUMNS])
+#: numpy structured dtype of one LINES row of the reduced layout.
+REDUCED_LINE_DTYPE = np.dtype([c.numpy_field for c in REDUCED_LINE_COLUMNS])
 #: numpy structured dtype of one PARTFUNC row as stored in the file.
 PF_DTYPE = np.dtype([c.numpy_field for c in PF_COLUMNS])
 _SLICES = {name: (a, b) for name, a, b in PAR_FIELDS}
@@ -185,6 +202,7 @@ PRIMARY_KEYWORDS: tuple[tuple[str, str], ...] = (
     ("ORIGIN", "written by astrolinedata"),
     ("ALDVERS", "astrolinedata version"),
     ("ALDFORM", "astrolinedata FITS layout version"),
+    ("ALDLAYOU", "full or reduced (fewer LINES columns)"),
     ("DATE", "creation date (UTC)"),
     ("DATABASE", "source database"),
     ("DATASET", "dataset / line list name"),
@@ -402,14 +420,24 @@ def _codes(buf: np.ndarray, name: str, path: Path, first_line: int) -> np.ndarra
     return np.where(blank, BLANK_CODE, value).astype(np.uint8)
 
 
-def _records(buf: np.ndarray, path: Path, first_line: int, lookups: dict[str, _Lookup]) -> np.ndarray:
-    """Convert a chunk of .par lines to LINES table rows (blank numeric -> NaN)."""
-    rec = np.empty(len(buf), dtype=LINE_DTYPE)
+def _records(
+    buf: np.ndarray,
+    path: Path,
+    first_line: int,
+    lookups: dict[str, _Lookup],
+    columns: Sequence[FitsColumn] = LINE_COLUMNS,
+) -> np.ndarray:
+    """Convert a chunk of .par lines to LINES table rows (blank numeric -> NaN).
+
+    ``columns`` is :data:`LINE_COLUMNS` or :data:`REDUCED_LINE_COLUMNS`; both contain the
+    four quanta columns.
+    """
+    rec = np.empty(len(buf), dtype=np.dtype([c.numpy_field for c in columns]))
     for kind in ("global", "local"):
         upper = _text_field(buf, f"{kind}_upper_quanta")
         lower = _text_field(buf, f"{kind}_lower_quanta")
         rec[f"{kind}_upper_quanta"], rec[f"{kind}_lower_quanta"] = lookups[kind].encode(upper, lower)
-    for col in LINE_COLUMNS:
+    for col in columns:
         if col.kind == "quanta":
             continue
         if col.kind in ("ierr", "iref"):
@@ -527,8 +555,10 @@ def _set(header, key: str, value, comment: str) -> None:
     header[key] = (value, comment)
 
 
-def _primary_header(meta: dict, stats: FitsStats | None, mol_iso: tuple, temps: Sequence[float]):
-    """PRIMARY header from the metadata dict, line statistics, (M, I) and the T grid."""
+def _primary_header(
+    meta: dict, stats: FitsStats | None, mol_iso: tuple, temps: Sequence[float], layout: str = "full"
+):
+    """PRIMARY header from the metadata dict, line statistics, (M, I), the T grid and the layout."""
     fits = _require_astropy()
     ids = meta.get("hitran_ids") or {}
     pf = meta.get("partition_function") or {}
@@ -537,6 +567,7 @@ def _primary_header(meta: dict, stats: FitsStats | None, mol_iso: tuple, temps: 
         "ORIGIN": "astrolinedata",
         "ALDVERS": meta.get("astrolinedata_version"),
         "ALDFORM": FITS_FORMAT_VERSION,
+        "ALDLAYOU": layout,
         "DATE": meta.get("created"),
         "DATABASE": meta.get("database"),
         "DATASET": meta.get("dataset"),
@@ -656,6 +687,7 @@ def write_fits(
     meta: dict,
     *,
     chunk_lines: int = CHUNK_LINES,
+    reduced: bool = False,
 ) -> FitsStats:
     """Write the FITS file of one isotopologue from its ``.par`` file, Q(T) and metadata.
 
@@ -687,6 +719,9 @@ def write_fits(
     chunk_lines : int, optional
         Number of ``.par`` lines converted at a time (keyword-only). The file does not
         depend on it.
+    reduced : bool, optional
+        Write the reduced layout: LINES with only :data:`REDUCED_LINE_COLUMNS`
+        (keyword-only; the file name, ``<name>.red.fits``, is chosen by the caller).
 
     Returns
     -------
@@ -714,16 +749,19 @@ def write_fits(
     layout = _par_layout(par_path)
     tmp = path.with_name(path.name + ".part")
     stats = FitsStats()
+    columns = REDUCED_LINE_COLUMNS if reduced else LINE_COLUMNS
+    layout_name = "reduced" if reduced else "full"
+    row_bytes = (REDUCED_LINE_DTYPE if reduced else LINE_DTYPE).itemsize
     try:
         with open(tmp, "wb") as fh:
-            primary = _HduSlot(fh, _primary_header(meta, None, (None, None), temperatures))
-            lines_header = _table_header("LINES", LINE_COLUMNS, LINE_DTYPE.itemsize, layout.n_lines)
+            primary = _HduSlot(fh, _primary_header(meta, None, (None, None), temperatures, layout_name))
+            lines_header = _table_header("LINES", columns, row_bytes, layout.n_lines)
             lines_slot = _HduSlot(fh, lines_header)
             datasum = _Sum32()
             lookups = {"global": _Lookup(), "local": _Lookup()}
             first = 1
             for buf in _par_chunks(par_path, layout, chunk_lines):
-                rec = _records(buf, par_path, first, lookups)
+                rec = _records(buf, par_path, first, lookups, columns)
                 stats.update(buf, rec)
                 data = rec.tobytes()
                 datasum.update(data)
@@ -756,7 +794,7 @@ def write_fits(
 
             lines_slot.finalize(fh, lines_header, datasum.total)
             mol_iso = stats.molecule_ids(par_path)
-            primary.finalize(fh, _primary_header(meta, stats, mol_iso, temperatures), 0)
+            primary.finalize(fh, _primary_header(meta, stats, mol_iso, temperatures, layout_name), 0)
         tmp.replace(path)
     finally:
         tmp.unlink(missing_ok=True)
@@ -788,6 +826,8 @@ class FitsData:
     quanta_tables : dict of str to numpy.ndarray
         ``'QN_GLOBAL'`` and ``'QN_LOCAL'`` -> object array of the quanta strings,
         padded to 15 characters; code ``i`` is element ``i - 1``.
+    layout : str
+        ``'full'`` or ``'reduced'`` (keyword ``ALDLAYOU``; ``'full'`` if missing).
     """
 
     header: dict  # PRIMARY keywords (undefined values are None)
@@ -797,6 +837,7 @@ class FitsData:
     pf_header: dict
     metadata: dict
     quanta_tables: dict  # "QN_GLOBAL"/"QN_LOCAL" -> strings; code i is element i-1
+    layout: str = "full"
 
 
 def _header_dict(header, keys) -> dict:
@@ -823,7 +864,8 @@ def read_fits(path: str | os.PathLike, *, checksum: bool = True) -> FitsData:
     mapping).
 
     ``FitsData.lines`` has the same keys and types as
-    :func:`~astrolinedata.formats.par.read_par`:
+    :func:`~astrolinedata.formats.par.read_par` (for a reduced file only ``molec_id``,
+    ``local_iso_id`` and the fields of :data:`REDUCED_COLUMN_NAMES`):
 
     - ``molec_id``, ``local_iso_id``: int arrays filled from the PRIMARY keywords
       ``MOLEC_ID`` and ``ISO_ID`` (-1 if undefined);
@@ -867,6 +909,8 @@ def read_fits(path: str | os.PathLike, *, checksum: bool = True) -> FitsData:
     fits = _require_astropy()
     with fits.open(path, checksum=checksum, memmap=False) as hdul:
         header = _header_dict(hdul[0].header, PRIMARY_KEYWORDS)
+        layout = header["ALDLAYOU"] or "full"
+        columns = REDUCED_LINE_COLUMNS if layout == "reduced" else LINE_COLUMNS
         # raw rows as stored (text as padded bytes): much faster than astropy's str columns
         table = hdul["LINES"].data.view(np.ndarray)
         n = hdul["LINES"].header["NAXIS2"]
@@ -878,7 +922,7 @@ def read_fits(path: str | os.PathLike, *, checksum: bool = True) -> FitsData:
         for ext in ("QN_GLOBAL", "QN_LOCAL"):
             raw_text = hdul[ext].data.view(np.ndarray)["quanta"].astype(f"U{QUANTA_WIDTH}")
             tables[ext] = np.char.ljust(raw_text, QUANTA_WIDTH).astype(object)
-        for col in LINE_COLUMNS:
+        for col in columns:
             if col.kind == "quanta":
                 lines[col.name] = tables[QUANTA_TABLES[col.name]][table[col.name].astype(np.int64) - 1]
             elif col.kind in ("ierr", "iref"):
@@ -889,14 +933,14 @@ def read_fits(path: str | os.PathLike, *, checksum: bool = True) -> FitsData:
                 lines[col.name] = text.astype(object)
             else:
                 lines[col.name] = np.asarray(table[col.name], dtype=np.float64)
-        lines = {name: lines[name] for name, _, _ in PAR_FIELDS}
+        lines = {name: lines[name] for name, _, _ in PAR_FIELDS if name in lines}
         pf = hdul["PARTFUNC"]
         T = np.asarray(pf.data["T"], dtype=np.float64)
         Q = np.asarray(pf.data["Q"], dtype=np.float64)
         pf_header = _header_dict(pf.header, PF_KEYWORDS)
         raw = hdul["METADATA"].data["JSON"][0]
         metadata = json.loads(raw.decode("ascii") if isinstance(raw, bytes) else str(raw))
-    return FitsData(header, lines, T, Q, pf_header, metadata, tables)
+    return FitsData(header, lines, T, Q, pf_header, metadata, tables, layout)
 
 
 def fits_to_par(fits_path: str | os.PathLike, par_path: str | os.PathLike) -> int:
@@ -927,9 +971,12 @@ def fits_to_par(fits_path: str | os.PathLike, par_path: str | os.PathLike) -> in
     ImportError
         If astropy is not installed.
     ValueError
-        If a value does not fit into its ``.par`` field.
+        If a value does not fit into its ``.par`` field, or the file has the reduced
+        layout (not all ``.par`` fields).
     """
     data = read_fits(fits_path)
+    if data.layout == "reduced":
+        raise ValueError(f"{fits_path}: a reduced FITS file has not all .par fields; it cannot be written as .par")
     names = [name for name, _, _ in PAR_FIELDS]
     columns = [data.lines[name] for name in names]
     n = 0
@@ -967,6 +1014,9 @@ class FitsCheck:
     pf_same : bool or None
         Q(T) of the FITS file equals the ``.pf`` file (temperatures and values); None
         if no ``.pf`` file was given.
+    reduced : bool
+        The FITS file has the reduced layout: only its columns were compared (float32
+        columns at float32 precision), ``par_identical`` is always False.
     """
 
     n_lines_par: int
@@ -976,6 +1026,7 @@ class FitsCheck:
     n_lines_reformatted: int = 0
     differing_columns: dict[str, int] = field(default_factory=dict)
     pf_same: bool | None = None
+    reduced: bool = False
 
     @property
     def ok(self) -> bool:
@@ -985,6 +1036,8 @@ class FitsCheck:
     def summary(self) -> str:
         """One line describing the result."""
         pf = {None: "", True: "; Q(T) equal", False: "; Q(T) differs"}[self.pf_same]
+        if self.ok and self.reduced:
+            return f"same values: {self.n_lines_fits} lines, the {len(REDUCED_COLUMN_NAMES)} columns of the reduced layout{pf}"
         if self.ok and self.par_identical:
             return f"identical: {self.n_lines_fits} lines, .par byte for byte{pf}"
         if self.ok:
@@ -1009,6 +1062,10 @@ def check_fits(
     so float32 storage does not count as a difference as long as the ``.par`` text comes
     back). Q(T) is compared value by value. The whole line list is read into memory.
 
+    A reduced file (``ALDLAYOU = 'reduced'``) cannot give the ``.par`` back: its columns
+    (:data:`REDUCED_COLUMN_NAMES`, and M/I) are compared with the values of the ``.par``
+    file instead, float32 columns at float32 precision.
+
     Parameters
     ----------
     fits_path : str or os.PathLike
@@ -1028,6 +1085,13 @@ def check_fits(
     ImportError
         If astropy is not installed.
     """
+    data = read_fits(fits_path)
+    pf_same = None
+    if pf_path is not None:
+        t, q = read_pf(pf_path)
+        pf_same = bool(np.array_equal(t, data.T) and np.array_equal(q, data.Q))
+    if data.layout == "reduced":
+        return _check_reduced(data, read_par(par_path), pf_same)
     with tempfile.TemporaryDirectory() as tmp:
         back = Path(tmp) / "from_fits.par"
         n_fits = fits_to_par(fits_path, back)
@@ -1046,11 +1110,26 @@ def check_fits(
             same = not columns
             with open(par_path, encoding="ascii") as fa, open(back, encoding="ascii") as fb:
                 reformatted = sum(1 for la, lb in zip(fa, fb) if la.rstrip("\r\n") != lb.rstrip("\r\n"))
-        if pf_path is None:
-            pf_same = None
-        else:
-            data = read_fits(fits_path)
-            t, q = read_pf(pf_path)
-            pf_same = bool(np.array_equal(t, data.T) and np.array_equal(q, data.Q))
     return FitsCheck(n_lines_par=n_par, n_lines_fits=n_fits, par_identical=identical, same_values=same,
                      n_lines_reformatted=reformatted if same else 0, differing_columns=columns, pf_same=pf_same)
+
+
+def _check_reduced(data: FitsData, orig: dict[str, np.ndarray], pf_same: bool | None) -> FitsCheck:
+    """Compare the columns of a reduced FITS file with the values of the ``.par`` file."""
+    n_par, n_fits = len(orig["nu"]), len(data.lines["nu"])
+    columns: dict[str, int] = {}
+    if n_par == n_fits:
+        float32 = {c.name for c in REDUCED_LINE_COLUMNS if c.dtype == ">f4"}
+        for name in ("molec_id", "local_iso_id", *REDUCED_COLUMN_NAMES):
+            a, b = orig[name], data.lines[name]
+            if a.dtype.kind == "f":
+                if name in float32:
+                    a = a.astype(np.float32).astype(np.float64)
+                equal = (a == b) | (np.isnan(a) & np.isnan(b))
+            else:
+                equal = a == b
+            if not equal.all():
+                columns[name] = int((~equal).sum())
+    same = n_par == n_fits and not columns
+    return FitsCheck(n_lines_par=n_par, n_lines_fits=n_fits, par_identical=False, same_values=same,
+                     differing_columns=columns, pf_same=pf_same, reduced=True)

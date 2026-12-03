@@ -28,6 +28,13 @@
 !>   sel  = ald_select_lines(sp%lines, sp%lines%nu < 3000.0_ald_dp)  ! filter by mask
 !>   sel  = ald_select_lines(sp%lines, ald_sort_index(sp%lines%nu))  ! sort (or pick by index)
 !>
+!> Reduced line lists (from <name>.red.fits, read with ald_read_fits_red of the module
+!> astrolinedata_reader_fits): type ald_red_species with only the line data ProDiMo
+!> uses (nu, A, E'', g', g'' and the quanta). The quanta are kept as codes into two
+!> lookup tables, which saves memory; the strings are
+!>   ald_red_global_upper(sp%lines, i)  (V'),  ald_red_global_lower(sp%lines, i)  (V'')
+!>   ald_red_local_upper(sp%lines, i)   (Q'),  ald_red_local_lower(sp%lines, i)   (Q'')
+!>
 !> Fortran 2008. Distributed with astrolinedata (MIT license).
 module astrolinedata_reader
   use, intrinsic :: iso_fortran_env, only: real64
@@ -102,8 +109,44 @@ module astrolinedata_reader
     type(ald_partfunc) :: pf
   end type ald_species
 
+  !> Reduced line list: the line data ProDiMo uses, one array per field. The quanta are
+  !> codes (1-based rows) into qn_global (V', V'') and qn_local (Q', Q'').
+  type, public :: ald_red_linelist
+    integer :: n = 0
+    real(ald_dp), allocatable :: nu(:)       !< wavenumber [cm-1]
+    real(ald_dp), allocatable :: A(:)        !< Einstein A coefficient [s-1]
+    real(ald_dp), allocatable :: elower(:)   !< lower-state energy [cm-1]
+    real(ald_dp), allocatable :: gup(:)      !< upper-state statistical weight g'
+    real(ald_dp), allocatable :: glow(:)     !< lower-state statistical weight g''
+    integer, allocatable :: global_upper(:)  !< row of qn_global: V' (vibronic, upper)
+    integer, allocatable :: global_lower(:)  !< row of qn_global: V'' (vibronic, lower)
+    integer, allocatable :: local_upper(:)   !< row of qn_local: Q' (rotational, upper)
+    integer, allocatable :: local_lower(:)   !< row of qn_local: Q'' (rotational, lower)
+    character(len=ald_quanta_len), allocatable :: qn_global(:)  !< distinct V strings
+    character(len=ald_quanta_len), allocatable :: qn_local(:)   !< distinct Q strings
+  end type ald_red_linelist
+
+  !> One isotopologue with a reduced line list (from <name>.red.fits or <name>.fits)
+  type, public :: ald_red_species
+    character(len=str_len) :: database = ''
+    character(len=str_len) :: dataset = ''
+    character(len=str_len) :: molecule = ''
+    character(len=str_len) :: isotopologue = ''
+    integer :: mol_id = -1                    !< HITRAN molecule id M (99 = dummy for ExoMol); -1 = unknown
+    integer :: iso_id = -1                    !< HITRAN local isotopologue id I; -1 = unknown
+    real(ald_dp) :: mass = -1.0_ald_dp        !< molar mass [g/mol]; -1 = unknown
+    real(ald_dp) :: abundance = -1.0_ald_dp   !< natural abundance; -1 = unknown
+    real(ald_dp) :: g_i = -1.0_ald_dp         !< nuclear-spin degeneracy; -1 = unknown
+    logical :: abundance_scaled = .false.     !< .true. if the HITRAN intensities include the abundance
+    real(ald_dp) :: wl_min = -1.0_ald_dp      !< smallest wavelength of the lines [micron]; -1 = unknown
+    real(ald_dp) :: wl_max = -1.0_ald_dp      !< largest wavelength of the lines [micron]; -1 = unknown
+    type(ald_red_linelist) :: lines
+    type(ald_partfunc) :: pf
+  end type ald_red_species
+
   public :: ald_read_par, ald_read_pf, ald_read_kv, ald_read_species, ald_pf_interp
   public :: ald_allocate_lines, ald_get_line, ald_select_lines, ald_sort_index
+  public :: ald_red_global_upper, ald_red_global_lower, ald_red_local_upper, ald_red_local_lower
 
   !> New line list with the lines selected by an index array or a mask
   interface ald_select_lines
@@ -512,5 +555,37 @@ contains
     end if
     if (present(inrange)) inrange = ok
   end function ald_pf_interp
+
+  !> V' of line i of a reduced line list (15-character string as in the .par file)
+  pure function ald_red_global_upper(lines, i) result(q)
+    type(ald_red_linelist), intent(in) :: lines
+    integer, intent(in) :: i
+    character(len=ald_quanta_len) :: q
+    q = lines%qn_global(lines%global_upper(i))
+  end function ald_red_global_upper
+
+  !> V'' of line i of a reduced line list
+  pure function ald_red_global_lower(lines, i) result(q)
+    type(ald_red_linelist), intent(in) :: lines
+    integer, intent(in) :: i
+    character(len=ald_quanta_len) :: q
+    q = lines%qn_global(lines%global_lower(i))
+  end function ald_red_global_lower
+
+  !> Q' of line i of a reduced line list
+  pure function ald_red_local_upper(lines, i) result(q)
+    type(ald_red_linelist), intent(in) :: lines
+    integer, intent(in) :: i
+    character(len=ald_quanta_len) :: q
+    q = lines%qn_local(lines%local_upper(i))
+  end function ald_red_local_upper
+
+  !> Q'' of line i of a reduced line list
+  pure function ald_red_local_lower(lines, i) result(q)
+    type(ald_red_linelist), intent(in) :: lines
+    integer, intent(in) :: i
+    character(len=ald_quanta_len) :: q
+    q = lines%qn_local(lines%local_lower(i))
+  end function ald_red_local_lower
 
 end module astrolinedata_reader

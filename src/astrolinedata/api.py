@@ -900,11 +900,50 @@ def clear_cache(databases: str | list[str] | None = None, *, config: Config | No
 
 
 
-#: Extensions of the files of one converted line list that :func:`to_fits` accepts.
-_LINE_FILE_SUFFIXES = (".par", ".pf", ".json", ".kv")
+#: Extensions of the files of one converted line list, longest first (``.red.fits``
+#: before ``.fits``), as :func:`_line_files` strips them.
+_LINE_FILE_SUFFIXES = (".red.fits", ".fits", ".par", ".pf", ".json", ".kv")
+#: The file kinds of one converted line list (keys of :func:`_line_files`).
+_LINE_FILE_KINDS = ("par", "pf", "json", "kv", "fits", "red.fits")
 
 
-def to_fits(path: str | os.PathLike, *, remove_par: bool = False, check: bool = False) -> Path:
+def _line_files(path: str | os.PathLike) -> dict[str, Path]:
+    """Paths of the files of one line list, from one of them or their common name.
+
+    Parameters
+    ----------
+    path : str or os.PathLike
+        ``<name>.par``, ``.pf``, ``.json``, ``.kv``, ``.fits``, ``.red.fits`` or ``<name>``.
+
+    Returns
+    -------
+    dict of str to pathlib.Path
+        Path per kind of :data:`_LINE_FILE_KINDS`.
+    """
+    p = Path(path)
+    name = p.name
+    for suffix in _LINE_FILE_SUFFIXES:
+        if name.endswith(suffix):
+            name = name[: -len(suffix)]
+            break
+    return {ext: p.with_name(f"{name}.{ext}") for ext in _LINE_FILE_KINDS}
+
+
+def _set_files(meta: dict, paths: dict[str, Path], present: set[str]) -> None:
+    """Set ``output_format`` and ``files`` of the metadata to the data files ``present``."""
+    from .backends.base import format_name
+
+    meta["output_format"] = format_name(present)
+    meta["files"] = {
+        **{k: v for k, v in meta.get("files", {}).items() if k not in _LINE_FILE_KINDS},
+        **{ext: paths[ext].name for ext in _LINE_FILE_KINDS if ext in present and ext != "json"},
+        "json": paths["json"].name,
+    }
+
+
+def to_fits(
+    path: str | os.PathLike, *, remove_par: bool = False, check: bool = False, reduced: bool = False
+) -> Path:
     """Convert the ``.par``/``.pf``/``.json`` files of one line list to its FITS file.
 
     For line lists that were downloaded as ``.par`` (the default output format): the
@@ -919,12 +958,15 @@ def to_fits(path: str | os.PathLike, *, remove_par: bool = False, check: bool = 
         One of the files (``.par``, ``.pf``, ``.json``, ``.kv``) or their common name
         without extension, e.g. ``out/hitran/OH/16O-1H__HITRAN2024.par``.
     remove_par : bool, optional
-        Delete the ``.par``, ``.pf`` and ``.kv`` files after the conversion (output
-        format ``fits``). Default: keep them (output format ``both``). The FITS file is
-        checked first (as with ``check``); nothing is deleted if the check fails.
+        Delete the ``.par``, ``.pf`` and ``.kv`` files after the conversion. Default:
+        keep them. The FITS file is checked first (as with ``check``); nothing is
+        deleted if the check fails.
     check : bool, optional
         Check that the FITS file holds exactly the data of the ``.par`` and ``.pf``
         files (:func:`check_fits`; reads the whole line list into memory).
+    reduced : bool, optional
+        Write the reduced layout (``<name>.red.fits``, only the line data ProDiMo needs,
+        see :mod:`astrolinedata.formats.fits`) instead of the full one.
 
     Returns
     -------
@@ -944,55 +986,42 @@ def to_fits(path: str | os.PathLike, *, remove_par: bool = False, check: bool = 
 
     See Also
     --------
-    from_fits : The reverse conversion.
+    from_fits : The reverse conversion (full layout only).
     check_fits : The check.
     """
-    from .backends.base import FORMAT_FILES
     from .formats.fits import FITS_FORMAT_VERSION, write_fits
     from .formats.pf import read_pf
     from .metadata import read_metadata, write_metadata
 
-    p = Path(path)
-    stem = p.with_suffix("") if p.suffix in _LINE_FILE_SUFFIXES else p
-    files = {ext: stem.with_name(f"{stem.name}.{ext}") for ext in ("par", "pf", "json", "kv", "fits")}
+    files = _line_files(path)
+    target = "red.fits" if reduced else "fits"
     meta = read_metadata(files["json"]) if files["json"].is_file() else None
     if meta is not None and meta.get("kind") == "nlte":
         raise ValueError(f"{files['json'].name}: NLTE data (LAMDA .dat) have no FITS format")
     missing = [files[ext].name for ext in ("par", "pf", "json") if not files[ext].is_file()]
     if missing:
         raise FileNotFoundError(f"to_fits needs the .par, .pf and .json files of one line list; missing in "
-                                f"{stem.parent}: {', '.join(missing)}")
-    fmt = "fits" if remove_par else "both"
-    keep = FORMAT_FILES[fmt]
-    meta["output_format"] = fmt
-    meta["files"] = {
-        **{k: v for k, v in meta.get("files", {}).items() if k not in ("par", "pf", "kv", "fits")},
-        **{ext: files[ext].name for ext in keep},
-        "json": files["json"].name,
-    }
+                                f"{files['par'].parent}: {', '.join(missing)}")
+    present = {ext for ext in ("par", "pf", "kv", "fits", "red.fits") if files[ext].is_file()} | {target}
+    if remove_par:
+        present -= {"par", "pf", "kv"}
+    _set_files(meta, files, present)
     meta["fits_format_version"] = FITS_FORMAT_VERSION
     temperatures, q_values = read_pf(files["pf"])
-    stats = write_fits(files["fits"], files["par"], temperatures, q_values, meta)
+    stats = write_fits(files[target], files["par"], temperatures, q_values, meta, reduced=reduced)
     if check or remove_par:
         from .formats.fits import check_fits as _check
 
-        result = _check(files["fits"], files["par"], files["pf"])
-        logger.info("%s: %s", files["fits"].name, result.summary())
+        result = _check(files[target], files["par"], files["pf"])
+        logger.info("%s: %s", files[target].name, result.summary())
         if not result.ok:
-            raise ValueError(f"{files['fits']}: {result.summary()}; the .par files are kept")
+            raise ValueError(f"{files[target]}: {result.summary()}; the .par files are kept")
     if remove_par:
         for ext in ("par", "pf", "kv"):
             files[ext].unlink(missing_ok=True)
     write_metadata(files["json"], meta)
-    logger.info("wrote %s (%d lines)", files["fits"], stats.n_lines)
-    return files["fits"]
-
-
-def _line_files(path: str | os.PathLike) -> dict[str, Path]:
-    """Paths of the files of one line list (``par``, ``pf``, ``json``, ``kv``, ``fits``)."""
-    p = Path(path)
-    stem = p.with_suffix("") if p.suffix in (*_LINE_FILE_SUFFIXES, ".fits") else p
-    return {ext: stem.with_name(f"{stem.name}.{ext}") for ext in ("par", "pf", "json", "kv", "fits")}
+    logger.info("wrote %s (%d lines)", files[target], stats.n_lines)
+    return files[target]
 
 
 def from_fits(path: str | os.PathLike, *, outdir: str | os.PathLike | None = None, overwrite: bool = False) -> Path:
@@ -1001,8 +1030,9 @@ def from_fits(path: str | os.PathLike, *, outdir: str | os.PathLike | None = Non
     The reverse of :func:`to_fits`: the line list is written in the HITRAN layout
     (:func:`~astrolinedata.formats.fits.fits_to_par`), Q(T) with the standard ``.pf``
     format, the ``.kv`` and ``.json`` from the metadata stored in the FITS file. In the
-    directory of the FITS file the ``.json`` gets the output format ``both``; in
-    another directory (``outdir``) the files form a line list of output format ``par``.
+    directory of the FITS file the ``.json`` lists the FITS files there too (output
+    format e.g. ``both``); in another directory (``outdir``) the files form a line list
+    of output format ``par``. Only the full layout can be converted back.
 
     Parameters
     ----------
@@ -1024,6 +1054,8 @@ def from_fits(path: str | os.PathLike, *, outdir: str | os.PathLike | None = Non
         If the FITS file does not exist.
     FileExistsError
         If a ``.par``, ``.pf`` or ``.kv`` file exists and ``overwrite`` is False.
+    ValueError
+        If the FITS file has the reduced layout (not all ``.par`` fields).
     ImportError
         If astropy is not installed (extra ``fits``).
 
@@ -1031,32 +1063,29 @@ def from_fits(path: str | os.PathLike, *, outdir: str | os.PathLike | None = Non
     --------
     check_fits : Compare a FITS file with the ``.par``/``.pf`` it was made from.
     """
-    from .backends.base import FORMAT_FILES
     from .formats.fits import fits_to_par, read_fits
     from .formats.pf import write_pf
     from .metadata import write_kv, write_metadata
 
     src = _line_files(path)
-    if not src["fits"].is_file():
-        raise FileNotFoundError(f"{src['fits']} not found")
-    directory = Path(outdir) if outdir is not None else src["fits"].parent
+    fits_path = Path(path) if str(path).endswith(".fits") else src["fits"]
+    if not fits_path.is_file():
+        raise FileNotFoundError(f"{fits_path} not found")
+    data = read_fits(fits_path)
+    if data.layout == "reduced":
+        raise ValueError(f"{fits_path}: a reduced FITS file has not all .par fields; use the full .fits file")
+    directory = Path(outdir) if outdir is not None else fits_path.parent
     out = {ext: directory / p.name for ext, p in src.items()}
     existing = [out[ext].name for ext in ("par", "pf", "kv") if out[ext].exists()]
     if existing and not overwrite:
         raise FileExistsError(f"{directory}: {', '.join(existing)} exist (use overwrite=True / --overwrite)")
     directory.mkdir(parents=True, exist_ok=True)
-    data = read_fits(src["fits"])
     meta = dict(data.metadata)
-    fmt = "both" if directory.resolve() == src["fits"].parent.resolve() else "par"
-    meta["output_format"] = fmt
-    meta["files"] = {
-        **{k: v for k, v in meta.get("files", {}).items() if k not in ("par", "pf", "kv", "fits")},
-        **{ext: out[ext].name for ext in FORMAT_FILES[fmt]},
-        "json": out["json"].name,
-    }
-    if fmt == "par":
+    present = {"par", "pf", "kv"} | {ext for ext in ("fits", "red.fits") if out[ext].is_file()}
+    _set_files(meta, out, present)
+    if not present & {"fits", "red.fits"}:
         meta.pop("fits_format_version", None)
-    n = fits_to_par(src["fits"], out["par"])
+    n = fits_to_par(fits_path, out["par"])
     write_pf(out["pf"], data.T, data.Q)
     write_kv(out["kv"], meta)
     write_metadata(out["json"], meta)
@@ -1071,12 +1100,14 @@ def check_fits(
 
     See :func:`astrolinedata.formats.fits.check_fits`: the line list of the FITS file is
     written as a ``.par`` file and compared with the original, byte for byte and value
-    by value; Q(T) value by value.
+    by value; Q(T) value by value. A reduced file (``.red.fits``) is compared column by
+    column.
 
     Parameters
     ----------
     path : str or os.PathLike
-        The FITS file (or the name of the line list without extension).
+        The FITS file (``.fits`` or ``.red.fits``; or the name of the line list without
+        extension, then the ``.fits`` file).
     par, pf : str or os.PathLike or None, optional
         The ``.par`` and ``.pf`` files to compare with. Default: those next to the FITS
         file, with the same name (``.pf`` only if it exists).
@@ -1096,12 +1127,13 @@ def check_fits(
     from .formats.fits import check_fits as _check
 
     files = _line_files(path)
+    fits_path = Path(path) if str(path).endswith(".fits") else files["fits"]
     par_path = Path(par) if par is not None else files["par"]
     pf_path = Path(pf) if pf is not None else (files["pf"] if files["pf"].is_file() else None)
-    for f in (files["fits"], par_path):
+    for f in (fits_path, par_path):
         if not f.is_file():
             raise FileNotFoundError(f"{f} not found")
-    return _check(files["fits"], par_path, pf_path)
+    return _check(fits_path, par_path, pf_path)
 
 __all__ = [
     "backend",
