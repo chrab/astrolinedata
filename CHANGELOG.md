@@ -1,0 +1,43 @@
+# Changelog
+
+## Unreleased
+
+- Feature: CDMS backend: levels and lines as LAMDA files (no collision data).
+- Feature: Output format `fits-reduced` (`.red.fits`, only the line data ProDiMo needs);
+  Fortran reader `ald_read_fits_red`.
+- Feature: `to-fits`, `from-fits` and `check-fits` for downloaded line lists.
+- Feature: Isotopologues as formulas with mass numbers (`13CO`, `H13CO+`, `HDO`).
+- Feature: CHIANTI backend: atoms and ions from a local CHIANTI database as LAMDA files;
+  `--numax` sets the level limit.
+- Feature: LAMDA and EMAA backends for NLTE data, with spin-isomer and `--dataset all`
+  selection.
+- Feature: `download --all` for the NLTE databases.
+- Feature: `compare` and `add-partner` for LAMDA files.
+- Feature: Wavenumber range and intensity cutoff (`--numin`, `--numax`, `--smin`).
+- Feature: Wavelength range of the lines in all output formats.
+- Feature: Pause between downloads from the same server (`[network] delay`, 0.5 s).
+- Feature: Fortran helpers for whole lines (`ald_get_line`, `ald_select_lines`,
+  `ald_sort_index`).
+- Change: `--format fits` keeps the `.par`/`.pf`/`.kv` files of an earlier download.
+- Change: LAMDA files are read and written with pylamda.
+- Change: ExoMol partition functions from the dataset's `.pf` file; downloads above
+  1 million transitions need `--allow-large`.
+- Change: The update check says per database what it checked.
+- Change: Development with pixi and hatchling instead of Poetry.
+- Bugfix: LAMDA pages linked without quotes were missing (C2H, C2S, CH2).
+- Bugfix: False ExoMol recommendation report with several recommended datasets.
+- Bugfix: `--all-isos` skips isotopologues that cannot be resolved, and selects datasets
+  without spin isomer correctly.
+- Bugfix: Update checks report unreachable HITRAN, LAMDA and EMAA pages instead of
+  using cached copies.
+- Bugfix: NLTE downloads no longer need astropy when FITS output is configured.
+- Bugfix: `hitran_style_formula` for charges of 2 and more.
+- Bugfix: Fortran reader reads a blank isotopologue code as 1.
+- Bugfix: Fortran 2008 `error stop` in the reader usage examples.
+- Bugfix: `beautifulsoup4` dependency of PyExoCross.
+- Docs: Sphinx documentation and logo.
+
+## 0.1.0 (2026-11-14)
+
+- Feature: Download and conversion of HITRAN and ExoMol line lists and partition
+  functions to `.par`, `.pf`, `.kv` and `.json`; FITS output; Fortran readers.
