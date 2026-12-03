@@ -35,8 +35,12 @@ upper limit); an intensity cutoff (``--smin``) adds ``__Smin<smin>``, e.g.
    * - ``both``
      - ``.par``, ``.pf``, ``.kv``, ``.fits``, ``.json``
 
-Files of the other formats left over from an earlier download are removed, so the
-directory always matches the ``files`` list in the ``.json``.
+Files of the other format from an earlier download are not removed: they are written
+again from the same data, and the output format becomes ``both``. So ``--format fits``
+after a ``.par`` download adds the ``.fits`` file and keeps the ``.par``, ``.pf`` and
+``.kv`` files (and ``--format par`` after a FITS download keeps the ``.fits``). The
+directory always matches the ``files`` list in the ``.json``. To keep only the FITS file,
+use ``astrolinedata to-fits --remove-par``.
 
 Conventions
 -----------

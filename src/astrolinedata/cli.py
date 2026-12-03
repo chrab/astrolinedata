@@ -429,7 +429,8 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--force", action="store_true", help="download again even if cached")
     s.add_argument(
         "--format", choices=OUTPUT_FORMATS, dest="output_format",
-        help="output format: par (.par/.pf/.kv), fits (one .fits file) or both; default from the config",
+        help="output format: par (.par/.pf/.kv), fits (one .fits file) or both; default from the config. "
+             "Files of the other format from an earlier download are kept (format both)",
     )
     s.add_argument("--numin", type=float, metavar="CM-1", help="lowest wavenumber to keep [cm-1]")
     s.add_argument(

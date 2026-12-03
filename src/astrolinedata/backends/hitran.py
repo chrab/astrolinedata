@@ -629,6 +629,7 @@ class HitranBackend(Backend):
         dl = json.loads(info_path.read_text(encoding="utf-8")) if info_path.is_file() else {}
 
         paths = self.output_paths(iso, nu_range, smin)
+        existing = self._existing_outputs(paths)
         paths["par"].parent.mkdir(parents=True, exist_ok=True)
         if nu_range is None and smin is None:
             shutil.copyfile(raw, paths["par"])
@@ -672,7 +673,7 @@ class HitranBackend(Backend):
                 + ([reference("Kochanov2016")] if pf_info["source"].startswith("HAPI") else []),
             }
         )
-        json_path = self._write_outputs(paths, meta, temps, q)
+        json_path = self._write_outputs(paths, meta, temps, q, existing)
         logger.info("HITRAN %s: wrote %s (%s)", iso.iso_slug, json_path.with_suffix(""), meta["output_format"])
         return json_path
 

@@ -139,8 +139,10 @@ Examples (leading blanks omitted): MgH/XAB global `X2SIGMA+  8` (state, v), loca
 
 The backends always produce the `.par` and `.pf` first (HITRAN records and PyExoCross
 `.par` unchanged). The FITS writer converts them afterwards, then the files not
-requested are deleted. Files of another format left over from an earlier conversion are
-removed, so the directory always matches the `files` entry of the `.json`. The `.json`
+requested are deleted (the intermediate `.par`/`.pf` of a `fits` download). Files of the
+other format that existed before the conversion are kept and written again, and the output
+format becomes `both` (changed 2026-12-03; before, they were deleted). So the directory
+always matches the `files` entry of the `.json`. The `.json`
 is always written: the library listing and the update check read it.
 
 ### FITS format

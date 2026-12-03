@@ -258,10 +258,21 @@ def test_output_formats(seeded_cache):
     be.convert(iso)
     assert existing() == [".fits", ".json", ".kv", ".par", ".pf"]
 
-    seeded_cache.output_format = "par"  # the stale .fits is removed
+    seeded_cache.output_format = "par"  # the existing .fits is kept (and written again)
     meta = json.loads(be.convert(iso).read_text())
-    assert existing() == [".json", ".kv", ".par", ".pf"]
-    assert set(meta["files"]) == {"par", "pf", "json", "kv"}
+    assert existing() == [".fits", ".json", ".kv", ".par", ".pf"]
+    assert meta["output_format"] == "both" and set(meta["files"]) == {"par", "pf", "json", "kv", "fits"}
+
+    # .par download first, then --format fits: the .par files stay, the .fits is added
+    for f in stem.parent.iterdir():
+        f.unlink()
+    seeded_cache.output_format = "par"
+    meta = json.loads(be.convert(iso).read_text())
+    assert existing() == [".json", ".kv", ".par", ".pf"] and meta["output_format"] == "par"
+    seeded_cache.output_format = "fits"
+    meta = json.loads(be.convert(iso).read_text())
+    assert existing() == [".fits", ".json", ".kv", ".par", ".pf"]
+    assert meta["output_format"] == "both" and read_fits(stem.with_suffix(".fits")).metadata == meta
 
 
 def test_check_updates_page_not_readable(seeded_cache, monkeypatch):

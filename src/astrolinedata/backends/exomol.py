@@ -1176,6 +1176,7 @@ class ExomolBackend(Backend):
             raise RuntimeError(f"PyExoCross did not write {src_par} (log: {log})")
 
         paths = self.output_paths(iso, nu_range, smin)
+        existing = self._existing_outputs(paths)
         paths["par"].parent.mkdir(parents=True, exist_ok=True)
         shutil.move(src_par, paths["par"])
         # ExoMol's own format (F15.4, Tennyson et al. 2016, Table 23): the file's values
@@ -1243,7 +1244,7 @@ class ExomolBackend(Backend):
                 + [reference("Zhang2024")],
             }
         )
-        json_path = self._write_outputs(paths, meta, temps, q)
+        json_path = self._write_outputs(paths, meta, temps, q, existing)
         logger.info("ExoMol %s: wrote %s (%s)", iso.name, json_path.with_suffix(""), meta["output_format"])
         return json_path
 

@@ -387,23 +387,52 @@ class Backend(ABC):
         directory = self.output_dir / iso.molecule_dir
         return {ext: directory / f"{name}.{ext}" for ext in ("par", "pf", "json", "kv", "fits")}
 
+    @staticmethod
+    def _existing_outputs(paths: dict[str, Path]) -> frozenset[str]:
+        """Data files (``par``, ``pf``, ``kv``, ``fits``) that exist before a conversion.
+
+        Backends call this before they write the ``.par`` file and pass the result to
+        :meth:`_write_outputs`, so that files of an earlier download are kept.
+
+        Parameters
+        ----------
+        paths : dict of str to pathlib.Path
+            The output paths (:meth:`output_paths`).
+
+        Returns
+        -------
+        frozenset of str
+            The extensions of the files that exist.
+        """
+        return frozenset(ext for ext in _DATA_FILES if paths[ext].is_file())
+
     def _write_outputs(
         self,
         paths: dict[str, Path],
         meta: dict,
         temperatures: Sequence[float],
         q_values: Sequence[float],
+        existing: frozenset[str] = frozenset(),
     ) -> Path:
         """Write the configured output format from the .par/.pf files just written.
 
         Sets ``meta["output_format"]`` and ``meta["files"]`` (backend entries already in
         ``meta["files"]``, e.g. ExoMol ``def``, are kept), writes the ``.fits``
         (adding ``meta["fits_format_version"]``) and/or ``.kv`` file, deletes the data
-        files not in the format (the intermediate ``.par``/``.pf`` for ``fits``, and
-        leftovers of an earlier conversion), then writes the ``.json`` and returns its
-        path.
+        files not in the format (the intermediate ``.par``/``.pf`` for ``fits``), then
+        writes the ``.json`` and returns its path.
+
+        Files of the other format that existed before the conversion (``existing``) are
+        not deleted: they are written again from the same data, and the output format
+        becomes ``both``. So ``--format fits`` after a ``.par`` download (or ``--format
+        par`` after a FITS download) adds the new file and keeps the old one.
         """
         fmt = self.config.output_format
+        other = {"fits": {"par", "pf"}, "par": {"fits"}}.get(fmt, set())
+        if other & existing:
+            logger.info("keeping the existing %s files of an earlier download (output format both)",
+                        "/".join(f".{ext}" for ext in sorted(other & existing)))
+            fmt = "both"
         keep = FORMAT_FILES[fmt]
         meta["output_format"] = fmt
         meta["files"] = {
