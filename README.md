@@ -5,6 +5,13 @@
   </picture>
 </h1>
 
+<p align="center">
+  <a href="https://github.com/chrab/astrolinedata/blob/main/pyproject.toml"><img alt="Python" src="https://img.shields.io/python/required-version-toml?tomlFilePath=https://raw.githubusercontent.com/chrab/astrolinedata/main/pyproject.toml"></a>
+  <a href="https://astrolinedata.readthedocs.io/"><img alt="Documentation" src="https://img.shields.io/readthedocs/astrolinedata"></a>
+  <a href="https://github.com/chrab/astrolinedata/tree/python-coverage-comment-action-data"><img alt="Coverage" src="https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/chrab/astrolinedata/python-coverage-comment-action-data/endpoint.json"></a>
+  <a href="https://github.com/chrab/astrolinedata/blob/main/LICENSE"><img alt="License" src="https://img.shields.io/github/license/chrab/astrolinedata"></a>
+</p>
+
 `astrolinedata` fetches spectroscopic line data from public databases, converts it to
 one common format and keeps track of versions, updates and references. It is a tool for
 managing the data; the data themselves come from the databases.
@@ -50,8 +57,8 @@ data.lines["nu"], data.lines["a"], data.T, data.Q
 
 ## Documentation
 
-The documentation (user guide, command line, configuration, output formats, Fortran
-readers, API reference) is in [`docs/`](docs/); build it with `pixi run docs`.
+<https://astrolinedata.readthedocs.io>: user guide, command line, configuration, output
+formats, Fortran readers, API reference. Build it locally with `pixi run docs`.
 
 ## Citing
 

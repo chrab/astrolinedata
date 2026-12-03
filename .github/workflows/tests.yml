@@ -1,0 +1,65 @@
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install ruff
+      - run: ruff check src tests
+
+  # Python 3.12 only (PyExoCross supports only 3.12). All extras, so that the
+  # PyExoCross, FITS and CHIANTI tests run; Fortran tests need gfortran (on the runner).
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[dev,exomol,fits,chianti]"
+      - run: pytest
+
+  # Coverage badge and PR comments: py-cov-action/python-coverage-comment-action.
+  # On pushes to main it stores the coverage and the badge on the branch
+  # python-coverage-comment-action-data; on pull requests it comments the coverage.
+  # Skipped for pull requests from forks: their token cannot write.
+  coverage:
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write       # push the coverage data to the data branch
+      pull-requests: write  # post the coverage comment and update it
+    concurrency:
+      group: coverage-${{ github.ref }}
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[dev,exomol,fits,chianti]"
+      - run: pytest --cov
+      - uses: py-cov-action/python-coverage-comment-action@5d8df5979747514c914e1c5a12335a7cf9a2745f  # v4.1
+        with:
+          GITHUB_TOKEN: ${{ github.token }}
+
+  docs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r docs/requirements.txt .
+      - run: sphinx-build -W -b html docs docs/_build/html

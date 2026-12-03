@@ -28,3 +28,7 @@ refs/
 # pixi environments (pixi.lock is committed)
 .pixi/*
 !.pixi/config.toml
+
+# coverage (pytest --cov)
+.coverage
+htmlcov/

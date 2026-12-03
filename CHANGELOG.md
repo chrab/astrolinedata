@@ -5,6 +5,8 @@
 - Feature: Short command name `ald` (alias of `astrolinedata`); `--help` shows the name
   that was called.
 - Docs: Shorter README; the details are in the documentation.
+- Docs: README badges (Python, documentation, coverage, license); GitHub workflow for
+  tests, coverage and docs.
 
 ## 0.2.0 (2026-12-03)
 

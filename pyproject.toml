@@ -30,6 +30,7 @@ chianti = ["ChiantiPy>=0.16"]
 dev = [
     # tests and code style
     "pytest>=8",
+    "pytest-cov>=5",
     "ruff>=0.6",
     # documentation (docs/requirements.txt has the exact versions Read the Docs uses)
     "sphinx>=8",
@@ -106,4 +107,19 @@ markers = [
     "network: needs internet access (run with --network)",
     "large: network test with a large download, minutes of run time (run with --network --large)",
     "fortran: needs gfortran on the PATH (the FITS reader test also needs CFITSIO)",
+]
+
+# Coverage is opt-in: "pytest --cov" (configuration below).
+[tool.coverage.run]
+source = ["astrolinedata"]
+branch = true
+relative_files = true  # needed by the coverage badge action in CI
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = true
+exclude_also = [
+    "if TYPE_CHECKING:",
+    "if __name__ == .__main__.:",
+    "raise NotImplementedError",
 ]
