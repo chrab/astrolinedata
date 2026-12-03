@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.2 (2026-12-03)
 
 - Change: The extra `exomol` limits numpy to < 2 (PyExoCross supports only numpy 1);
   without it, numpy 2 is allowed.
