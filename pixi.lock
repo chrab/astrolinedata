@@ -3895,6 +3895,7 @@ packages:
   - pylamda>=0.2.0
   - beautifulsoup4>=4.4
   - pyexocross>=1.1.21 ; extra == 'exomol'
+  - numpy>=1.26,<2.0 ; extra == 'exomol'
   - astropy>=6.0 ; extra == 'fits'
   - chiantipy>=0.16 ; extra == 'chianti'
   - pytest>=8 ; extra == 'dev'

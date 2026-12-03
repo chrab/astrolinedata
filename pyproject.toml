@@ -30,7 +30,8 @@ Issues = "https://github.com/chrab/astrolinedata/issues"
 Changelog = "https://github.com/chrab/astrolinedata/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
-exomol = ["pyexocross>=1.1.21"]
+# PyExoCross supports only numpy < 2 (and astropy < 7); the other databases work with numpy 2
+exomol = ["pyexocross>=1.1.21", "numpy>=1.26,<2.0"]
 fits = ["astropy>=6.0"]
 chianti = ["ChiantiPy>=0.16"]
 dev = [
