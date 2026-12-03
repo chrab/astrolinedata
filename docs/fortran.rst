@@ -41,7 +41,10 @@ Example
 
    call ald_read_species("out/exomol/SiO/28Si-16O__EBJT", sp, ierr, msg)    ! .par/.pf/.kv
    ! or: call ald_read_fits("out/exomol/SiO/28Si-16O__EBJT.fits", sp, ierr, msg)
-   if (ierr /= 0) stop trim(msg)
+   if (ierr /= 0) then
+     print *, trim(msg)   ! F2008: a STOP code must be a constant
+     error stop 1
+   end if
 
    print *, sp%isotopologue, sp%mass, sp%lines%n
    q = ald_pf_interp(sp%pf, 1500.0_ald_dp, inrange)

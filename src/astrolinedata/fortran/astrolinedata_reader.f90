@@ -16,7 +16,10 @@
 !>   integer :: ierr
 !>   character(len=256) :: msg
 !>   call ald_read_species("path/to/28Si-16O__EBJT", sp, ierr, msg)
-!>   if (ierr /= 0) stop trim(msg)
+!>   if (ierr /= 0) then
+!>     print *, trim(msg)   ! F2008: a STOP code must be a constant
+!>     error stop 1
+!>   end if
 !>   q = ald_pf_interp(sp%pf, 1500.0_ald_dp)
 !>
 !> The line list stores one array per field (fast loops over all lines). Helpers

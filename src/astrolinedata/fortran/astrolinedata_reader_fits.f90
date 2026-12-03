@@ -18,7 +18,10 @@
 !>   integer :: ierr
 !>   character(len=256) :: msg
 !>   call ald_read_fits("path/to/28Si-16O__EBJT.fits", sp, ierr, msg)
-!>   if (ierr /= 0) stop trim(msg)
+!>   if (ierr /= 0) then
+!>     print *, trim(msg)   ! F2008: a STOP code must be a constant
+!>     error stop 1
+!>   end if
 !>
 !> Fortran 2008. Distributed with astrolinedata (MIT license).
 module astrolinedata_reader_fits
