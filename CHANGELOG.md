@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 (2026-12-03)
 
 - Feature: CDMS backend: levels and lines as LAMDA files (no collision data).
 - Feature: Output format `fits-reduced` (`.red.fits`, only the line data ProDiMo needs);
