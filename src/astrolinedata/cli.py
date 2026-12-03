@@ -364,11 +364,40 @@ def cmd_config(args, cfg: Config) -> int:
     return 0
 
 
-def build_parser() -> argparse.ArgumentParser:
-    """Build the argument parser of the ``astrolinedata`` command.
+#: Names of the command (``[project.scripts]``): the full name and the short alias.
+PROG_NAMES = ("astrolinedata", "ald")
+
+
+def prog_name(argv0: str | None = None) -> str:
+    """Name of the command as it was called, for the usage lines of ``--help``.
+
+    Parameters
+    ----------
+    argv0 : str or None, optional
+        The program path (default: ``sys.argv[0]``).
+
+    Returns
+    -------
+    str
+        ``"ald"`` or ``"astrolinedata"`` (:data:`PROG_NAMES`); ``"astrolinedata"`` for
+        any other name (e.g. ``python -c``, pytest).
+    """
+    if argv0 is None:
+        argv0 = sys.argv[0] if sys.argv else ""
+    name = Path(argv0).stem  # "ald.exe" on Windows -> "ald"
+    return name if name in PROG_NAMES else PROG_NAMES[0]
+
+
+def build_parser(prog: str = "astrolinedata") -> argparse.ArgumentParser:
+    """Build the argument parser of the ``astrolinedata`` (or ``ald``) command.
 
     Each sub-command stores its handler (a ``cmd_*`` function) as ``func`` in the
     parsed arguments.
+
+    Parameters
+    ----------
+    prog : str, optional
+        Program name in the usage lines (``"astrolinedata"`` or ``"ald"``).
 
     Returns
     -------
@@ -376,8 +405,9 @@ def build_parser() -> argparse.ArgumentParser:
         The parser.
     """
     p = argparse.ArgumentParser(
-        prog="astrolinedata",
-        description="Download, cache and convert molecular line data (HITRAN, ExoMol).",
+        prog=prog,
+        description="Fetch, convert and manage line data for astrophysics: line lists (HITRAN, ExoMol) and "
+                    "NLTE data (LAMDA, EMAA, CHIANTI, CDMS). Short name of the command: ald.",
     )
     p.add_argument("--version", action="version", version=f"astrolinedata {__version__}")
     p.add_argument("-c", "--config", help="additional config file (TOML)")
@@ -575,7 +605,7 @@ def main(argv: list[str] | None = None) -> int:
     SystemExit
         From argparse, for invalid arguments, ``--help`` and ``--version``.
     """
-    args = build_parser().parse_args(argv)
+    args = build_parser(prog_name()).parse_args(argv)
     try:
         cfg = load_config(args.config)
     except (OSError, ValueError) as exc:

@@ -41,6 +41,7 @@ dev = [
 
 [project.scripts]
 astrolinedata = "astrolinedata.cli:main"
+ald = "astrolinedata.cli:main"  # short alias
 
 [build-system]
 requires = ["hatchling"]

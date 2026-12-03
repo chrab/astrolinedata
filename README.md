@@ -45,6 +45,8 @@ database (directory in `[chianti] xuvtop` or the environment variable `XUVTOP`).
 
 ## Command line
 
+`ald` is a short alias of `astrolinedata` (e.g. `ald search CO`).
+
 ```bash
 astrolinedata list hitran CO                  # isotopologues of CO in HITRAN
 astrolinedata list exomol --molecules         # all ExoMol molecules

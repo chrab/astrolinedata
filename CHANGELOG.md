@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Feature: Short command name `ald` (alias of `astrolinedata`); `--help` shows the name
+  that was called.
+
 ## 0.2.0 (2026-12-03)
 
 - Feature: CDMS backend: levels and lines as LAMDA files (no collision data).
