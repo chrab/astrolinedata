@@ -23,6 +23,7 @@ extensions = [
     "sphinx_copybutton",
     "sphinxarg.ext",
     "myst_parser",
+    "sphinx_llms_txt",
 ]
 
 source_suffix = {".rst": "restructuredtext", ".md": "markdown"}

@@ -6,6 +6,7 @@
   without it, numpy 2 is allowed.
 - Change: beautifulsoup4 moved to the extra `exomol` (only PyExoCross needs it).
 - Feature: Extra `all`: all optional features (`exomol`, `fits`, `chianti`), without `dev`.
+- Docs: `llms.txt` and `llms-full.txt` with the documentation (sphinx-llms-txt).
 
 ## 0.2.1 (2026-12-03)
 

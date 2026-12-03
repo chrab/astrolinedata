@@ -46,6 +46,7 @@ dev = [
     "sphinx-argparse>=0.5",
     "sphinx-copybutton>=0.5",
     "myst-parser>=4.0",
+    "sphinx-llms-txt>=0.7",
 ]
 
 [project.scripts]
