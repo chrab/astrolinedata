@@ -1,4 +1,9 @@
-# astrolinedata
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/_static/astrolinedata-logo-dark.svg">
+    <img src="docs/_static/astrolinedata-logo.svg" alt="astrolinedata" width="600">
+  </picture>
+</h1>
 
 Download, cache and convert molecular line data for astrophysical codes.
 

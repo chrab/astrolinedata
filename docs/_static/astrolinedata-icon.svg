@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512"><title>astrolinedata</title>
+  <defs>
+    <linearGradient id="i-sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#0b1633"/>
+      <stop offset="1" stop-color="#1d3566"/>
+    </linearGradient>
+    <linearGradient id="i-lines" gradientUnits="userSpaceOnUse" x1="74.0" y1="0" x2="438.0" y2="0">
+      <stop offset="0" stop-color="#5ec8ff"/>
+      <stop offset="0.5" stop-color="#f4f1e8"/>
+      <stop offset="1" stop-color="#ffa24c"/>
+    </linearGradient>
+    <radialGradient id="i-glow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#fff6d8" stop-opacity="1"/>
+      <stop offset="0.35" stop-color="#ffd27a" stop-opacity="0.55"/>
+      <stop offset="1" stop-color="#ffd27a" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect x="0.0" y="0.0" width="512.0" height="512.0" rx="104.0" fill="url(#i-sky)"/>
+  <g fill="#ffffff" opacity="0.75"><circle cx="214.0" cy="70.0" r="2.2"/><circle cx="402.0" cy="82.0" r="2.6"/><circle cx="318.0" cy="116.0" r="1.8"/><circle cx="452.0" cy="150.0" r="2.0"/><circle cx="66.0" cy="214.0" r="1.5"/><circle cx="250.0" cy="132.0" r="1.4"/></g>
+  <circle cx="116.0" cy="112.0" r="54.0" fill="url(#i-glow)"/>
+  <circle cx="116.0" cy="112.0" r="8.0" fill="#fffbea"/>
+  <g stroke="url(#i-lines)" stroke-width="6.00" stroke-linecap="round"><line x1="290.5" y1="396.0" x2="290.5" y2="359.9"/><line x1="299.2" y1="396.0" x2="299.2" y2="291.0"/><line x1="272.6" y1="396.0" x2="272.6" y2="299.4"/><line x1="307.8" y1="396.0" x2="307.8" y2="231.8"/><line x1="263.4" y1="396.0" x2="263.4" y2="245.0"/><line x1="316.3" y1="396.0" x2="316.3" y2="187.2"/><line x1="254.1" y1="396.0" x2="254.1" y2="203.9"/><line x1="324.6" y1="396.0" x2="324.6" y2="159.8"/><line x1="244.7" y1="396.0" x2="244.7" y2="178.7"/><line x1="332.8" y1="396.0" x2="332.8" y2="150.0"/><line x1="235.1" y1="396.0" x2="235.1" y2="169.7"/><line x1="340.8" y1="396.0" x2="340.8" y2="156.1"/><line x1="225.4" y1="396.0" x2="225.4" y2="175.3"/><line x1="348.6" y1="396.0" x2="348.6" y2="174.7"/><line x1="215.5" y1="396.0" x2="215.5" y2="192.4"/><line x1="356.4" y1="396.0" x2="356.4" y2="201.8"/><line x1="205.5" y1="396.0" x2="205.5" y2="217.4"/><line x1="364.0" y1="396.0" x2="364.0" y2="233.3"/><line x1="195.3" y1="396.0" x2="195.3" y2="246.3"/><line x1="371.4" y1="396.0" x2="371.4" y2="265.4"/><line x1="185.0" y1="396.0" x2="185.0" y2="275.9"/><line x1="378.7" y1="396.0" x2="378.7" y2="295.4"/><line x1="174.5" y1="396.0" x2="174.5" y2="303.5"/><line x1="385.9" y1="396.0" x2="385.9" y2="321.5"/><line x1="163.9" y1="396.0" x2="163.9" y2="327.5"/><line x1="392.9" y1="396.0" x2="392.9" y2="342.9"/><line x1="153.2" y1="396.0" x2="153.2" y2="347.2"/><line x1="399.8" y1="396.0" x2="399.8" y2="359.6"/><line x1="142.3" y1="396.0" x2="142.3" y2="362.5"/><line x1="406.5" y1="396.0" x2="406.5" y2="371.9"/><line x1="131.3" y1="396.0" x2="131.3" y2="373.8"/><line x1="413.1" y1="396.0" x2="413.1" y2="380.6"/><line x1="120.1" y1="396.0" x2="120.1" y2="381.9"/><line x1="419.5" y1="396.0" x2="419.5" y2="386.5"/><line x1="108.8" y1="396.0" x2="108.8" y2="387.3"/><line x1="425.8" y1="396.0" x2="425.8" y2="390.4"/><line x1="97.3" y1="396.0" x2="97.3" y2="390.8"/><line x1="432.0" y1="396.0" x2="432.0" y2="392.8"/><line x1="85.7" y1="396.0" x2="85.7" y2="393.0"/><line x1="438.0" y1="396.0" x2="438.0" y2="394.2"/><line x1="74.0" y1="396.0" x2="74.0" y2="394.4"/></g>
+  <line x1="52.0" y1="410.0" x2="460.0" y2="410.0"
+        stroke="#9fb3d9" stroke-width="3.00" stroke-linecap="round" opacity="0.8"/>
+</svg>
