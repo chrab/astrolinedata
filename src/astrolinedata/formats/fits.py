@@ -55,15 +55,18 @@ same keys and types as :func:`~astrolinedata.formats.par.read_par` gives for the
 
 from __future__ import annotations
 
+import filecmp
 import json
 import os
+import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Iterator, Sequence
 
 import numpy as np
 
-from .par import PAR_FIELDS, PAR_LINE_LENGTH, format_par_line, iso_number, wavelength_range
+from .par import PAR_FIELDS, PAR_LINE_LENGTH, format_par_line, iso_number, read_par, wavelength_range
+from .pf import read_pf
 
 try:
     from astropy.io import fits as _fits
@@ -940,3 +943,114 @@ def fits_to_par(fits_path: str | os.PathLike, par_path: str | os.PathLike) -> in
             fh.write(format_par_line(rec) + "\n")
             n += 1
     return n
+
+
+@dataclass
+class FitsCheck:
+    """Result of :func:`check_fits`: does a FITS file hold the data of a ``.par``/``.pf``?
+
+    Attributes
+    ----------
+    n_lines_par, n_lines_fits : int
+        Number of lines in the ``.par`` file and in the FITS file.
+    par_identical : bool
+        The ``.par`` written from the FITS file (:func:`fits_to_par`) is the original
+        byte for byte.
+    same_values : bool
+        All fields of all lines have the same values (numbers as parsed from the text,
+        text fields as written); true also if only the formatting differs.
+    n_lines_reformatted : int
+        Lines whose text differs although their values are the same (e.g. ``0.070``
+        written by PyExoCross, ``.0700`` in the HITRAN layout).
+    differing_columns : dict of str to int
+        Field -> number of lines with a different value (empty if ``same_values``).
+    pf_same : bool or None
+        Q(T) of the FITS file equals the ``.pf`` file (temperatures and values); None
+        if no ``.pf`` file was given.
+    """
+
+    n_lines_par: int
+    n_lines_fits: int
+    par_identical: bool
+    same_values: bool
+    n_lines_reformatted: int = 0
+    differing_columns: dict[str, int] = field(default_factory=dict)
+    pf_same: bool | None = None
+
+    @property
+    def ok(self) -> bool:
+        """bool: Same number of lines, same values, and the same Q(T) (if checked)."""
+        return self.n_lines_par == self.n_lines_fits and self.same_values and self.pf_same is not False
+
+    def summary(self) -> str:
+        """One line describing the result."""
+        pf = {None: "", True: "; Q(T) equal", False: "; Q(T) differs"}[self.pf_same]
+        if self.ok and self.par_identical:
+            return f"identical: {self.n_lines_fits} lines, .par byte for byte{pf}"
+        if self.ok:
+            return (f"same values: {self.n_lines_fits} lines; the text formatting differs in "
+                    f"{self.n_lines_reformatted} lines{pf}")
+        parts = []
+        if self.n_lines_par != self.n_lines_fits:
+            parts.append(f"{self.n_lines_par} lines in the .par, {self.n_lines_fits} in the FITS file")
+        if self.differing_columns:
+            parts.append("different values: " + ", ".join(f"{k} ({n} lines)" for k, n in self.differing_columns.items()))
+        return "DIFFERENT: " + "; ".join(parts) + pf
+
+
+def check_fits(
+    fits_path: str | os.PathLike, par_path: str | os.PathLike, pf_path: str | os.PathLike | None = None
+) -> FitsCheck:
+    """Check that a FITS file holds exactly the data of a ``.par`` (and ``.pf``) file.
+
+    The line list of the FITS file is written as a ``.par`` file into a temporary
+    directory (:func:`fits_to_par`) and compared with the original: first byte for
+    byte, then, if the text differs, field by field (numbers as parsed from the text,
+    so float32 storage does not count as a difference as long as the ``.par`` text comes
+    back). Q(T) is compared value by value. The whole line list is read into memory.
+
+    Parameters
+    ----------
+    fits_path : str or os.PathLike
+        The astrolinedata FITS file.
+    par_path : str or os.PathLike
+        The ``.par`` file it was made from.
+    pf_path : str or os.PathLike or None, optional
+        The ``.pf`` file it was made from; None skips the Q(T) check.
+
+    Returns
+    -------
+    FitsCheck
+        The result; :attr:`FitsCheck.ok` says whether the data are the same.
+
+    Raises
+    ------
+    ImportError
+        If astropy is not installed.
+    """
+    with tempfile.TemporaryDirectory() as tmp:
+        back = Path(tmp) / "from_fits.par"
+        n_fits = fits_to_par(fits_path, back)
+        identical = filecmp.cmp(par_path, back, shallow=False)
+        orig = read_par(par_path)
+        n_par = len(orig["nu"])
+        reformatted, columns = 0, {}
+        same = identical
+        if not identical and n_par == n_fits:
+            new = read_par(back)
+            for name, _, _ in PAR_FIELDS:
+                a, b = orig[name], new[name]
+                equal = (a == b) | (np.isnan(a) & np.isnan(b)) if a.dtype.kind == "f" else a == b
+                if not equal.all():
+                    columns[name] = int((~equal).sum())
+            same = not columns
+            with open(par_path, encoding="ascii") as fa, open(back, encoding="ascii") as fb:
+                reformatted = sum(1 for la, lb in zip(fa, fb) if la.rstrip("\r\n") != lb.rstrip("\r\n"))
+        if pf_path is None:
+            pf_same = None
+        else:
+            data = read_fits(fits_path)
+            t, q = read_pf(pf_path)
+            pf_same = bool(np.array_equal(t, data.T) and np.array_equal(q, data.Q))
+    return FitsCheck(n_lines_par=n_par, n_lines_fits=n_fits, par_identical=identical, same_values=same,
+                     n_lines_reformatted=reformatted if same else 0, differing_columns=columns, pf_same=pf_same)

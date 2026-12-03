@@ -43,6 +43,9 @@ Reading the converted data:
    data = ald.read_fits(".../hitran/CO/12C-16O__HITRAN2024.fits")
    data.header["MASS"], data.lines["nu"], data.T, data.Q, data.metadata
    ald.fits_to_par("in.fits", "out.par")            # .par from a FITS file
+   ald.to_fits("out/hitran/OH/16O-1H__HITRAN2024.par")  # .fits from a downloaded .par/.pf/.json
+   ald.check_fits("out/hitran/OH/16O-1H__HITRAN2024.fits").summary()  # compare with the .par/.pf
+   ald.from_fits("out/hitran/OH/16O-1H__HITRAN2024.fits")  # .par/.pf/.kv/.json from the FITS file
 
 Command line
 ------------

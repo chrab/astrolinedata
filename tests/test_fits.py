@@ -268,3 +268,157 @@ def test_metadata_hdu_is_ascii(data_dir, tmp_path):
     write_fits(tmp_path / "x.fits", data_dir / "exomol_sio_sample.par", [5.0], [1.0], meta)
     assert read_fits(tmp_path / "x.fits").metadata == meta
 
+
+
+# ------------------------------------------------------------------- to_fits (existing .par files)
+def _par_set(tmp_path, data_dir, name="28Si-16O__TEST"):
+    """A downloaded line list in the default format: .par, .pf, .kv and .json."""
+    import json
+    import shutil
+
+    from astrolinedata.metadata import write_kv
+
+    directory = tmp_path / "out" / "exomol" / "SiO"
+    directory.mkdir(parents=True)
+    shutil.copy(data_dir / "exomol_sio_sample.par", directory / f"{name}.par")
+    (directory / f"{name}.pf").write_text("3\n  10.0  10.5\n 100.0  95.25\n1000.0 951.0\n")
+    meta = _meta(output_format="par", n_lines=len(read_par(data_dir / "exomol_sio_sample.par")["nu"]),
+                 files={"par": f"{name}.par", "pf": f"{name}.pf", "json": f"{name}.json", "kv": f"{name}.kv",
+                        "def": "28Si-16O__TEST.def.json"})
+    (directory / f"{name}.json").write_text(json.dumps(meta))
+    write_kv(directory / f"{name}.kv", meta)
+    return directory / name
+
+
+def test_to_fits_keeps_par(tmp_path, data_dir):
+    import json
+
+    import astrolinedata as ald
+
+    stem = _par_set(tmp_path, data_dir)
+    out = ald.to_fits(stem.with_suffix(".par"))
+    assert out == stem.with_name(stem.name + ".fits") and out.is_file()
+    data = read_fits(out)
+    assert_same_values(read_par(stem.with_suffix(".par")), data.lines)
+    assert list(data.T) == [10.0, 100.0, 1000.0] and list(data.Q) == [10.5, 95.25, 951.0]
+    assert data.metadata["output_format"] == "both"  # the METADATA HDU has the updated .json
+    meta = json.loads(stem.with_suffix(".json").read_text())
+    assert meta["output_format"] == "both" and meta["fits_format_version"] == 1
+    assert meta["files"] == {"def": "28Si-16O__TEST.def.json", "par": f"{stem.name}.par", "pf": f"{stem.name}.pf",
+                             "kv": f"{stem.name}.kv", "fits": f"{stem.name}.fits", "json": f"{stem.name}.json"}
+    assert all(stem.with_suffix(ext).is_file() for ext in (".par", ".pf", ".kv"))
+
+
+def test_to_fits_remove_par_and_cli(tmp_path, data_dir, capsys):
+    import json
+
+    from astrolinedata.cli import main
+
+    stem = _par_set(tmp_path, data_dir)
+    assert main(["to-fits", str(stem), "--remove-par"]) == 0  # name without extension
+    assert capsys.readouterr().out.strip() == str(stem.with_name(stem.name + ".fits"))
+    assert not any(stem.with_suffix(ext).exists() for ext in (".par", ".pf", ".kv"))
+    meta = json.loads(stem.with_suffix(".json").read_text())
+    assert meta["output_format"] == "fits" and set(meta["files"]) == {"def", "fits", "json"}
+    assert read_fits(stem.with_name(stem.name + ".fits")).header["NLINES"] == meta["n_lines"]
+    # the .par is gone now: a clear error
+    assert main(["to-fits", str(stem.with_suffix(".json"))]) == 1
+    err = capsys.readouterr().err
+    assert "missing" in err and "28Si-16O__TEST.par" in err
+
+
+def test_to_fits_errors(tmp_path):
+    import json
+
+    import astrolinedata as ald
+
+    with pytest.raises(FileNotFoundError, match="missing in"):
+        ald.to_fits(tmp_path / "nothing.par")
+    (tmp_path / "x.json").write_text(json.dumps({"kind": "nlte"}))
+    with pytest.raises(ValueError, match="no FITS format"):
+        ald.to_fits(tmp_path / "x.json")
+
+
+# ------------------------------------------------------------------- check_fits / from_fits
+def test_check_fits(data_dir, tmp_path):
+    from astrolinedata.formats.fits import check_fits
+
+    hitran = data_dir / "hitran_h2o_iso2_sample.par"
+    write_fits(tmp_path / "h.fits", hitran, [5.0, 10.0], [1.5, 2.5], _meta())
+    (tmp_path / "h.pf").write_text("2\n     5.0    1.500000e+00\n    10.0    2.500000e+00\n")
+    result = check_fits(tmp_path / "h.fits", hitran, tmp_path / "h.pf")
+    assert result.ok and result.par_identical and result.pf_same
+    assert result.summary().startswith("identical:")
+    # PyExoCross formatting is not the HITRAN layout: same values, other text
+    exomol = data_dir / "exomol_sio_sample.par"
+    write_fits(tmp_path / "e.fits", exomol, [5.0], [1.0], _meta())
+    result = check_fits(tmp_path / "e.fits", exomol)
+    assert result.ok and result.pf_same is None and not result.par_identical
+    assert result.n_lines_reformatted == 5 and result.summary().startswith("same values:")
+    # a changed value and a changed Q(T) are found
+    lines = hitran.read_text().splitlines(keepends=True)
+    changed = tmp_path / "changed.par"
+    changed.write_text("".join([lines[0][:25] + "9.999E-01" + lines[0][34:]] + lines[1:]))
+    (tmp_path / "other.pf").write_text("2\n     5.0    1.500000e+00\n    10.0    2.600000e+00\n")
+    result = check_fits(tmp_path / "h.fits", changed, tmp_path / "other.pf")
+    assert not result.ok and result.differing_columns == {"a": 1} and result.pf_same is False
+    assert result.summary() == "DIFFERENT: different values: a (1 lines); Q(T) differs"
+
+
+def test_from_fits_roundtrip(tmp_path, data_dir):
+    import json
+    import shutil
+
+    import astrolinedata as ald
+
+    stem = _par_set(tmp_path, data_dir)
+    original = tmp_path / "original"
+    original.mkdir()
+    for ext in (".par", ".pf"):
+        shutil.copy(stem.with_suffix(ext), original / stem.with_suffix(ext).name)
+    fits_path = ald.to_fits(stem.with_suffix(".par"), remove_par=True)  # checks before deleting
+    par = ald.from_fits(fits_path)
+    assert par == stem.with_suffix(".par") and stem.with_suffix(".pf").is_file() and stem.with_suffix(".kv").is_file()
+    meta = json.loads(stem.with_suffix(".json").read_text())
+    assert meta["output_format"] == "both" and set(meta["files"]) == {"def", "par", "pf", "kv", "fits", "json"}
+    result = ald.check_fits(fits_path, original / par.name, original / stem.with_suffix(".pf").name)
+    assert result.ok and result.pf_same
+    with pytest.raises(FileExistsError, match="exist"):
+        ald.from_fits(fits_path)
+    # into another directory: a line list of output format par
+    back = ald.from_fits(fits_path, outdir=tmp_path / "back")
+    meta = json.loads(back.with_suffix(".json").read_text())
+    assert meta["output_format"] == "par" and "fits" not in meta["files"] and "fits_format_version" not in meta
+    assert back.read_bytes() == par.read_bytes()
+
+
+def test_to_fits_check_failure_keeps_par(tmp_path, data_dir, monkeypatch):
+    import json
+
+    import astrolinedata as ald
+    from astrolinedata.formats import fits as fits_mod
+
+    stem = _par_set(tmp_path, data_dir)
+    monkeypatch.setattr(fits_mod, "check_fits", lambda *a: fits_mod.FitsCheck(1, 1, False, False, 0, {"a": 1}, True))
+    with pytest.raises(ValueError, match="DIFFERENT.*the .par files are kept"):
+        ald.to_fits(stem.with_suffix(".par"), remove_par=True)
+    assert stem.with_suffix(".par").is_file() and stem.with_suffix(".pf").is_file()
+    assert json.loads(stem.with_suffix(".json").read_text())["output_format"] == "par"  # .json unchanged
+
+
+def test_cli_check_fits_and_from_fits(tmp_path, data_dir, capsys):
+    from astrolinedata.cli import main
+
+    stem = _par_set(tmp_path, data_dir)
+    assert main(["to-fits", "--check", str(stem.with_suffix(".par"))]) == 0
+    assert "28Si-16O__TEST.fits: " in capsys.readouterr().out
+    fits_path = stem.with_name(stem.name + ".fits")
+    assert main(["check-fits", str(fits_path)]) == 0
+    assert capsys.readouterr().out.strip().endswith("Q(T) equal")
+    stem.with_suffix(".pf").write_text("1\n    10.0    9.900000e+01\n")
+    assert main(["check-fits", str(fits_path)]) == 1
+    assert "Q(T) differs" in capsys.readouterr().out
+    assert main(["from-fits", str(fits_path)]) == 1  # files exist
+    assert "--overwrite" in capsys.readouterr().err
+    assert main(["from-fits", str(fits_path), "--overwrite"]) == 0
+    assert main(["check-fits", str(fits_path)]) == 0

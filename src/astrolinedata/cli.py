@@ -303,6 +303,43 @@ def cmd_cache_clear(args, cfg: Config) -> int:
     return 0
 
 
+def cmd_to_fits(args, cfg: Config) -> int:
+    """Run ``astrolinedata to-fits``: convert downloaded .par/.pf/.json files to FITS."""
+    failed = 0
+    for path in args.files:
+        if args.remove_par:  # to_fits checks before it deletes anything
+            print(api.to_fits(path, remove_par=True))
+            continue
+        fits_path = api.to_fits(path)
+        if args.check:
+            result = api.check_fits(fits_path)
+            print(f"{fits_path}: {result.summary()}")
+            failed += not result.ok
+        else:
+            print(fits_path)
+    return 1 if failed else 0
+
+
+def cmd_from_fits(args, cfg: Config) -> int:
+    """Run ``astrolinedata from-fits``: write .par/.pf/.kv/.json files from FITS files."""
+    for path in args.files:
+        print(api.from_fits(path, outdir=args.outdir, overwrite=args.overwrite))
+    return 0
+
+
+def cmd_check_fits(args, cfg: Config) -> int:
+    """Run ``astrolinedata check-fits``: compare FITS files with their .par/.pf files."""
+    if (args.par or args.pf) and len(args.files) > 1:
+        print("error: --par/--pf need exactly one FITS file", file=sys.stderr)
+        return 1
+    failed = 0
+    for path in args.files:
+        result = api.check_fits(path, par=args.par, pf=args.pf)
+        print(f"{path}: {result.summary()}")
+        failed += not result.ok
+    return 1 if failed else 0
+
+
 def cmd_fortran(args, cfg: Config) -> int:
     """Run ``astrolinedata fortran``: copy the Fortran modules and print their paths."""
     for path in api.write_fortran_module(args.directory, fits=not args.no_fits):
@@ -472,6 +509,28 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("-y", "--yes", action="store_true", help="do not ask for confirmation")
     s.set_defaults(func=cmd_cache_clear)
 
+    s = sub.add_parser("to-fits", help="convert downloaded line lists (.par/.pf/.json) to FITS files")
+    s.add_argument("files", nargs="+", type=Path,
+                   help=".par file (or .pf, .json, .kv, or the name without extension) of each line list")
+    s.add_argument("--remove-par", action="store_true",
+                   help="delete the .par, .pf and .kv files after the conversion (output format fits); "
+                        "only if the check (--check) passes")
+    s.add_argument("--check", action="store_true",
+                   help="check that the FITS file holds exactly the data of the .par and .pf files")
+    s.set_defaults(func=cmd_to_fits)
+
+    s = sub.add_parser("from-fits", help="write .par/.pf/.kv/.json files from FITS files (reverse of to-fits)")
+    s.add_argument("files", nargs="+", type=Path, help="FITS file of each line list")
+    s.add_argument("--outdir", type=Path, help="directory for the files (default: that of the FITS file)")
+    s.add_argument("--overwrite", action="store_true", help="overwrite existing .par, .pf and .kv files")
+    s.set_defaults(func=cmd_from_fits)
+
+    s = sub.add_parser("check-fits", help="check that FITS files hold exactly the data of their .par/.pf files")
+    s.add_argument("files", nargs="+", type=Path, help="FITS file of each line list")
+    s.add_argument("--par", type=Path, help=".par file to compare with (default: the one next to the FITS file)")
+    s.add_argument("--pf", type=Path, help=".pf file to compare with (default: the one next to the FITS file)")
+    s.set_defaults(func=cmd_check_fits)
+
     s = sub.add_parser("fortran", help="copy the Fortran reader modules into a directory")
     s.add_argument("directory", type=Path, help="target directory (created if missing)")
     s.add_argument("--no-fits", action="store_true", help="skip the FITS reader (needs CFITSIO)")
@@ -522,7 +581,8 @@ def main(argv: list[str] | None = None) -> int:
     setup_logging(cfg.verbose)
     try:
         return args.func(args, cfg)
-    except (NotFoundError, DownloadError, FileNotFoundError, ImportError, ValueError, RuntimeError) as exc:
+    except (NotFoundError, DownloadError, FileNotFoundError, FileExistsError, ImportError, ValueError,
+            RuntimeError) as exc:
         logger.debug("details", exc_info=True)
         print(f"error: {exc}", file=sys.stderr)
         return 1

@@ -241,6 +241,24 @@ the same arrays as :func:`~astrolinedata.formats.par.read_par`, and
 :func:`~astrolinedata.formats.fits.fits_to_par` writes a ``.par`` file again. The
 FITS file is about half the size of the ``.par`` file.
 
+Line lists that were downloaded as ``.par`` files are converted afterwards with
+``astrolinedata to-fits <file.par>`` (Python: :func:`~astrolinedata.api.to_fits`); nothing
+is downloaded. The ``.fits`` is written next to the ``.par`` and the ``.json`` is updated;
+``--remove-par`` also deletes the ``.par``, ``.pf`` and ``.kv`` files, but only after a
+check that the FITS file holds exactly their data.
+
+The check is also available on its own: ``astrolinedata check-fits <file.fits>``
+(:func:`~astrolinedata.api.check_fits`) writes the line list of the FITS file as a
+``.par`` file and compares it with the original, byte for byte and then value by value,
+and Q(T) with the ``.pf`` file. The result is "identical" (HITRAN files: byte for byte),
+"same values" (only the text formatting differs, e.g. ``0.070`` written by PyExoCross
+and ``.0700`` in the HITRAN layout) or "DIFFERENT" (with the fields that differ; exit
+status 1). ``to-fits --check`` runs it after the conversion.
+
+``astrolinedata from-fits <file.fits>`` (:func:`~astrolinedata.api.from_fits`) is the
+reverse of ``to-fits``: it writes the ``.par``, ``.pf``, ``.kv`` and ``.json`` files
+again, next to the FITS file or into ``--outdir``.
+
 References
 ----------
 

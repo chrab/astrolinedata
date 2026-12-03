@@ -53,6 +53,9 @@ astrolinedata download SiO 28Si-16O           # ExoMol (iso slug), recommended d
 astrolinedata download SiO 28Si-16O --dataset EBJT
 astrolinedata download CO 13C-16O --db hitran # iso slug, but from HITRAN
 astrolinedata download SiO 28Si-16O --format fits  # one .fits file instead of .par/.pf/.kv
+astrolinedata to-fits out/hitran/OH/16O-1H__HITRAN2024.par  # .fits from a downloaded .par (--check, --remove-par)
+astrolinedata check-fits out/hitran/OH/16O-1H__HITRAN2024.fits  # same data as the .par/.pf?
+astrolinedata from-fits out/hitran/OH/16O-1H__HITRAN2024.fits   # .par/.pf/.kv/.json again
 astrolinedata download CH3 12C-1H3 --numin 0 --numax 2000 --allow-large  # only 0-2000 cm-1
 astrolinedata download CH3 12C-1H3 --numax 200 --smin 1e-28 --allow-large  # and S(296 K) >= 1e-28
 astrolinedata datasets SiO                    # ExoMol datasets per isotopologue
@@ -136,6 +139,9 @@ ald.download("CO", output_format="fits")         # "par" (default), "fits" or "b
 data = ald.read_fits(".../hitran/CO/12C-16O__HITRAN2024.fits")
 data.header["MASS"], data.lines["nu"], data.T, data.Q, data.metadata
 ald.fits_to_par("in.fits", "out.par")            # .par from a FITS file
+ald.to_fits("out/hitran/OH/16O-1H__HITRAN2024.par")  # .fits from a downloaded .par/.pf/.json
+ald.check_fits("out/hitran/OH/16O-1H__HITRAN2024.fits").summary()  # compare with the .par/.pf
+ald.from_fits("out/hitran/OH/16O-1H__HITRAN2024.fits")  # .par/.pf/.kv/.json from the FITS file
 ald.datasets("SiO")                              # {iso slug: [DatasetInfo, ...]}
 for meta in ald.local_species():
     print(meta["database"], meta["isotopologue"], meta["n_lines"])
