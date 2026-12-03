@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.1 (2026-12-03)
 
 - Feature: Short command name `ald` (alias of `astrolinedata`); `--help` shows the name
   that was called.
