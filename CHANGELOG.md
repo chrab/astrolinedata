@@ -5,6 +5,7 @@
 - Change: The extra `exomol` limits numpy to < 2 (PyExoCross supports only numpy 1);
   without it, numpy 2 is allowed.
 - Change: beautifulsoup4 moved to the extra `exomol` (only PyExoCross needs it).
+- Feature: Extra `all`: all optional features (`exomol`, `fits`, `chianti`), without `dev`.
 
 ## 0.2.1 (2026-12-03)
 

@@ -3898,6 +3898,7 @@ packages:
   - beautifulsoup4>=4.4 ; extra == 'exomol'
   - astropy>=6.0 ; extra == 'fits'
   - chiantipy>=0.16 ; extra == 'chianti'
+  - astrolinedata[exomol,fits,chianti] ; extra == 'all'
   - pytest>=8 ; extra == 'dev'
   - pytest-cov>=5 ; extra == 'dev'
   - ruff>=0.6 ; extra == 'dev'

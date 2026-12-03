@@ -27,7 +27,7 @@ Fortran reader modules for all formats are included, e.g. for ProDiMo.
 Python 3.12 is required (PyExoCross supports only 3.12).
 
 ```bash
-pip install -e ".[exomol,fits,chianti]"    # extras: ExoMol (PyExoCross), FITS (astropy), CHIANTI (ChiantiPy)
+pip install -e ".[all]"    # all extras: exomol (PyExoCross), fits (astropy), chianti (ChiantiPy)
 ```
 
 For development: `pixi install`, then `pixi run test`, `pixi run lint`, `pixi run docs`.

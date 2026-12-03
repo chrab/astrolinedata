@@ -25,7 +25,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install -e ".[dev,exomol,fits,chianti]"
+      - run: pip install -e ".[all,dev]"
       - run: pytest
 
   # Coverage badge and PR comments: py-cov-action/python-coverage-comment-action.
@@ -48,7 +48,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install -e ".[dev,exomol,fits,chianti]"
+      - run: pip install -e ".[all,dev]"
       - run: pytest --cov
       - uses: py-cov-action/python-coverage-comment-action@5d8df5979747514c914e1c5a12335a7cf9a2745f  # v4.1
         with:

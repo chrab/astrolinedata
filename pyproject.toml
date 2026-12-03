@@ -34,6 +34,7 @@ Changelog = "https://github.com/chrab/astrolinedata/blob/main/CHANGELOG.md"
 exomol = ["pyexocross>=1.1.21", "numpy>=1.26,<2.0", "beautifulsoup4>=4.4"]
 fits = ["astropy>=6.0"]
 chianti = ["ChiantiPy>=0.16"]
+all = ["astrolinedata[exomol,fits,chianti]"]  # all optional features, without dev
 dev = [
     # tests and code style
     "pytest>=8",

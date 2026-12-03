@@ -30,7 +30,7 @@ To work with a local clone of pylamda instead of the released package:
 
 .. code-block:: bash
 
-   pip install -e ".[dev,exomol,fits,chianti]"
+   pip install -e ".[all,dev]"
 
 The build backend is hatchling. The sdist holds only what pip needs to build and install
 astrolinedata (``src/astrolinedata``, ``README.md``, ``LICENSE``, ``pyproject.toml``).

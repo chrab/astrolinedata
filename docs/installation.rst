@@ -13,7 +13,7 @@ astrolinedata is not on PyPI yet; install it from the Git repository:
    pip install -e ".[exomol]"        # + ExoMol (PyExoCross)
    pip install -e ".[fits]"          # + FITS output (astropy)
    pip install -e ".[chianti]"       # + CHIANTI conversion (ChiantiPy)
-   pip install -e ".[exomol,fits]"   # everything
+   pip install -e ".[all]"           # everything: exomol, fits and chianti
    pip install -e ".[dev]"           # + pytest and Sphinx (tests, documentation)
 
 For development, pixi creates an environment with everything (see :doc:`development`):
