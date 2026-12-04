@@ -568,3 +568,31 @@ def test_missing_states_note(tmp_path):
     note = exomol_mod._missing_states_note(tmp_path, definition, [])
     assert note.startswith("3 of 10 states have no energy") and "leaves the transitions" in note
     assert exomol_mod._missing_states_note(tmp_path, {"dataset": {"states": {"number_of_states": 7}}}, g_cast) is None
+
+
+def test_pyexocross_status_one_file():
+    """Status texts from the PyExoCross output of a conversion with one transition file."""
+    status = exomol_mod.PyExoCrossStatus()
+    lines = [
+        "Number of selected transitions files          : 1",
+        "Reading states ...",
+        "Creating range Parquet cache: /c/ranges/X__00000-10000000000.trans.parquet",
+        "[          ]   0%",  # files handed to the workers: no information
+        "Processing X__00000-10000000000.trans.parquet [████      ]  40%",
+        "Combining X__00000-10000000000.trans.parquet [██        ]  20%",
+        "Running time on system    : 56.67 s",
+        "Saving HITRAN format data into file ...",
+    ]
+    assert [status(line) for line in lines] == [
+        None, "reading states", "building the transition cache", None,
+        "transitions: reading 40%", "transitions: combining 20%", None, "writing the .par file",
+    ]
+
+
+def test_pyexocross_status_several_files():
+    status = exomol_mod.PyExoCrossStatus()
+    assert status("Number of selected transitions files          : 3") is None
+    assert status("Processing a.trans.bz2 [█████     ]  50%") == "transitions: 0 of 3 files done"
+    assert status("Combining a.trans.bz2 [██████████] 100%") == "transitions: 1 of 3 files done"
+    assert status("Combining a.trans.bz2 [██████████] 100%") == "transitions: 1 of 3 files done"  # counted once
+    assert status("Combining b.trans.bz2 [██████████] 100%") == "transitions: 2 of 3 files done"

@@ -53,7 +53,7 @@ import numpy as np
 
 from ..formats.par import check_par
 from ..formats.pf import read_pf, write_pf
-from ..log import captured_output, logger
+from ..log import captured_output, logger, status_line
 from ..metadata import base_metadata, now_iso
 from ..net import DownloadError, cached_text, content_length, get_json, get_text
 from ..references import dataset_reference, reference
@@ -668,6 +668,65 @@ def _missing_states_note(raw: Path, definition: dict, casts: list[tuple[str, str
     if dropped is None and _missing_state_casts(casts):
         return MISSING_STATES_NOTE
     return None
+
+
+class PyExoCrossStatus:
+    """Status text for :func:`~astrolinedata.log.status_line` from the output of PyExoCross.
+
+    Call it with each line of the PyExoCross log; it returns a short status text, or
+    None if the line changes nothing. The steps of ``pyexocross.conversion``: reading
+    the states, building the Parquet caches (first conversion of a dataset only),
+    reading the transitions (``Processing <file> [###   ]  30%``), combining the
+    results (``Combining <file> ...``) and writing the ``.par`` file. With several
+    transition files, the status counts the finished files.
+
+    The texts come from PyExoCross 1.1.22; with other texts the status stays empty and
+    the status line shows only the elapsed time.
+    """
+
+    _PROGRESS = re.compile(r"^\s*(?P<what>Processing|Combining) (?P<file>\S+) \[[^\]]*\]\s+(?P<pct>\d+)%\s*$")
+    _NFILES = re.compile(r"^Number of selected transitions files\s*:\s*(\d+)")
+    _STEPS = (
+        ("Reading states", "reading states"),
+        ("Creating states Parquet cache", "building the states cache"),
+        ("Creating range Parquet cache", "building the transition cache"),
+        ("Adding QN columns to range Parquet cache", "building the transition cache"),
+        ("Saving HITRAN format data", "writing the .par file"),
+    )
+
+    def __init__(self) -> None:
+        """Start without known files."""
+        self.n_files = 0
+        self.done: set[str] = set()
+
+    def __call__(self, line: str) -> str | None:
+        """Status after ``line``, or None if the line does not change it.
+
+        Parameters
+        ----------
+        line : str
+            One line of PyExoCross output.
+
+        Returns
+        -------
+        str or None
+            E.g. ``"reading states"``, ``"transitions: reading 40%"`` or
+            ``"transitions: 3 of 12 files done"``.
+        """
+        if m := self._NFILES.match(line):
+            self.n_files = int(m[1])
+            return None
+        if m := self._PROGRESS.match(line):
+            pct = int(m["pct"])
+            if m["what"] == "Combining" and pct >= 100:
+                self.done.add(m["file"])
+            if self.n_files > 1:
+                return f"transitions: {len(self.done)} of {self.n_files} files done"
+            return f"transitions: {'reading' if m['what'] == 'Processing' else 'combining'} {pct}%"
+        for prefix, status in self._STEPS:
+            if line.startswith(prefix):
+                return status
+        return None
 
 
 def _pyexocross_version() -> str | None:
@@ -1309,7 +1368,12 @@ class ExomolBackend(Backend):
         logger.debug("ExoMol %s: quanta global=%s local=%s", iso.name, quanta.global_, quanta.local)
         casts: list[tuple[str, str, str]] = []
         try:
-            with captured_output(log), warnings.catch_warnings(), _consistent_parquet_chunks(casts):
+            with (
+                status_line(log, PyExoCrossStatus()),
+                captured_output(log),
+                warnings.catch_warnings(),
+                _consistent_parquet_chunks(casts),
+            ):
                 warnings.simplefilter("ignore")
                 px.conversion(conversion_format="HITRAN", **common, **qn_options, **range_options)
         except Exception as exc:

@@ -3,6 +3,7 @@
 This module defines the package :data:`logger`, :func:`setup_logging` for the
 console output, and context managers that send the output of third-party code to a
 log file (:func:`captured_output`) or suppress it (:func:`quiet_import`).
+:func:`status_line` shows the progress of such code on the terminal.
 """
 
 from __future__ import annotations
@@ -11,7 +12,11 @@ import contextlib
 import io
 import logging
 import os
+import shutil
 import sys
+import threading
+import time
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 from typing import Iterator
@@ -135,7 +140,9 @@ def captured_output(log_path: Path | None) -> Iterator[Path | None]:
         yield None
         return
     log_path.parent.mkdir(parents=True, exist_ok=True)
-    with open(log_path, "a", encoding="utf-8") as fh:
+    # line buffered: Python-level and file-descriptor-level output stay in order, and
+    # status_line() sees each line when it is written
+    with open(log_path, "a", encoding="utf-8", buffering=1) as fh:
         sys.stdout.flush()
         sys.stderr.flush()
         sink = _Sink(fh)
@@ -170,3 +177,102 @@ def quiet_import() -> Iterator[None]:
     """
     with open(os.devnull, "w") as devnull, contextlib.redirect_stdout(devnull):
         yield
+
+
+def format_elapsed(seconds: float) -> str:
+    """Elapsed time as ``m:ss`` (``h:mm:ss`` from one hour on).
+
+    Parameters
+    ----------
+    seconds : float
+        Elapsed time [s].
+
+    Returns
+    -------
+    str
+        E.g. ``"1:05"`` or ``"2:03:07"``.
+    """
+    s = int(seconds)
+    h, rest = divmod(s, 3600)
+    m, s = divmod(rest, 60)
+    return f"{h}:{m:02d}:{s:02d}" if h else f"{m}:{s:02d}"
+
+
+@contextlib.contextmanager
+def status_line(log_path: Path | None, parse: Callable[[str], str | None], interval: float = 0.5) -> Iterator[None]:
+    """Show one status line on the terminal while third-party output goes to a log file.
+
+    A background thread reads the new lines of ``log_path`` every ``interval``
+    seconds, passes each line to ``parse`` and shows the elapsed time and the last
+    status that ``parse`` returned, e.g. ``"  1:12  processing transitions 40%"``. The
+    line is overwritten in place and deleted at the end. Nothing is shown if
+    ``log_path`` is None (verbose mode) or stderr is not a terminal.
+
+    Enter this context before :func:`captured_output`: it keeps its own copy of the
+    terminal's file descriptor.
+
+    Parameters
+    ----------
+    log_path : pathlib.Path or None
+        The log file that :func:`captured_output` writes.
+    parse : callable
+        Takes one line of the log (without the newline) and returns a short status
+        text, or None to keep the current status.
+    interval : float, optional
+        Update interval [s]. Default: 0.5.
+
+    Yields
+    ------
+    None
+    """
+    fd = None
+    if log_path is not None:
+        try:
+            fd = os.dup(sys.stderr.fileno())
+        except (AttributeError, OSError, ValueError, io.UnsupportedOperation):
+            fd = None
+        if fd is not None and not os.isatty(fd):
+            os.close(fd)
+            fd = None
+    if fd is None:
+        yield
+        return
+    term = os.fdopen(fd, "w", encoding="utf-8", errors="replace")
+    stop = threading.Event()
+    start = time.monotonic()
+
+    def run() -> None:
+        status, pos, rest = "", 0, b""
+        while not stop.wait(interval):
+            try:
+                with open(log_path, "rb") as fh:
+                    fh.seek(pos)
+                    data = fh.read()
+                    pos = fh.tell()
+            except OSError:
+                data = b""
+            *lines, rest = (rest + data).split(b"\n")
+            for line in lines:
+                new = parse(line.decode("utf-8", errors="replace").rstrip("\r"))
+                if new:
+                    status = new
+            text = f"  {format_elapsed(time.monotonic() - start)}  {status}".rstrip()
+            width = shutil.get_terminal_size().columns - 1
+            try:
+                term.write("\r\033[K" + text[:width])
+                term.flush()
+            except (OSError, ValueError):
+                return
+
+    thread = threading.Thread(target=run, name="astrolinedata-status", daemon=True)
+    thread.start()
+    try:
+        yield
+    finally:
+        stop.set()
+        thread.join()
+        try:
+            term.write("\r\033[K")
+            term.flush()
+        finally:
+            term.close()

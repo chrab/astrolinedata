@@ -79,7 +79,9 @@ Command line
 
 All options are listed in :doc:`cli`. Add ``-v`` to see debug messages and the output
 of HAPI, PyExoCross and wget (otherwise it goes to log files in
-``<cache>/<database>/logs/``).
+``<cache>/<database>/logs/``). During an ExoMol conversion, a status line on the
+terminal shows the elapsed time and the current PyExoCross step, e.g.
+``1:12  transitions: combining 40%``.
 
 Database and dataset
 --------------------
