@@ -4,6 +4,10 @@
 
 - Bugfix: ExoMol downloads without an isotopologue use the main isotopologue, not the first
   one in `exomol.all` (e.g. `1H-2H-16O` for H2O, `26Al-16O` for AlO).
+- Bugfix: Workaround for PyExoCross 1.1.22: conversions failed with "Table schema does not
+  match" when transitions refer to states without energy (e.g. 26Al-16O ATP).
+- Feature: Warning (also in the `.json`) when ExoMol states have no energy; PyExoCross leaves
+  the transitions to these states out.
 
 ## 0.2.2 (2026-12-03)
 

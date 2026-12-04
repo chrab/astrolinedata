@@ -356,6 +356,7 @@ def test_convert_mgh_with_pyexocross(seeded_cache):
     meta = json.loads(meta_path.read_text())
     assert meta["abundance_scaled"] is False
     assert meta["line_list"]["species_id"] == 991
+    assert "warning" not in meta["line_list"]  # all states have an energy
     assert meta["files"]["def"] == "24Mg-1H__XAB.def.json"
     assert check_par(meta_path.with_suffix(".par")).ok
     # Q(T) is the dataset's .pf file (1-5000 K) on the 5 K grid, not extrapolated
@@ -452,3 +453,118 @@ def test_convert_sio_quanta_with_pyexocross(seeded_cache):
     assert json.loads(cut_path.read_text())["smin"] == smin
     with pytest.raises(RuntimeError, match="No transitions found"):  # all below the cutoff
         be.fetch(iso, smin=1.0)
+
+
+def _range_cache_chunks():
+    """Two chunks as PyExoCross 1.1.22 builds them for its range cache (writerangecache).
+
+    The states are looked up with ``reindex``: a transition to a state that PyExoCross
+    dropped (energy ``nan`` in the states file) makes ``g'`` float64 in that chunk only.
+    """
+    pd = pytest.importorskip("pandas")
+    pa = pytest.importorskip("pyarrow")
+    states = pd.DataFrame({"id": [1, 2, 3], "E": [0.0, 10.0, 20.0], "g": np.array([2, 4, 6], dtype="int32")})
+    index = states.set_index("id")
+    tables = []
+    for pairs in ([(2, 1), (4, 1)], [(3, 1), (3, 2)]):  # (upper, lower); state 4 is missing
+        up = index.reindex([u for u, _ in pairs])
+        low = index.reindex([lo for _, lo in pairs])
+        frame = pd.DataFrame({"g'": up["g"].to_numpy(), 'g"': low["g"].to_numpy(),
+                              "v": up["E"].to_numpy() - low["E"].to_numpy()})
+        tables.append(pa.Table.from_pandas(frame[frame["v"].notna()], preserve_index=False))
+    return tables
+
+
+def test_range_cache_chunks_reproduce_the_pyexocross_error(tmp_path):
+    pq = pytest.importorskip("pyarrow.parquet")
+    first, second = _range_cache_chunks()
+    assert str(first.schema.field("g'").type) == "double" and str(second.schema.field("g'").type) == "int32"
+    writer = pq.ParquetWriter(tmp_path / "cache.parquet", first.schema)
+    writer.write_table(first)
+    with pytest.raises(ValueError, match="schema does not match"):
+        writer.write_table(second)
+    writer.close()
+
+
+def test_consistent_parquet_chunks(tmp_path):
+    """The workaround casts later chunks to the schema of the first one and reports it."""
+    pq = pytest.importorskip("pyarrow.parquet")
+    original = pq.ParquetWriter
+    first, second = _range_cache_chunks()
+    casts: list[tuple[str, str, str]] = []
+    with exomol_mod._consistent_parquet_chunks(casts):
+        writer = pq.ParquetWriter(tmp_path / "cache.parquet", first.schema)
+        writer.write_table(first)
+        writer.write_table(second)
+        writer.close()
+    assert pq.ParquetWriter is original  # restored
+    assert casts == [("g'", "int32", "double")]
+    assert exomol_mod._missing_state_casts(casts) == ["g'"]
+    table = pq.read_table(tmp_path / "cache.parquet")
+    assert table.column("g'").to_pylist() == [4.0, 6.0, 6.0]
+    assert table.column('g"').to_pylist() == [2, 2, 4]
+
+    # same schema: nothing to report
+    casts.clear()
+    with exomol_mod._consistent_parquet_chunks(casts):
+        writer = pq.ParquetWriter(tmp_path / "same.parquet", first.schema)
+        writer.write_table(first)
+        writer.write_table(first)
+        writer.close()
+    assert casts == []
+
+
+def test_missing_state_casts():
+    """Only casts from a real type (not from ``null``) point to missing states."""
+    assert exomol_mod._missing_state_casts([("tau'", "null", "string")]) == []
+    casts = [("tau'", "null", "string"), ("g'", "double", "int32"), ("g'", "int32", "double")]
+    assert exomol_mod._missing_state_casts(casts) == ["g'"]
+
+
+def test_consistent_parquet_chunks_null_column(tmp_path):
+    """A text column without values in one chunk (type null) is cast to the file type."""
+    pa = pytest.importorskip("pyarrow")
+    pq = pytest.importorskip("pyarrow.parquet")
+    first = pa.table({"tau'": pa.array(["1.0e-3", None]), "v": [1.0, 2.0]})
+    second = pa.table({"tau'": pa.array([None, None]), "v": [3.0, 4.0]})
+    assert str(second.schema.field("tau'").type) == "null"
+    casts: list[tuple[str, str, str]] = []
+    with exomol_mod._consistent_parquet_chunks(casts):
+        with pq.ParquetWriter(tmp_path / "tau.parquet", first.schema) as writer:
+            writer.write_table(first)
+            writer.write_table(second)
+    assert casts == [("tau'", "null", "string")] and exomol_mod._missing_state_casts(casts) == []
+    assert pq.read_table(tmp_path / "tau.parquet").column("tau'").to_pylist() == ["1.0e-3", None, None, None]
+
+
+def _pyexocross_states_cache(raw: Path, n_kept: int) -> None:
+    """A PyExoCross states cache with n_kept states, as in .pyexocross_cache."""
+    pa = pytest.importorskip("pyarrow")
+    pq = pytest.importorskip("pyarrow.parquet")
+    cache = raw / ".pyexocross_cache"
+    cache.mkdir(parents=True)
+    pq.write_table(pa.table({"id": list(range(1, n_kept + 1))}), cache / "X__D.states.parquet")
+    (cache / "manifest.json").write_text(json.dumps({"ranges": [], "states": {"path": "X__D.states.parquet"}}))
+
+
+def test_states_without_energy(tmp_path):
+    definition = {"dataset": {"states": {"number_of_states": 10}}}
+    assert exomol_mod._states_without_energy(tmp_path, definition) is None  # no cache
+    _pyexocross_states_cache(tmp_path, 7)
+    assert exomol_mod._states_without_energy(tmp_path, definition) == 3
+    assert exomol_mod._states_without_energy(tmp_path, {"dataset": {}}) is None
+    assert exomol_mod._states_without_energy(tmp_path, {"dataset": {"states": {"number_of_states": 7}}}) == 0
+
+
+def test_missing_states_note(tmp_path):
+    definition = {"dataset": {"states": {"number_of_states": 10}}}
+    g_cast = [("g'", "int32", "double")]
+    # number of states unknown: only a cast of a real type gives the general note
+    assert exomol_mod._missing_states_note(tmp_path, definition, []) is None
+    assert exomol_mod._missing_states_note(tmp_path, definition, [("tau'", "null", "string")]) is None
+    assert exomol_mod._missing_states_note(tmp_path, definition, g_cast) == exomol_mod.MISSING_STATES_NOTE
+    # known: the number of states, with or without casts (a reused cache has none)
+    _pyexocross_states_cache(tmp_path, 7)
+    note = exomol_mod._missing_states_note(tmp_path, definition, [])
+    assert note.startswith("3 of 10 states have no energy") and "leaves the transitions" in note
+    assert exomol_mod._missing_states_note(tmp_path, {"dataset": {"states": {"number_of_states": 7}}}, g_cast) is None

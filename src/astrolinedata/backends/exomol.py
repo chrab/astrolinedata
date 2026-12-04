@@ -43,6 +43,8 @@ import math
 import re
 import shutil
 import warnings
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from importlib.metadata import PackageNotFoundError, version as pkg_version
 from pathlib import Path
@@ -528,6 +530,144 @@ def _pyexocross():
             msg = f"PyExoCross is installed but cannot be imported: {exc}"
         raise ImportError(msg) from exc
     return pyexocross
+
+
+#: Warning when the number of states without energy is not known (see :func:`_missing_states_note`).
+MISSING_STATES_NOTE = (
+    "some transitions refer to states without energy (nan in the states file); "
+    "PyExoCross leaves these transitions out"
+)
+
+
+@contextmanager
+def _consistent_parquet_chunks(casts: list[tuple[str, str, str]]) -> Iterator[None]:
+    """Make the chunks of a Parquet file written by PyExoCross use one schema.
+
+    Workaround for PyExoCross 1.1.22: its range cache (``writerangecache``) writes the
+    transitions chunk by chunk, and the column types of a chunk come from its data:
+
+    - A transition to a state that PyExoCross dropped (energy ``nan`` in the states
+      file) makes the integer columns (``g'``, ``g"``) float64 in that chunk.
+    - A text column without any value in a chunk (e.g. ``tau'`` where the states
+      file has no lifetimes) gets the type ``null``.
+
+    ``pyarrow`` then refuses the next chunk ("Table schema does not match schema used
+    to create file"). Inside this context, ``pyarrow.parquet.ParquetWriter`` casts every
+    table to the schema of the file before it writes it. PyExoCross has already removed
+    the rows with missing states, so the cast does not change any value; a cast that
+    would change one fails.
+
+    Parameters
+    ----------
+    casts : list of (str, str, str)
+        Receives ``(column, type in the chunk, type in the file)`` for every column
+        that was cast, once per column and type pair (empty if nothing was cast).
+    """
+    try:
+        import pyarrow.parquet as pq
+    except ImportError:
+        yield
+        return
+    original = pq.ParquetWriter
+
+    class _CastingParquetWriter(original):
+        def write_table(self, table, row_group_size=None):
+            if not table.schema.equals(self.schema, check_metadata=False):
+                for field in table.schema:
+                    index = self.schema.get_field_index(field.name)
+                    if index >= 0 and self.schema.field(index).type != field.type:
+                        cast = (field.name, str(field.type), str(self.schema.field(index).type))
+                        if cast not in casts:
+                            casts.append(cast)
+                table = table.cast(self.schema)
+            super().write_table(table, row_group_size=row_group_size)
+
+    pq.ParquetWriter = _CastingParquetWriter
+    try:
+        yield
+    finally:
+        pq.ParquetWriter = original
+
+
+def _missing_state_casts(casts: list[tuple[str, str, str]]) -> list[str]:
+    """Columns of :func:`_consistent_parquet_chunks` casts that point to missing states.
+
+    A cast from the type ``null`` (no value in a chunk) is harmless. Any other cast
+    (e.g. ``g'`` float64 instead of int32) comes from transitions to states that
+    PyExoCross dropped.
+
+    Parameters
+    ----------
+    casts : list of (str, str, str)
+        ``(column, type in the chunk, type in the file)``.
+
+    Returns
+    -------
+    list of str
+        The column names, each once, in the order of ``casts``.
+    """
+    return list(dict.fromkeys(name for name, chunk_type, _ in casts if chunk_type != "null"))
+
+
+def _states_without_energy(raw: Path, definition: dict) -> int | None:
+    """Number of states that PyExoCross dropped because their energy is ``nan``.
+
+    PyExoCross keeps only the states with an energy and stores them in its cache
+    (``.pyexocross_cache/manifest.json`` names the file). The difference to
+    ``number_of_states`` in the ``.def.json`` is the number of dropped states. Only the
+    Parquet metadata is read.
+
+    Parameters
+    ----------
+    raw : Path
+        Directory of the downloaded dataset (with ``.pyexocross_cache``).
+    definition : dict
+        The dataset's ``.def.json``.
+
+    Returns
+    -------
+    int or None
+        Number of dropped states (0 if none), or None if it cannot be determined (no
+        PyExoCross states cache, no ``number_of_states``, or pyarrow missing).
+    """
+    try:
+        import pyarrow.parquet as pq
+
+        total = int(definition["dataset"]["states"]["number_of_states"])
+        cache = raw / ".pyexocross_cache"
+        manifest = json.loads((cache / "manifest.json").read_text())
+        kept = pq.ParquetFile(cache / manifest["states"]["path"]).metadata.num_rows
+    except (ImportError, OSError, KeyError, TypeError, ValueError):
+        return None
+    return max(total - kept, 0)
+
+
+def _missing_states_note(raw: Path, definition: dict, casts: list[tuple[str, str, str]]) -> str | None:
+    """Warning text if transitions of the dataset refer to states without energy.
+
+    Parameters
+    ----------
+    raw : Path
+        Directory of the downloaded dataset.
+    definition : dict
+        The dataset's ``.def.json``.
+    casts : list of (str, str, str)
+        Casts made by :func:`_consistent_parquet_chunks` during the conversion.
+
+    Returns
+    -------
+    str or None
+        The text, with the number of dropped states if known; None if no state is
+        missing.
+    """
+    dropped = _states_without_energy(raw, definition)
+    if dropped:
+        total = definition["dataset"]["states"]["number_of_states"]
+        return (f"{dropped} of {total} states have no energy (nan in the states file); "
+                "PyExoCross leaves the transitions to these states out")
+    if dropped is None and _missing_state_casts(casts):
+        return MISSING_STATES_NOTE
+    return None
 
 
 def _pyexocross_version() -> str | None:
@@ -1167,12 +1307,19 @@ class ExomolBackend(Backend):
             range_options["conversion_threshold"] = smin
         logger.info("ExoMol %s: converting with PyExoCross ...", iso.name)
         logger.debug("ExoMol %s: quanta global=%s local=%s", iso.name, quanta.global_, quanta.local)
+        casts: list[tuple[str, str, str]] = []
         try:
-            with captured_output(log), warnings.catch_warnings():
+            with captured_output(log), warnings.catch_warnings(), _consistent_parquet_chunks(casts):
                 warnings.simplefilter("ignore")
                 px.conversion(conversion_format="HITRAN", **common, **qn_options, **range_options)
         except Exception as exc:
             raise RuntimeError(f"PyExoCross conversion failed for {iso.name}: {exc} (log: {log})") from exc
+        finally:
+            if casts:
+                logger.debug("ExoMol %s: PyExoCross range cache, cast columns: %s", iso.name, casts)
+        missing_states = _missing_states_note(raw, definition, casts)
+        if missing_states:
+            logger.warning("ExoMol %s: %s", iso.name, missing_states)
 
         src_par = work / "conversion" / "ExoMol2HITRAN" / f"{iso.name}.par"
         if not src_par.is_file():
@@ -1247,6 +1394,8 @@ class ExomolBackend(Backend):
                 + [reference("Zhang2024")],
             }
         )
+        if missing_states:
+            meta["line_list"]["warning"] = missing_states
         json_path = self._write_outputs(paths, meta, temps, q, existing)
         logger.info("ExoMol %s: wrote %s (%s)", iso.name, json_path.with_suffix(""), meta["output_format"])
         return json_path
