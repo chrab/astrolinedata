@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Bugfix: ExoMol downloads without an isotopologue use the main isotopologue, not the first
+  one in `exomol.all` (e.g. `1H-2H-16O` for H2O, `26Al-16O` for AlO).
+
 ## 0.2.2 (2026-12-03)
 
 - Change: The extra `exomol` limits numpy to < 2 (PyExoCross supports only numpy 1);

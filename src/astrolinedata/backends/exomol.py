@@ -69,6 +69,7 @@ from .base import (
     selection_suffix,
     tabulated_pf_on_grid,
 )
+from .nlte import is_main_slug
 
 #: ExoMol master file: all molecules and isotopologues with their recommended dataset.
 MASTER_URL = "https://www.exomol.com/db/exomol.all"
@@ -793,8 +794,10 @@ class ExomolBackend(Backend):
             Molecule formula or name; it must be in exomol.all.
         isotopologue : str or None, optional
             Iso slug, e.g. ``"29Si-16O"`` (an exact match is preferred, otherwise case
-            is ignored). None selects the first isotopologue of the molecule in
-            exomol.all.
+            is ignored). None selects the main isotopologue (every atom with the mass
+            number of :data:`~astrolinedata.species.DEFAULT_MASS_NUMBER`, e.g.
+            ``1H2-16O``), or the first isotopologue of the molecule in exomol.all if
+            none is listed.
         dataset : str or None, optional
             Dataset name (case is ignored when checked against the API). None selects
             the recommended dataset as described above.
@@ -821,7 +824,7 @@ class ExomolBackend(Backend):
         formula = entries[0].molecule
         key = None if isotopologue is None else str(isotopologue).strip()
         if key is None:
-            entry = entries[0]
+            entry = next((e for e in entries if is_main_slug(e.iso_slug)), entries[0])
         else:
             hits = [e for e in entries if e.iso_slug == key] or [
                 e for e in entries if e.iso_slug.casefold() == key.casefold()

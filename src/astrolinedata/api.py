@@ -250,8 +250,7 @@ def resolve(
         Molecule formula as used by the database, e.g. ``"CO"`` or ``"SiO"``.
     isotopologue : str, int or None, optional
         HITRAN local id (1 = most abundant), AFGL code, HITRAN formula or iso slug
-        (``"28Si-16O"``). Default: the main isotopologue (HITRAN) or the first one
-        listed in ``exomol.all`` (ExoMol).
+        (``"28Si-16O"``). Default: the main isotopologue.
     database : str or None, optional
         ``"hitran"``, ``"exomol"``, ``"lamda"``, ``"emaa"``, ``"chianti"`` or ``"cdms"``. Default:
         guessed, see Notes (only HITRAN or ExoMol; NLTE databases must be given).
@@ -392,7 +391,7 @@ def download(
         Molecule formula, e.g. ``"H2O"``, ``"CO"``, ``"SiO"``.
     isotopologue : str, int or None, optional
         HITRAN local id (1 = most abundant), AFGL code or iso slug (``"28Si-16O"``).
-        Default: the main isotopologue (HITRAN) or the first listed one (ExoMol).
+        Default: the main isotopologue.
         Ignored if ``all_isotopologues`` is True.
     database : str or None, optional
         ``"hitran"``, ``"exomol"``, ``"lamda"``, ``"emaa"``, ``"chianti"`` or ``"cdms"``. Default:

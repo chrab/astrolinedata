@@ -55,6 +55,20 @@ def test_find(seeded_cache):
     assert be.find("SiO", "29Si-16O", dataset="EBJT").name == "29Si-16O__EBJT"
 
 
+def test_find_default_is_main_isotopologue(seeded_cache, data_dir):
+    """Without an isotopologue, find() takes the main one, not the first one in exomol.all."""
+    _, entries = parse_exomol_all((data_dir / "exomol.all").read_text())
+    first = {}
+    for e in entries:
+        first.setdefault(e.molecule, e.iso_slug)
+    assert (first["H2O"], first["TiO"], first["AlO"]) == ("1H-2H-16O", "46Ti-16O", "26Al-16O")
+    be = get_backend("exomol", seeded_cache)
+    for molecule, main in [("H2O", "1H2-16O"), ("TiO", "48Ti-16O"), ("AlO", "27Al-16O"), ("SiO", "28Si-16O")]:
+        assert be.find(molecule).iso_slug == main
+    # no main isotopologue listed (Y and Zr are not in DEFAULT_MASS_NUMBER) -> the first one
+    assert be.find("ZrO").iso_slug == first["ZrO"]
+
+
 def test_find_errors(seeded_cache):
     be = get_backend("exomol", seeded_cache)
     with pytest.raises(NotFoundError, match="Available datasets"):
