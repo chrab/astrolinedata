@@ -195,6 +195,38 @@ def test_isotope_formulas(seeded_cache, monkeypatch):
         ald.resolve("13C17O", database="lamda", config=seeded_cache)
 
 
+def test_iso_slug_as_molecule(seeded_cache):
+    """An iso slug alone (26Al-16O) is read as parent molecule + isotopologue."""
+    iso = ald.resolve("26Al-16O", database="exomol", config=seeded_cache)  # in exomol.all
+    assert (iso.molecule, iso.iso_slug, iso.dataset) == ("AlO", "26Al-16O", "ATP")
+    iso = ald.resolve("29Si-16O", database="exomol", config=seeded_cache)  # not in exomol.all: from SiO
+    assert (iso.molecule, iso.iso_slug, iso.name) == ("SiO", "29Si-16O", "29Si-16O__EBJT")
+    iso = ald.resolve("26Al-16O", config=seeded_cache)  # database guessed: HITRAN has no AlO
+    assert (iso.database, iso.molecule, iso.iso_slug) == ("exomol", "AlO", "26Al-16O")
+    iso = ald.resolve("13C-16O", database="lamda", config=seeded_cache)
+    assert (iso.molecule, iso.dataset) == ("CO", "13co")
+    with pytest.raises(NotFoundError):
+        ald.resolve("99Zz-16O", database="exomol", config=seeded_cache)
+
+
+def test_slug_molecule_only_if_clear():
+    """The parent molecule of an iso slug: from the catalogue, else by composition if unique."""
+    from types import SimpleNamespace
+
+    from astrolinedata.api import _slug_molecule
+    from astrolinedata.species import Isotopologue
+
+    entries = [Isotopologue(database="x", molecule=m, iso_slug=s, dataset="d")
+               for m, s in [("HCN", "1H-12C-14N"), ("HNC", "1H-14N-12C"), ("CO", "12C-16O")]]
+    be = SimpleNamespace(name="x", catalogue=lambda: entries)
+    assert _slug_molecule(be, "1H-14N-12C") == "HNC"  # listed: no guess needed
+    assert _slug_molecule(be, "13C-18O") == "CO"  # composition, one molecule
+    with pytest.raises(NotFoundError, match="HCN or HNC"):
+        _slug_molecule(be, "1H-13C-14N")  # composition of two molecules: no guess
+    assert _slug_molecule(be, "12C-32S") is None
+    assert _slug_molecule(be, "CO") is None  # not an iso slug
+
+
 def test_updates_command_says_what_was_checked(config, tmp_path, monkeypatch, capsys):
     """Without a report: the number of local datasets checked, or that there is no local data."""
     import json

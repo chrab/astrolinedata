@@ -431,7 +431,7 @@ def build_parser(prog: str = "astrolinedata") -> argparse.ArgumentParser:
     s.set_defaults(func=cmd_search)
 
     s = sub.add_parser("download", help="download and convert isotopologues")
-    s.add_argument("molecule", nargs="?", help="molecule formula, e.g. H2O, CO, SiO (not with --all)")
+    s.add_argument("molecule", nargs="?", help="molecule formula (H2O, CO, SiO), formula with mass numbers (13CO) or iso slug (26Al-16O); not with --all")
     s.add_argument(
         "isotopologue", nargs="?",
         help="HITRAN local id (1, 2, ...), AFGL code or iso slug (28Si-16O); default: main isotopologue",

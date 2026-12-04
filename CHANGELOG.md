@@ -9,6 +9,7 @@
 - Feature: Warning (also in the `.json`) when ExoMol states have no energy; PyExoCross leaves
   the transitions to these states out.
 - Feature: Status line during ExoMol conversions (elapsed time, PyExoCross step and progress).
+- Feature: An iso slug alone selects its molecule (`ald download 26Al-16O` = AlO, 26Al-16O).
 
 ## 0.2.2 (2026-12-03)
 

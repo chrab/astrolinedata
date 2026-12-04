@@ -39,7 +39,7 @@ from .fortran import write_fortran_module
 from .log import logger
 from .net import DownloadError
 from .references import export_bibtex
-from .species import Isotopologue, isotope_formula_readings
+from .species import Isotopologue, formula_composition, isotope_formula_readings, slug_composition
 
 if TYPE_CHECKING:
     from .formats.fits import FitsCheck
@@ -168,11 +168,54 @@ def search(
     return results
 
 
+#: ExoMol-style iso slug: mass number + element (+ count), joined by "-", e.g. 1H2-16O, 14N-16O_p
+_SLUG_RE = re.compile(r"\d+[A-Z][a-z]?\d*(-\d+[A-Z][a-z]?\d*)*(_[pm])?")
+
+
+def _slug_molecule(be: Backend, slug: str) -> str | None:
+    """The parent molecule of an iso slug (``26Al-16O`` -> ``AlO``) in a database.
+
+    A molecule is used only if it is clear: the molecule of the catalogue entry with
+    this iso slug, else the only molecule of the catalogue with the same elements and
+    counts (e.g. ``29Si-16O`` -> ``SiO`` if the catalogue lists only ``28Si-16O``).
+
+    Parameters
+    ----------
+    be : Backend
+        The database.
+    slug : str
+        The iso slug.
+
+    Returns
+    -------
+    str or None
+        The molecule, or None if ``slug`` is not an iso slug or no molecule matches.
+
+    Raises
+    ------
+    NotFoundError
+        If several molecules match (e.g. isomers such as HCN and HNC).
+    """
+    composition = slug_composition(slug) if _SLUG_RE.fullmatch(slug) else None
+    if composition is None:
+        return None
+    entries = be.catalogue()
+    listed = sorted({e.molecule for e in entries if e.iso_slug.casefold() == slug.casefold()})
+    if not listed:
+        listed = sorted({e.molecule for e in entries if formula_composition(e.molecule) == composition})
+    if len(listed) > 1:
+        raise NotFoundError(f"{be.name}: {slug!r} can be an isotopologue of " + " or ".join(listed)
+                            + "; give the molecule and the iso slug")
+    return listed[0] if listed else None
+
+
 def _isotope_formula(be: Backend, molecule: str, isotopologue) -> tuple[str, object]:
-    """Turn a formula with mass numbers (``H13CO+``) into parent molecule and iso slug.
+    """Turn an iso slug (``26Al-16O``) or a formula with mass numbers (``H13CO+``) into
+    parent molecule and iso slug.
 
     Only if no isotopologue is given and the database does not know ``molecule`` as it
-    is (known names always win). The readings of
+    is (known names always win). An iso slug gives its molecule with
+    :func:`_slug_molecule`. For a formula, the readings of
     :func:`~astrolinedata.species.isotope_formula_readings` are checked against the
     catalogue; the one that the database has is used.
 
@@ -197,6 +240,13 @@ def _isotope_formula(be: Backend, molecule: str, isotopologue) -> tuple[str, obj
     """
     if isotopologue is not None:
         return molecule, isotopologue
+    slug = molecule.strip()
+    if _SLUG_RE.fullmatch(slug) and not be.list_species(slug):
+        parent = _slug_molecule(be, slug)
+        if parent is None:
+            return molecule, isotopologue
+        logger.info("%s: %s = %s, isotopologue %s", be.name, slug, parent, slug)
+        return parent, slug
     readings = isotope_formula_readings(molecule)
     if not readings or be.list_species(molecule):
         return molecule, isotopologue
@@ -209,10 +259,6 @@ def _isotope_formula(be: Backend, molecule: str, isotopologue) -> tuple[str, obj
         return molecule, isotopologue
     logger.info("%s: %s = %s, isotopologue %s", be.name, molecule, found[0].molecule, found[0].iso_slug)
     return found[0].molecule, found[0].iso_slug
-
-
-#: ExoMol-style iso slug: mass number + element (+ count), joined by "-", e.g. 1H2-16O, 14N-16O_p
-_SLUG_RE = re.compile(r"\d+[A-Z][a-z]?\d*(-\d+[A-Z][a-z]?\d*)*(_[pm])?")
 
 
 def _guess_databases(isotopologue, dataset) -> tuple[list[str], str]:

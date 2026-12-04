@@ -163,3 +163,8 @@ Instead of molecule and iso slug, a formula with mass numbers can be given: ``13
 number in front of an atom is a mass number if it is at least 10 (or at the start) and
 close to the main isotope; otherwise it is a count, so ``C2H`` and ``HC3N`` keep their
 meaning, and a molecule name that the database knows always wins.
+
+The iso slug alone also works: ``astrolinedata download 26Al-16O --db exomol`` is read as
+molecule ``AlO`` and isotopologue ``26Al-16O``. The molecule is the one of the database
+entry with this iso slug, or else the only molecule with the same elements (``29Si-16O``
+-> ``SiO``). If several molecules match (isomers such as HCN and HNC), give the molecule.
