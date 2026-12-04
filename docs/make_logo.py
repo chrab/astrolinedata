@@ -84,9 +84,54 @@ def logo_svg(dark: bool = False, tagline: str = TAGLINE) -> str:
 '''
 
 
+
+def social_svg(tagline: str = TAGLINE) -> str:
+    """GitHub social preview (1280 x 640): word mark, tagline and a wide band spectrum."""
+    width, height = 1280, 640
+    font = "font-family=\"'Source Sans 3','Source Sans Pro','Segoe UI','Helvetica Neue',Inter,Arial,'DejaVu Sans',sans-serif\""
+    left, right, base, top = 130.0, 1150.0, 556.0, 330.0
+    bars = []
+    for x, h in band_lines():
+        px = left + (x + 1) / 2 * (right - left)
+        py = base - h * (base - top)
+        bars.append(f'<line x1="{px:.1f}" y1="{base:.1f}" x2="{px:.1f}" y2="{py:.1f}"/>')
+    stars = [(96, 70, 2.0), (300, 46, 1.6), (520, 92, 1.4), (760, 40, 2.2), (980, 84, 1.6), (1190, 56, 2.4),
+             (1222, 210, 1.5), (60, 300, 1.6), (1236, 360, 1.3), (420, 150, 1.2), (870, 132, 1.3)]
+    star_svg = "".join(f'<circle cx="{x}" cy="{y}" r="{r}"/>' for x, y, r in stars)
+    return f'''<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="0 0 {width} {height}">
+  <title>astrolinedata</title>
+  <defs>
+    <linearGradient id="s-sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#0b1633"/>
+      <stop offset="1" stop-color="#1d3566"/>
+    </linearGradient>
+    <linearGradient id="s-lines" gradientUnits="userSpaceOnUse" x1="{left}" y1="0" x2="{right}" y2="0">
+      <stop offset="0" stop-color="#5ec8ff"/>
+      <stop offset="0.5" stop-color="#f4f1e8"/>
+      <stop offset="1" stop-color="#ffa24c"/>
+    </linearGradient>
+    <radialGradient id="s-glow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#fff6d8" stop-opacity="1"/>
+      <stop offset="0.35" stop-color="#ffd27a" stop-opacity="0.55"/>
+      <stop offset="1" stop-color="#ffd27a" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="{width}" height="{height}" fill="url(#s-sky)"/>
+  <g fill="#ffffff" opacity="0.7">{star_svg}</g>
+  <circle cx="124" cy="92" r="80" fill="url(#s-glow)"/>
+  <circle cx="124" cy="92" r="11" fill="#fffbea"/>
+  <text x="{width / 2}" y="200" text-anchor="middle" {font} font-size="132" letter-spacing="-1" fill="#f2f5fb"><tspan font-weight="300">astro</tspan><tspan font-weight="700" fill="#ffb15e">line</tspan><tspan font-weight="300">data</tspan></text>
+  <text x="{width / 2}" y="264" text-anchor="middle" {font} font-size="34" letter-spacing="2" fill="#f2f5fb" opacity="0.75">{tagline}</text>
+  <g stroke="url(#s-lines)" stroke-width="8" stroke-linecap="round">{"".join(bars)}</g>
+  <line x1="100" y1="{base + 16}" x2="1180" y2="{base + 16}" stroke="#9fb3d9" stroke-width="3" stroke-linecap="round" opacity="0.8"/>
+</svg>
+'''
+
+
 if __name__ == "__main__":
     out = Path(sys.argv[1] if len(sys.argv) > 1 else ".")
     out.mkdir(parents=True, exist_ok=True)
     (out / "astrolinedata-icon.svg").write_text(icon_svg())
     (out / "astrolinedata-logo.svg").write_text(logo_svg())
     (out / "astrolinedata-logo-dark.svg").write_text(logo_svg(dark=True))
+    (out / "astrolinedata-social.svg").write_text(social_svg())
