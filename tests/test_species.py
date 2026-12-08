@@ -106,3 +106,15 @@ def test_isotope_formula_readings(text, readings):
     from astrolinedata.species import isotope_formula_readings
 
     assert [(r.molecule, r.iso_slug) for r in isotope_formula_readings(text)] == readings
+
+
+def test_slug_isotopes():
+    """Isotopes and their counts of an iso slug; the order of the atoms does not matter."""
+    from astrolinedata.species import slug_isotopes
+
+    assert slug_isotopes("12C-1H2-13C-1H2") == slug_isotopes("13C-12C-1H4")
+    assert slug_isotopes("12C-1H2-13C-1H2") == (frozenset({(12, "C", 1), (13, "C", 1), (1, "H", 4)}), "")
+    assert slug_isotopes("14N-15N-16O") == slug_isotopes("15N-14N-16O")  # position isomers: same isotopes
+    assert slug_isotopes("12C2-1H4") != slug_isotopes("12C-13C-1H4")
+    assert slug_isotopes("1H-12C-16O_p") != slug_isotopes("1H-12C-16O")
+    assert slug_isotopes("CO") is None and slug_isotopes("cis-31P2-1H2") is None

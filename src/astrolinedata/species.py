@@ -406,6 +406,36 @@ def slug_composition(slug: str) -> tuple[frozenset, str] | None:
     return frozenset(counts.items()), charge
 
 
+def slug_isotopes(slug: str) -> tuple[frozenset, str] | None:
+    """Return the isotopes of an iso slug and their counts, in any order of the atoms.
+
+    Two iso slugs with the same isotopes but another order (``12C-1H2-13C-1H2`` and
+    ``13C-12C-1H4``) give the same result. Position isomers (``14N-15N-16O`` and
+    ``15N-14N-16O``) do too, so a match is unique only if just one candidate has it.
+
+    Parameters
+    ----------
+    slug : str
+        Iso slug, e.g. ``"12C-1H2-13C-1H2"``.
+
+    Returns
+    -------
+    tuple of (frozenset, str) or None
+        ``(frozenset of (mass number, element, count) triples, charge suffix)``,
+        e.g. ``(frozenset({(12, "C", 1), (13, "C", 1), (1, "H", 4)}), "")``. None if
+        ``slug`` is not an iso slug.
+    """
+    body, charge = _split_charge(slug)
+    counts: dict[tuple[int, str], int] = {}
+    for part in body.split("-"):
+        m = _SLUG_PART.fullmatch(part)
+        if m is None:
+            return None
+        key = (int(m[1]), m[2])
+        counts[key] = counts.get(key, 0) + int(m[3] or 1)
+    return frozenset((mass, el, n) for (mass, el), n in counts.items()), charge
+
+
 def formula_composition(formula: str) -> tuple[frozenset, str] | None:
     """Return the element counts of a molecular formula.
 

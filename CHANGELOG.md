@@ -10,6 +10,8 @@
   the transitions to these states out.
 - Feature: Status line during ExoMol conversions (elapsed time, PyExoCross step and progress).
 - Feature: An iso slug alone selects its molecule (`ald download 26Al-16O` = AlO, 26Al-16O).
+- Feature: Formulas as the database writes them (`12CH213CH2`) and short forms (`13CCH4`)
+  select the isotopologue with the same isotopes, if only one has them.
 
 ## 0.2.2 (2026-12-03)
 

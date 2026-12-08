@@ -39,7 +39,7 @@ from .fortran import write_fortran_module
 from .log import logger
 from .net import DownloadError
 from .references import export_bibtex
-from .species import Isotopologue, formula_composition, isotope_formula_readings, slug_composition
+from .species import Isotopologue, formula_composition, isotope_formula_readings, slug_composition, slug_isotopes
 
 if TYPE_CHECKING:
     from .formats.fits import FitsCheck
@@ -158,9 +158,13 @@ def search(
         be = get_backend(db, cfg)
         try:
             hits = be.search(query)
-            if not hits:  # a formula with mass numbers: H13CO+, 13CO, HDO
-                for reading in isotope_formula_readings(query):
-                    hits += [e for e in be.search(reading.iso_slug) if e not in hits]
+            if not hits:  # a formula with mass numbers: H13CO+, 13CO, HDO, 12CH213CH2
+                try:
+                    matches = _formula_matches(be, query)
+                except FileNotFoundError:  # no local database (CHIANTI); be.search() warned
+                    matches = []
+                for molecule, slug in matches:
+                    hits += [e for e in be.list_species(molecule) if e.iso_slug == slug and e not in hits]
         except DownloadError as exc:
             logger.warning("%s: %s", db, exc)
             hits = []
@@ -209,15 +213,74 @@ def _slug_molecule(be: Backend, slug: str) -> str | None:
     return listed[0] if listed else None
 
 
+def _parent_molecules(be: Backend, entries: list[Isotopologue], name: str) -> list[str]:
+    """Molecules of the database for a molecule name read from a formula.
+
+    ``name`` itself if the database knows it, else all catalogue molecules with the same
+    elements and counts (``CH2CH2`` -> ``C2H4``).
+    """
+    if be.list_species(name):
+        return [name]
+    composition = formula_composition(name)
+    if composition is None:
+        return []
+    return sorted({e.molecule for e in entries if formula_composition(e.molecule) == composition})
+
+
+def _formula_matches(be: Backend, text: str) -> list[tuple[str, str]]:
+    """The isotopologues of a database that a formula with mass numbers can mean.
+
+    In this order, the first step that finds something decides:
+
+    1. the database's own formula of an isotopologue, exactly as written
+       (HITRAN ``12CH213CH2``, ``14N15N16O``);
+    2. a reading of :func:`~astrolinedata.species.isotope_formula_readings` with the
+       iso slug of the database (the order of the atoms counts: ``15NNO`` is
+       ``15N-14N-16O``, ``N15NO`` is ``14N-15N-16O``);
+    3. a reading with the same isotopes in another order
+       (:func:`~astrolinedata.species.slug_isotopes`: ``13CCH4`` is ``12C-1H2-13C-1H2``).
+
+    The parent molecule of a reading may have another name in the database
+    (``CH2CH2`` -> ``C2H4``, see :func:`_parent_molecules`).
+
+    Parameters
+    ----------
+    be : Backend
+        The database.
+    text : str
+        The formula as given by the user.
+
+    Returns
+    -------
+    list of (str, str)
+        ``(molecule, iso slug)`` pairs, sorted; empty if nothing matches. More than one
+        pair means the formula is not unique (e.g. ``NO15N``: 456 or 546 of N2O).
+    """
+    text = text.strip()
+    entries = be.catalogue()
+    exact = sorted({(e.molecule, e.iso_slug) for e in entries if e.formula and e.formula == text})
+    if exact:
+        return exact
+    same_slug: set[tuple[str, str]] = set()
+    same_isotopes: set[tuple[str, str]] = set()
+    for reading in isotope_formula_readings(text):
+        isotopes = slug_isotopes(reading.iso_slug)
+        for parent in _parent_molecules(be, entries, reading.molecule):
+            for e in be.list_species(parent):
+                if e.iso_slug.casefold() == reading.iso_slug.casefold():
+                    same_slug.add((parent, e.iso_slug))
+                elif isotopes is not None and slug_isotopes(e.iso_slug) == isotopes:
+                    same_isotopes.add((parent, e.iso_slug))
+    return sorted(same_slug or same_isotopes)
+
+
 def _isotope_formula(be: Backend, molecule: str, isotopologue) -> tuple[str, object]:
-    """Turn an iso slug (``26Al-16O``) or a formula with mass numbers (``H13CO+``) into
-    parent molecule and iso slug.
+    """Turn an iso slug (``26Al-16O``) or a formula with mass numbers (``H13CO+``,
+    ``12CH213CH2``, ``13CCH4``) into parent molecule and iso slug.
 
     Only if no isotopologue is given and the database does not know ``molecule`` as it
     is (known names always win). An iso slug gives its molecule with
-    :func:`_slug_molecule`. For a formula, the readings of
-    :func:`~astrolinedata.species.isotope_formula_readings` are checked against the
-    catalogue; the one that the database has is used.
+    :func:`_slug_molecule`, a formula its isotopologue with :func:`_formula_matches`.
 
     Parameters
     ----------
@@ -236,29 +299,27 @@ def _isotope_formula(be: Backend, molecule: str, isotopologue) -> tuple[str, obj
     Raises
     ------
     NotFoundError
-        If several readings are in the database.
+        If the formula or iso slug fits several isotopologues or molecules.
     """
     if isotopologue is not None:
         return molecule, isotopologue
-    slug = molecule.strip()
-    if _SLUG_RE.fullmatch(slug) and not be.list_species(slug):
-        parent = _slug_molecule(be, slug)
+    text = molecule.strip()
+    if be.list_species(text):
+        return molecule, isotopologue
+    if _SLUG_RE.fullmatch(text):
+        parent = _slug_molecule(be, text)
         if parent is None:
             return molecule, isotopologue
-        logger.info("%s: %s = %s, isotopologue %s", be.name, slug, parent, slug)
-        return parent, slug
-    readings = isotope_formula_readings(molecule)
-    if not readings or be.list_species(molecule):
-        return molecule, isotopologue
-    found = [r for r in readings
-             if any(e.iso_slug.casefold() == r.iso_slug.casefold() for e in be.list_species(r.molecule))]
+        logger.info("%s: %s = %s, isotopologue %s", be.name, text, parent, text)
+        return parent, text
+    found = _formula_matches(be, text)
     if len(found) > 1:
-        raise NotFoundError(f"{be.name}: {molecule!r} can mean " + " or ".join(f"{r.molecule} {r.iso_slug}" for r in found)
+        raise NotFoundError(f"{be.name}: {text!r} can mean " + " or ".join(f"{m} {s}" for m, s in found)
                             + "; give the molecule and the iso slug")
     if not found:
         return molecule, isotopologue
-    logger.info("%s: %s = %s, isotopologue %s", be.name, molecule, found[0].molecule, found[0].iso_slug)
-    return found[0].molecule, found[0].iso_slug
+    logger.info("%s: %s = %s, isotopologue %s", be.name, text, *found[0])
+    return found[0]
 
 
 def _guess_databases(isotopologue, dataset) -> tuple[list[str], str]:

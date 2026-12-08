@@ -227,6 +227,32 @@ def test_slug_molecule_only_if_clear():
     assert _slug_molecule(be, "CO") is None  # not an iso slug
 
 
+@pytest.mark.parametrize("text, slug", [
+    ("12CH213CH2", "12C-1H2-13C-1H2"),  # HITRAN's own formula
+    ("13CCH4", "12C-1H2-13C-1H2"),  # short forms: same isotopes, other order
+    ("12C13CH4", "12C-1H2-13C-1H2"),
+    ("CH213CH2", "12C-1H2-13C-1H2"),  # parent CH2CH2 = C2H4
+    ("H2C13CH2", "12C-1H2-13C-1H2"),
+    ("14N15N16O", "14N-15N-16O"),  # position isomers: the position decides
+    ("N15NO", "14N-15N-16O"),
+    ("15NNO", "15N-14N-16O"),
+    ("16O12C18O", "16O-12C-18O"),
+])
+def test_formulas_as_written_or_short(seeded_cache, text, slug):
+    """A formula with mass numbers selects the isotopologue with the same isotopes."""
+    iso = ald.resolve(text, database="hitran", config=seeded_cache)
+    assert iso.iso_slug == slug
+    assert [e.iso_slug for e in ald.search(text, "hitran", config=seeded_cache)["hitran"]] == [slug]
+
+
+def test_formula_matching_two_isotopologues(seeded_cache):
+    """Same isotopes as two isotopologues and no position match: ask for the iso slug."""
+    with pytest.raises(NotFoundError, match="14N-15N-16O or N2O 15N-14N-16O"):
+        ald.resolve("NO15N", database="hitran", config=seeded_cache)
+    hits = ald.search("NO15N", "hitran", config=seeded_cache)["hitran"]
+    assert [e.iso_slug for e in hits] == ["14N-15N-16O", "15N-14N-16O"]
+
+
 def test_updates_command_says_what_was_checked(config, tmp_path, monkeypatch, capsys):
     """Without a report: the number of local datasets checked, or that there is no local data."""
     import json

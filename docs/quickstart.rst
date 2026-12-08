@@ -164,6 +164,13 @@ number in front of an atom is a mass number if it is at least 10 (or at the star
 close to the main isotope; otherwise it is a count, so ``C2H`` and ``HC3N`` keep their
 meaning, and a molecule name that the database knows always wins.
 
+The formula of the database itself also works (HITRAN: ``12CH213CH2``, ``16O12C18O``),
+and so does a short form that marks only the rare isotopes (``13CCH4``, ``CH213CH2``,
+``CH3D``). Without an exact match, the isotopologue with the same isotopes is used,
+whatever the order of the atoms, but only if just one isotopologue has them. For
+position isomers the order decides: ``15NNO`` is ``15N-14N-16O`` (N2O 546), ``N15NO``
+is ``14N-15N-16O`` (456); ``NO15N`` matches both and gives an error that lists them.
+
 The iso slug alone also works: ``astrolinedata download 26Al-16O --db exomol`` is read as
 molecule ``AlO`` and isotopologue ``26Al-16O``. The molecule is the one of the database
 entry with this iso slug, or else the only molecule with the same elements (``29Si-16O``
