@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Bugfix: ExoMol conversions stop if PyExoCross writes a faulty `.par` file (lines not 160
+  characters long, or `nan` in a number; PyExoCross 1.1.22, e.g. 27Al-16O ATP); before,
+  only a warning. An earlier output is kept.
+- Change: `check_par` also reports `nan`/`inf` in numeric fields (`ParCheck.describe()`).
 - Bugfix: ExoMol downloads without an isotopologue use the main isotopologue, not the first
   one in `exomol.all` (e.g. `1H-2H-16O` for H2O, `26Al-16O` for AlO).
 - Bugfix: Workaround for PyExoCross 1.1.22: conversions failed with "Table schema does not

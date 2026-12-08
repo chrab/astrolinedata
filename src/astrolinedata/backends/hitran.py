@@ -638,7 +638,7 @@ class HitranBackend(Backend):
             raise ValueError(f"HITRAN has no {iso.iso_slug} lines {describe_selection(nu_range, smin)}")
         check = check_par(paths["par"])
         if not check.ok:
-            raise ValueError(f"{paths['par']}: {check.n_bad} lines are not 160 characters long")
+            raise ValueError(f"{paths['par']}: {check.describe()}")
 
         temps, q, pf_info = self.partition_function(iso)
         if not temps:

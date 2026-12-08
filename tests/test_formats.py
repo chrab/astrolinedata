@@ -165,6 +165,27 @@ def test_check_par_detects_bad_lines(tmp_path):
     assert check.nu_min == check.nu_max == RECORD["nu"]  # bad lines are not read
 
 
+def test_check_par_detects_nan_in_numeric_fields(tmp_path):
+    """nan/inf in a numeric field is an error; in a text field (quanta) it is not."""
+    line = format_par_line(RECORD)
+    gp_nan = line[:146] + "    nan" + line[153:]
+    ierr_nan = line[:127] + "   nan" + line[133:]
+    quanta_nan = line[:97] + "nan".rjust(15) + line[112:]
+    assert len(gp_nan) == len(ierr_nan) == len(quanta_nan) == 160
+    path = tmp_path / "nan.par"
+    path.write_text("\n".join([line, gp_nan, quanta_nan, ierr_nan, "too short"]) + "\n")
+    check = check_par(path)
+    assert not check.ok
+    assert (check.n_bad, check.bad_lines) == (1, [5])
+    assert (check.n_nan, check.nan_lines) == (2, [2, 4])
+    assert check.describe() == (
+        "1 of 5 lines are not 160 characters long (line 5); "
+        "2 lines have nan or inf in a numeric field (lines 2, 4)"
+    )
+    path.write_text(line + "\n" + quanta_nan + "\n")
+    assert check_par(path).ok and check_par(path).describe() == "2 lines, all correct"
+
+
 def test_check_par_empty_file(tmp_path):
     path = tmp_path / "empty.par"
     path.write_text("")

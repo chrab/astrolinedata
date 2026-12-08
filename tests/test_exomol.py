@@ -596,3 +596,20 @@ def test_pyexocross_status_several_files():
     assert status("Combining a.trans.bz2 [██████████] 100%") == "transitions: 1 of 3 files done"
     assert status("Combining a.trans.bz2 [██████████] 100%") == "transitions: 1 of 3 files done"  # counted once
     assert status("Combining b.trans.bz2 [██████████] 100%") == "transitions: 2 of 3 files done"
+
+
+def test_faulty_pyexocross_par_stops_the_conversion(tmp_path):
+    """A .par file from PyExoCross with wrong lines is an error, with the problems."""
+    from astrolinedata.formats.par import format_par_line
+
+    good = format_par_line({"molec_id": 99, "local_iso_id": 1, "nu": 1.0, "sw": 1e-20, "a": 1e-3,
+                            "elower": 10.0, "gp": 3.0, "gpp": 1.0})
+    par = tmp_path / "X__D.par"
+    par.write_text(good + "\n")
+    exomol_mod._check_pyexocross_par(par, "X__D", tmp_path / "x.log")  # correct: no error
+    shifted = good[:127] + "300000.0" + good[133:]  # Ierr written as float: 162 characters
+    assert len(shifted) == 162
+    par.write_text(good + "\n" + shifted + "\n")
+    with pytest.raises(RuntimeError, match=r"PyExoCross wrote a faulty \.par file for X__D: 1 of 2 lines") as err:
+        exomol_mod._check_pyexocross_par(par, "X__D", tmp_path / "x.log")
+    assert str(par) in str(err.value) and "x.log" in str(err.value)

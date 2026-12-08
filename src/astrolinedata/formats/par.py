@@ -40,6 +40,7 @@ from __future__ import annotations
 
 import math
 import os
+import re
 from dataclasses import dataclass, field
 from typing import Iterable, Mapping
 
@@ -76,6 +77,11 @@ PAR_FIELDS: list[tuple[str, int, int]] = [
     ("gpp", 153, 160),
 ]
 _SLICES = {name: (a, b) for name, a, b in PAR_FIELDS}
+
+#: Fields that :func:`check_par` checks for ``nan``/``inf``: all fields with numbers.
+CHECKED_FIELDS = ("molec_id", "local_iso_id", "nu", "sw", "a", "gamma_air", "gamma_self", "elower",
+                  "n_air", "delta_air", "ierr", "gp", "gpp")
+_NOT_FINITE = re.compile(r"nan|inf", re.IGNORECASE)
 
 #: Broadening fields, which may be left blank (value ``None`` or NaN) when a source does
 #: not provide them.
@@ -362,6 +368,11 @@ class ParCheck:
         :data:`PAR_LINE_LENGTH` characters.
     n_bad : int
         Total number of such lines.
+    nan_lines : list of int
+        1-based numbers of the first (at most 20) lines with 160 characters that have
+        ``nan`` or ``inf`` in a numeric field (:data:`CHECKED_FIELDS`).
+    n_nan : int
+        Total number of such lines.
     nu_min, nu_max : float or None
         Smallest and largest wavenumber [cm-1] of the lines with 160 characters;
         None if there is no such line.
@@ -372,13 +383,34 @@ class ParCheck:
     n_lines: int = 0
     bad_lines: list[int] = field(default_factory=list)  # 1-based line numbers (first 20)
     n_bad: int = 0
+    nan_lines: list[int] = field(default_factory=list)  # 1-based line numbers (first 20)
+    n_nan: int = 0
     nu_min: float | None = None
     nu_max: float | None = None
 
     @property
     def ok(self) -> bool:
-        """True if the file has at least one line and every line has 160 characters."""
-        return self.n_lines > 0 and self.n_bad == 0
+        """True if the file has lines, all with 160 characters and no nan/inf in a number."""
+        return self.n_lines > 0 and self.n_bad == 0 and self.n_nan == 0
+
+    def describe(self) -> str:
+        """The result as one sentence, e.g. ``"1 of 5 lines are not 160 characters long (line 5)"``.
+
+        Returns
+        -------
+        str
+            The problems, separated by ``"; "``, or ``"<n> lines, all correct"``.
+        """
+        if self.n_lines == 0:
+            return "no lines"
+        parts = []
+        if self.n_bad:
+            parts.append(f"{self.n_bad} of {self.n_lines} lines are not {PAR_LINE_LENGTH} characters long "
+                         f"({_line_list(self.bad_lines, self.n_bad)})")
+        if self.n_nan:
+            parts.append(f"{self.n_nan} lines have nan or inf in a numeric field "
+                         f"({_line_list(self.nan_lines, self.n_nan)})")
+        return "; ".join(parts) or f"{self.n_lines} lines, all correct"
 
     @property
     def wl_min(self) -> float | None:
@@ -391,12 +423,22 @@ class ParCheck:
         return wavelength_range(self.nu_min, self.nu_max)[1]
 
 
-def check_par(path: str | os.PathLike) -> ParCheck:
-    """Check that every line of a ``.par`` file has exactly 160 characters.
+def _line_list(lines: list[int], total: int, show: int = 5) -> str:
+    """``"line 5"``, ``"lines 2, 4"`` or ``"lines 1, 2, 3, 4, 5, ..."`` (at most ``show`` numbers)."""
+    text = ", ".join(map(str, lines[:show]))
+    if total > min(len(lines), show):
+        text += ", ..."
+    return ("line " if total == 1 else "lines ") + text
 
-    Only the line lengths are checked (without the LF or CRLF line ending), not the
-    content of the fields. Empty lines count as bad lines. The wavenumber range of
-    the good lines is recorded as well (unreadable wavenumbers are ignored).
+
+def check_par(path: str | os.PathLike) -> ParCheck:
+    """Check that every line of a ``.par`` file has 160 characters and readable numbers.
+
+    The line lengths are checked (without the LF or CRLF line ending), and the numeric
+    fields (:data:`CHECKED_FIELDS`) of the lines with 160 characters must not contain
+    ``nan`` or ``inf``. Text fields (quanta) are not checked. Empty lines count as bad
+    lines. The wavenumber range of the good lines is recorded as well (unreadable
+    wavenumbers are ignored).
 
     Parameters
     ----------
@@ -410,7 +452,8 @@ def check_par(path: str | os.PathLike) -> ParCheck:
         overall result.
     """
     result = ParCheck()
-    na, nb = {name: (a, b) for name, a, b in PAR_FIELDS}["nu"]
+    na, nb = _SLICES["nu"]
+    numeric = [_SLICES[name] for name in CHECKED_FIELDS]
     nu_min, nu_max = math.inf, -math.inf
     with open(path, encoding="ascii", errors="replace") as fh:
         for i, line in enumerate(fh, 1):
@@ -420,6 +463,10 @@ def check_par(path: str | os.PathLike) -> ParCheck:
                 if len(result.bad_lines) < 20:
                     result.bad_lines.append(i)
                 continue
+            if any(_NOT_FINITE.search(line[a:b]) for a, b in numeric):
+                result.n_nan += 1
+                if len(result.nan_lines) < 20:
+                    result.nan_lines.append(i)
             try:
                 nu = float(line[na:nb])
             except ValueError:

@@ -295,6 +295,20 @@ Used for: the ExoMol download and the ExoMol → HITRAN conversion, and Q(T).
   - The abundance is 1 through the Python API, so the S values are not abundance-scaled.
   - ν = E′ − E″ is computed from the states; lines with ν < 0 are dropped.
   - The threshold is applied per chunk after the conversion.
+- **Known errors in PyExoCross 1.1.22** (ExoMol → HITRAN):
+  - Rows shift when transitions with ν < 0 are dropped: `linelist_ExoMol2HITRAN` returns
+    ν as a pandas Series that keeps the row labels, the other columns as arrays, and
+    `pd.concat(axis='columns')` joins them by label. After a dropped transition, `Ierr`,
+    `g′` and `g″` belong to the next transition, the last line of the chunk gets `nan`,
+    and `Ierr` is written as a float (`300000.0`, 162-character lines). This happens
+    only when PyExoCross reads the `.trans` files directly ("memory" mode: compressed
+    size × 10 ≤ `max_memory`, 512 MB); its range cache removes ν < 0 first. Example:
+    27Al-16O ATP (46 Λ-doubling transitions with ν < 0, 0.0002–0.11 cm⁻¹).
+    astrolinedata stops the conversion if a line is not 160 characters long or has
+    `nan`/`inf` in a numeric field.
+  - `error_code` gives uncertainties ≥ 1 cm⁻¹ the code `900000` instead of `000000`.
+  - The range cache fails ("Table schema does not match") if a states file has states
+    without energy; astrolinedata works around it (see the warning about such states).
 - **Partition functions** (manual "partitionfunc"): Q(T) = Σ gtot e^(−c₂E/T) over the
   `.states` file, from `ntemp` (the step) to Tmax.
 - **Download** (manual "download"): with `wn_range`, only segment files lying

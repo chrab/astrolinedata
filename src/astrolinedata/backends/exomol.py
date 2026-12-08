@@ -729,6 +729,36 @@ class PyExoCrossStatus:
         return None
 
 
+def _check_pyexocross_par(par: Path, name: str, log: Path | None) -> None:
+    """Stop if PyExoCross wrote a faulty ``.par`` file.
+
+    Every line must have 160 characters and no ``nan``/``inf`` in a numeric field
+    (:func:`~astrolinedata.formats.par.check_par`). PyExoCross 1.1.22 can write such
+    files, e.g. ``Ierr`` as ``300000.0`` (162 characters) and ``g'``/``g"`` of the wrong
+    transition when the line list has transitions with E' < E". An empty file is not
+    checked here (see :meth:`ExomolBackend.convert`).
+
+    Parameters
+    ----------
+    par : Path
+        The ``.par`` file written by PyExoCross (in the work directory).
+    name : str
+        Name of the dataset, e.g. ``"27Al-16O__ATP"``.
+    log : Path or None
+        The PyExoCross log file (None in verbose mode).
+
+    Raises
+    ------
+    RuntimeError
+        If the file has faulty lines; the message lists them. The file is kept.
+    """
+    check = check_par(par)
+    if check.n_lines == 0 or check.ok:
+        return
+    where = f"file kept: {par}" + (f"; log: {log}" if log else "")
+    raise RuntimeError(f"PyExoCross wrote a faulty .par file for {name}: {check.describe()} ({where})")
+
+
 def _pyexocross_version() -> str | None:
     """Installed PyExoCross version, or None."""
     try:
@@ -1388,6 +1418,7 @@ class ExomolBackend(Backend):
         src_par = work / "conversion" / "ExoMol2HITRAN" / f"{iso.name}.par"
         if not src_par.is_file():
             raise RuntimeError(f"PyExoCross did not write {src_par} (log: {log})")
+        _check_pyexocross_par(src_par, iso.name, log)  # before an earlier output is replaced
 
         paths = self.output_paths(iso, nu_range, smin)
         existing = self._existing_outputs(paths)
@@ -1406,11 +1437,6 @@ class ExomolBackend(Backend):
             for ext in ("par", "pf"):
                 paths[ext].unlink(missing_ok=True)
             raise ValueError(f"{iso.name} has no lines {describe_selection(nu_range, smin)}")
-        if not check.ok:
-            logger.warning(
-                "%s: %d of %d lines are not 160 characters long (kept as written by PyExoCross)",
-                paths["par"], check.n_bad, check.n_lines,
-            )
         dataset_info = definition.get("dataset", {})
         iso_info = definition.get("isotopologue", {})
         iso = replace(
