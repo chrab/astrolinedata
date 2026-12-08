@@ -20,7 +20,7 @@ def test_file_and_environment(tmp_path, monkeypatch):
         "[partition_function]\ntmax = 3000.0\n"
         '[hitran]\nq_source = "qfile"\n'
         '[output]\nformat = "fits"\n'
-        "[exomol]\nmax_transitions = 5000\n"
+        '[exomol]\nmax_transitions = 5000\npyexocross_cache = "auto"\n'
     )
     cfg = load_config(path)
     assert cfg.cache_dir == Path("/tmp/c")
@@ -30,6 +30,8 @@ def test_file_and_environment(tmp_path, monkeypatch):
     assert 'format = "fits"' in cfg.to_toml()
     assert cfg.exomol_max_transitions == 5000 and "max_transitions = 5000" in cfg.to_toml()
     assert load_config().exomol_max_transitions == 1_000_000
+    assert cfg.exomol_pyexocross_cache == "auto" and 'pyexocross_cache = "auto"' in cfg.to_toml()
+    assert load_config().exomol_pyexocross_cache == "parquet"
     assert str(path) in cfg.sources
 
     monkeypatch.setenv("ASTROLINEDATA_OUTPUT_DIR", str(tmp_path / "env-out"))
@@ -74,3 +76,5 @@ def test_invalid_values():
         Config(pf_tmin=100.0, pf_tmax=10.0)
     with pytest.raises(ValueError, match="max_transitions"):
         Config(exomol_max_transitions=-1)
+    with pytest.raises(ValueError, match="pyexocross_cache"):
+        Config(exomol_pyexocross_cache="memory")

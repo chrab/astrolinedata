@@ -1384,6 +1384,7 @@ class ExomolBackend(Backend):
             species_id=SPECIES_ID,
             read_path=str(self.cache_dir) + "/",
             save_path=str(work) + "/",
+            cache=self.config.exomol_pyexocross_cache,  # "parquet": see docs/sources.md
         )
         quanta = select_quanta(definition)
         qn_options = quanta.pyexocross_options()

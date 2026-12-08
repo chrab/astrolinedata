@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Bugfix: ExoMol conversions use the PyExoCross Parquet range cache (new option
+  `[exomol] pyexocross_cache`, default `"parquet"`). In memory mode, PyExoCross 1.1.22 writes
+  wrong lines when transitions with ν < 0 are dropped (e.g. 27Al-16O ATP).
 - Bugfix: ExoMol conversions stop if PyExoCross writes a faulty `.par` file (lines not 160
   characters long, or `nan` in a number; PyExoCross 1.1.22, e.g. 27Al-16O ATP); before,
   only a warning. An earlier output is kept.

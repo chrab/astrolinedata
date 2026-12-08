@@ -38,6 +38,7 @@ Configuration file
 
    [exomol]
    max_transitions = 1000000   # larger datasets need --allow-large; 0 = no limit
+   pyexocross_cache = "parquet"  # PyExoCross cache mode: "parquet", "auto" or "none"
 
    [chianti]
    xuvtop = ""        # CHIANTI database directory; "" = environment variable XUVTOP
@@ -59,6 +60,15 @@ Some ExoMol datasets are huge (CH\ :sub:`3` AYYJ: 2 billion transitions, 18 GB t
 download, about 330 GB as ``.par``). Before downloading, the number of transitions is
 read from the dataset's ``.def.json``; above ``max_transitions`` the download stops with
 the expected size. ``--allow-large`` (Python: ``allow_large=True``) downloads it anyway.
+
+``pyexocross_cache`` is the ``cache`` option of PyExoCross. With ``"parquet"`` (default),
+PyExoCross first writes the needed transitions with their states to a Parquet range
+cache in the raw-data directory (``.pyexocross_cache``) and converts from there. This
+needs disk space (about 180 MB for 27Al-16O ATP), but later conversions of the same
+dataset are faster. ``"auto"`` (the PyExoCross default) reads small line lists in memory
+and ``"none"`` uses no cache. In memory mode, PyExoCross 1.1.22 writes wrong lines for
+some datasets (e.g. 27Al-16O ATP); astrolinedata then stops the conversion. See
+:doc:`sources` (PyExoCross).
 
 The ``[chianti]`` settings apply when CHIANTI data are converted (:ref:`chianti`):
 levels above ``e_max`` are left out, and the rate coefficients are computed at

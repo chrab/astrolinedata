@@ -33,6 +33,7 @@ Unknown sections or keys in a file are an error. Example file::
 
     [exomol]
     max_transitions = 1000000   # larger datasets need allow_large; 0 = no limit
+    pyexocross_cache = "parquet"  # PyExoCross cache mode: "parquet", "auto" or "none"
 
     [chianti]
     xuvtop = ""           # CHIANTI database directory; "" = environment variable XUVTOP
@@ -90,6 +91,11 @@ Q_SOURCES = ("hapi", "qfile")
 #: ``.red.fits`` file with only the line data ProDiMo needs. The ``.json`` metadata file is
 #: always written.
 OUTPUT_FORMATS = ("par", "fits", "both", "fits-reduced")
+#: Allowed values of ``[exomol] pyexocross_cache``, the ``cache`` option of PyExoCross:
+#: ``"parquet"`` = always the Parquet range cache, ``"auto"`` = in memory for small
+#: line lists, else Parquet, ``"none"`` = no cache. PyExoCross 1.1.22 can write wrong
+#: lines without the Parquet cache (see ``docs/sources.md``).
+PYEXOCROSS_CACHE_MODES = ("parquet", "auto", "none")
 
 # TOML section/key -> Config attribute
 _KEYS = {
@@ -101,6 +107,7 @@ _KEYS = {
     ("hitran", "q_source"): "hitran_q_source",
     ("hitran", "api_key"): "hitran_api_key",
     ("exomol", "max_transitions"): "exomol_max_transitions",
+    ("exomol", "pyexocross_cache"): "exomol_pyexocross_cache",
     ("chianti", "xuvtop"): "chianti_xuvtop",
     ("chianti", "e_max"): "chianti_e_max",
     ("chianti", "temperatures"): "chianti_temperatures",
@@ -145,6 +152,10 @@ class Config:
         Largest number of transitions an ExoMol download may have without
         ``allow_large`` (``[exomol] max_transitions``); 0 means no limit.
         Default: 1 000 000.
+    exomol_pyexocross_cache : str
+        Cache mode of PyExoCross for the ExoMol conversion, one of
+        :data:`PYEXOCROSS_CACHE_MODES` (``[exomol] pyexocross_cache``).
+        Default: ``"parquet"``.
     chianti_xuvtop : pathlib.Path or None
         Directory of the CHIANTI database (``[chianti] xuvtop``). Default: None, the
         environment variable ``XUVTOP`` (:data:`ENV_XUVTOP`); see :meth:`xuvtop`.
@@ -182,6 +193,7 @@ class Config:
     hitran_q_source: str = "hapi"
     hitran_api_key: str | None = None
     exomol_max_transitions: int = 1_000_000
+    exomol_pyexocross_cache: str = "parquet"
     chianti_xuvtop: Path | None = None
     chianti_e_max: float = 1e5
     chianti_temperatures: list[float] = field(default_factory=lambda: list(DEFAULT_CHIANTI_TEMPERATURES))
@@ -213,7 +225,8 @@ class Config:
             If ``hitran_q_source`` is not in :data:`Q_SOURCES`, ``output_format`` is not
             in :data:`OUTPUT_FORMATS`, or the partition-function grid does not satisfy
             ``0 < pf_tmin <= pf_tmax`` and ``pf_tstep > 0``, or
-            ``exomol_max_transitions`` is negative, ``chianti_e_max`` is not positive, or
+            ``exomol_max_transitions`` is negative, ``exomol_pyexocross_cache`` is
+            not in :data:`PYEXOCROSS_CACHE_MODES`, ``chianti_e_max`` is not positive, or
             ``chianti_temperatures`` is empty, not positive or not increasing, or
             ``download_delay`` is negative or not finite.
         """
@@ -233,6 +246,11 @@ class Config:
         if not isinstance(self.exomol_max_transitions, int) or self.exomol_max_transitions < 0:
             raise ValueError(
                 f"exomol.max_transitions must be an integer >= 0, not {self.exomol_max_transitions!r}"
+            )
+        if self.exomol_pyexocross_cache not in PYEXOCROSS_CACHE_MODES:
+            raise ValueError(
+                f"exomol.pyexocross_cache must be one of {PYEXOCROSS_CACHE_MODES}, "
+                f"not {self.exomol_pyexocross_cache!r}"
             )
         if not self.chianti_e_max > 0:
             raise ValueError(f"chianti.e_max must be > 0 [K], not {self.chianti_e_max!r}")
@@ -323,7 +341,8 @@ class Config:
             f'q_source = "{self.hitran_q_source}"\n'
             f'api_key = "{key}"\n\n'
             "[exomol]\n"
-            f"max_transitions = {self.exomol_max_transitions}\n\n"
+            f"max_transitions = {self.exomol_max_transitions}\n"
+            f'pyexocross_cache = "{self.exomol_pyexocross_cache}"\n\n'
             "[chianti]\n"
             f'xuvtop = "{self.chianti_xuvtop or ""}"\n'
             f"e_max = {self.chianti_e_max}\n"

@@ -304,8 +304,9 @@ Used for: the ExoMol download and the ExoMol → HITRAN conversion, and Q(T).
     only when PyExoCross reads the `.trans` files directly ("memory" mode: compressed
     size × 10 ≤ `max_memory`, 512 MB); its range cache removes ν < 0 first. Example:
     27Al-16O ATP (46 Λ-doubling transitions with ν < 0, 0.0002–0.11 cm⁻¹).
-    astrolinedata stops the conversion if a line is not 160 characters long or has
-    `nan`/`inf` in a numeric field.
+    astrolinedata therefore calls PyExoCross with `cache="parquet"` (config
+    `[exomol] pyexocross_cache`), and stops the conversion if a line is not
+    160 characters long or has `nan`/`inf` in a numeric field.
   - `error_code` gives uncertainties ≥ 1 cm⁻¹ the code `900000` instead of `000000`.
   - The range cache fails ("Table schema does not match") if a states file has states
     without energy; astrolinedata works around it (see the warning about such states).

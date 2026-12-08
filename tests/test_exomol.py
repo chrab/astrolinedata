@@ -613,3 +613,24 @@ def test_faulty_pyexocross_par_stops_the_conversion(tmp_path):
     with pytest.raises(RuntimeError, match=r"PyExoCross wrote a faulty \.par file for X__D: 1 of 2 lines") as err:
         exomol_mod._check_pyexocross_par(par, "X__D", tmp_path / "x.log")
     assert str(par) in str(err.value) and "x.log" in str(err.value)
+
+
+@pytest.mark.parametrize("cache", [None, "auto", "none"])
+def test_pyexocross_cache_option(seeded_cache, monkeypatch, cache):
+    """[exomol] pyexocross_cache is passed to PyExoCross; default "parquet"."""
+    calls: list[dict] = []
+
+    class FakePyExoCross:
+        @staticmethod
+        def conversion(**kwargs):
+            calls.append(kwargs)
+            raise ValueError("stop here")
+
+    config = seeded_cache if cache is None else dataclasses.replace(seeded_cache, exomol_pyexocross_cache=cache)
+    be = get_backend("exomol", config)
+    iso = be.find("SiO", "29Si-16O")
+    shutil.copytree(LOCAL_EXOMOL_DATA / "SiO" / "29Si-16O" / "EBJT", be._raw_dir(iso))
+    monkeypatch.setattr(exomol_mod, "_pyexocross", lambda: FakePyExoCross)
+    with pytest.raises(RuntimeError, match="PyExoCross conversion failed.*stop here"):
+        be.fetch(iso)
+    assert calls[0]["cache"] == (cache or "parquet")
