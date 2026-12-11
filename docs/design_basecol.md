@@ -156,7 +156,7 @@ first plan of 2026-11-24).
 ### 3.2 `basecol` backend: list and download
 
 New `backends/basecol.py`, `BasecolBackend(NlteBackend)`, `name = "basecol"`,
-plus a small API client `basecol/api.py`.
+plus a small API client `basecol/client.py`.
 
 **Catalogue.** `elements` (cached, 7 days, `net.cached_text`) gives the
 targets. Molecule name and iso slug: from the InChI (isotope layer `/i`) and

@@ -302,8 +302,10 @@ clear. You are responsible for the result.
    astrolinedata download CO+ --db cdms          # levels and lines (no collisions)
    astrolinedata download CO+ --db basecol       # original BASECOL files
    astrolinedata combine cdms/CO_p/12C-16O_p__c028513.dat 384
-   astrolinedata combine cdms/CO_p/12C-16O_p__c028513.dat 384 526   # several partners
-   astrolinedata combine cdms.dat 384,526 --all-levels -o my_coplus.dat
+   # several partners: one set per partner, IDs with spaces or commas (HCN sets of
+   # `list basecol HCN`: p-H2 189, o-H2 210, He 156)
+   astrolinedata combine <hcn_cdms>.dat 189 210 156
+   astrolinedata combine <hcn_cdms>.dat 189,210 --all-levels -o my_hcn.dat
 
 .. code-block:: python
 
@@ -311,20 +313,22 @@ clear. You are responsible for the result.
 
 ``SET`` is the BASECOL ID (looked up in ``<output_dir>/basecol/<molecule>/``), a set
 directory or its record ``.json``. IDs are separated by spaces or commas. The CDMS
-``.json`` must be next to the ``.dat``. Output (not replaced without ``--force``, also
-with ``-o``):
+``.json`` must be next to the ``.dat``. An existing output is not replaced without
+``--force``, also with ``-o``. In ``basecol<ids>``, the IDs are sorted and joined by
+``-``:
 
 .. code-block:: text
 
    <output_dir>/combined/<molecule>/<iso_slug>__cdms<tag>__basecol<ids>.dat   (.json, .kv)
    combined/CO_p/12C-16O_p__cdms28513__basecol384.dat
+   combined/HCN/1H-12C-14N__cdms<tag>__basecol156-189-210.dat
 
 ========================  ==============================================================
 Option                    Meaning
 ========================  ==============================================================
 ``--split statistical``   How rates of coarse levels are split (the only method).
 ``--numax CM-1``          Drop levels above this energy [cm\ :sup:`-1`].
-``--all-levels``          Keep all CDMS levels that match, not only those with rates.
+``--all-levels``          Keep all CDMS levels, not only those with rates.
 ``--allow-unit-dipole``   Accept a CDMS entry with an unfixed unit dipole moment.
 ``--cdms-quanta N,J``     Names of the CDMS quantum numbers (see below).
 ``--force``               Overwrite an existing output.
@@ -333,7 +337,8 @@ Option                    Meaning
 
 **Steps.**
 
-1. **Checks.** Each set needs a LAMDA collision partner. One set per partner: two sets of
+1. **Checks.** Each set needs a LAMDA collision partner (IDs: H2 1, p-H2 2, o-H2 3, e 4,
+   H 5, He 6, H+ 7). One set per partner: two sets of
    the same partner stop ``combine`` (it names both IDs). H2 together with p-H2 or o-H2
    also stops it (the same collisions twice). The target must be a linear molecule and
    the same molecule as the CDMS file. If BASECOL gives the rates of another
@@ -369,8 +374,9 @@ Option                    Meaning
    the rate is converted by detailed balance and a warning says how many rates this
    affects. No rate is dropped silently.
 6. **Levels.** Default: only the CDMS levels that have collision rates for at least one
-   partner are kept (and the lines between them). ``--all-levels`` keeps all matched
-   levels: levels without rates have lines but no collisions, and a warning says so.
+   partner are kept (and the lines between them). ``--all-levels`` keeps all CDMS levels,
+   also those that BASECOL does not cover (for example levels above its energy range).
+   These levels have lines but no collision rates, and a warning gives their number.
    ``--numax`` drops levels above the energy.
 7. **Unit dipole moments.** If the CDMS entry was computed with a unit dipole moment, the
    A values are wrong by µ\ :sup:`2`. ``combine`` stops, unless the reviewed dipole table
@@ -393,10 +399,10 @@ and the warnings. The exit status is 2 if the inputs cannot be combined.
    **Collider levels: only the lowest level is used.** BASECOL rates can depend on the
    rotational level of the collider (p-H2 j = 0, 2, ...; o-H2 j = 1, 3, ...). ``combine``
    uses only the rows where the collider stays in the lowest level of the collider table
-   (p-H2 j = 0, o-H2 j = 1), as most LAMDA and RADEX data do. Rates with the collider in
-   a higher level are **not** used. At temperatures where H2 is rotationally excited, the
-   rates can be incomplete, and the result can be a poor approximation. Sets with thermalised rates have only one collider
-   level and are used as they are. A set that has no rows for the lowest collider level
+   (p-H2 j = 0, o-H2 j = 1). Rates with the collider in a higher level are **not** used.
+   At temperatures where H2 is rotationally excited, the rates can be incomplete.
+   The result can then be a poor approximation. Sets with thermalised rates have only
+   one collider level and are used as they are. A set that has no rows for the lowest collider level
    (e.g. rates only for p-H2 j = 2) stops ``combine`` with a message. The collider level
    is written in the notes and in the ``.json`` (``combined.collider_level``).
 
