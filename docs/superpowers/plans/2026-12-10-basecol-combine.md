@@ -178,7 +178,7 @@ Rules (in this order; each failure is a `CombineError` naming the set ID):
 - [ ] **Step 1: Write the failing tests** (CDMS input: convert `tests/data/cdms_web/c028513.cat` as in `test_cdms_backend.py`; sets from `tests/data/basecol_web` written to a temp molecule dir by Task 3's download):
 
 ```python
-def test_co_plus_statistical_matches_handmade(): ...  # rates equal (rtol 1e-4) to the e- block of /home/rab/MODELS/TEST_PYLAMDA/coplus/CO+_Lambda.dat
+def test_co_plus_statistical_matches_handmade(): ...  # rates equal (rtol 1e-4) to the e- block of ~/MODELS/TEST_PYLAMDA/coplus/CO+_Lambda.dat
                                                       # for N<=4; skip if that file is missing (copy the needed block into tests/data first)
 def test_split_sums_to_coarse_rate(): ...            # for each (u, L): sum over l of k == k_UL
 def test_no_rates_inside_one_level(): ...            # no rate between (N=1,J=0.5) and (N=1,J=1.5)
@@ -218,5 +218,5 @@ def test_numax_and_all_levels(): ...                 # numax=10 drops levels/rat
 
 - [ ] **Step 1: Write the docs.**
 - [ ] **Step 2: Run** `sphinx-build -q -W -b html docs docs/_build/html` — no warnings.
-- [ ] **Step 3: Manual check** (network): `ald list basecol HCN`, `ald download CO+ --db basecol`, `ald download CO+ --db cdms --force`, `ald combine ~/astrolinedata/cdms/CO_p/<file>.dat 384`, then `pylamda check` on the result and `ald compare` with `/home/rab/MODELS/TEST_PYLAMDA/coplus/CO+_Lambda.dat`.
+- [ ] **Step 3: Manual check** (network): `ald list basecol HCN`, `ald download CO+ --db basecol`, `ald download CO+ --db cdms --force`, `ald combine ~/astrolinedata/cdms/CO_p/<file>.dat 384`, then `pylamda check` on the result and `ald compare` with `~/MODELS/TEST_PYLAMDA/coplus/CO+_Lambda.dat`.
 - [ ] **Step 4: Ask the user, then commit** `Document the BASECOL backend and combine`.
