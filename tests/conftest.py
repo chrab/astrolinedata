@@ -103,7 +103,7 @@ def config(tmp_path) -> Config:
 def seeded_cache(config):
     """Cache with the HITRAN iso-meta page, the ExoMol master file, the ExoMol API
     answer for SiO, the LAMDA index (trimmed to CO, H2O, OH, HCN, CCH, C2S, CH2) with these molecule
-    pages, the EMAA pages and the CDMS species list (trimmed; all fresh, so nothing is
+    pages, the EMAA pages, the CDMS species list (trimmed) and the BASECOL element list (all fresh, so nothing is
     downloaded)."""
     hitran = config.cache_for("hitran")
     exomol = config.cache_for("exomol")
@@ -128,6 +128,10 @@ def seeded_cache(config):
     cdms.mkdir(parents=True)
     shutil.copy(DATA / "cdms_web" / "partition_function.html", cdms / "partition_function.html")
     os.utime(cdms / "partition_function.html")
+    basecol = config.cache_for("basecol")
+    basecol.mkdir(parents=True)
+    shutil.copy(DATA / "basecol_web" / "elements.json", basecol / "elements.json")
+    os.utime(basecol / "elements.json")
     shutil.copy(DATA / "hitran_iso_meta.html", hitran / "iso_meta.html")
     shutil.copy(DATA / "exomol.all", exomol / "exomol.all")
     (exomol / "api").mkdir()

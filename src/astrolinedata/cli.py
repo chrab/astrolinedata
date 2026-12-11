@@ -44,15 +44,41 @@ from pathlib import Path
 
 from . import api
 from ._version import __version__
-from .backends import BACKENDS, NotFoundError
+from .backends import BACKENDS, BasecolBackend, NotFoundError, get_backend
 from .config import OUTPUT_FORMATS, USER_CONFIG_PATH, Config, load_config
 from .log import logger, setup_logging
 from .net import DownloadError
 from .species import Isotopologue
 
 
+#: Header of the BASECOL set rows (:func:`_basecol_row`).
+BASECOL_HEADER = "   ID partner scheme      levels      T [K] year rec  file title"
+
+
+def _basecol_row(iso: Isotopologue) -> str:
+    """Format a BASECOL target or collision set as a table row (columns: :data:`BASECOL_HEADER`)."""
+    s = iso.extra.get("set")
+    if s is None:  # a target of the catalogue
+        return f"{iso.molecule:10s} {iso.iso_slug or '(no iso slug)':24s} BASECOL: {iso.formula}"
+    levels = "-" if s.n_levels is None else str(s.n_levels)
+    t_range = "-" if s.t_range is None else f"{s.t_range[0]:.10g}-{s.t_range[1]:.10g}"
+    notes = []
+    if s.partner_id is None:
+        notes.append("(not LAMDA)")
+    if not s.current:
+        newer = iso.extra.get("newer")
+        notes.append(f"(old, see {newer})" if newer else "(old)")
+    return (
+        f"{s.id:>5d} {s.partner:<7s} {s.scheme:<11s} {levels:>6s} {t_range:>10s} {s.year or '-':>4} "
+        f"{'yes' if s.recommended else 'no':<4} {'yes' if iso.extra.get('downloaded') else 'no':<4} "
+        + " ".join([*notes, s.title])
+    )
+
+
 def _iso_row(iso: Isotopologue) -> str:
     """Format one isotopologue as a table row for ``list`` and ``search``."""
+    if iso.database == "basecol":
+        return _basecol_row(iso)
     if iso.database == "hitran":
         abundance = f"{iso.abundance:.3e}" if iso.abundance is not None else "-"
         return (
@@ -85,7 +111,16 @@ def _iso_row(iso: Isotopologue) -> str:
 
 def cmd_list(args, cfg: Config) -> int:
     """Run ``astrolinedata list``: print the isotopologues or molecules of a database."""
-    entries = api.list_species(args.database, args.molecule, refresh=args.refresh, config=cfg)
+    if args.all_versions:
+        if args.database != "basecol" or not args.molecule:
+            print("error: --all-versions needs --db basecol and a molecule: list basecol MOLECULE --all-versions",
+                  file=sys.stderr)
+            return 1
+        be = get_backend(args.database, cfg)
+        assert isinstance(be, BasecolBackend)
+        entries = be.set_entries(args.molecule, all_versions=True, refresh=args.refresh)
+    else:
+        entries = api.list_species(args.database, args.molecule, refresh=args.refresh, config=cfg)
     if not entries:
         where = f"for {args.molecule!r} " if args.molecule else ""
         print(f"nothing found {where}in {args.database}")
@@ -94,6 +129,8 @@ def cmd_list(args, cfg: Config) -> int:
         seen = dict.fromkeys(e.molecule for e in entries)
         print("\n".join(seen))
         return 0
+    if any(e.database == "basecol" and "set" in e.extra for e in entries):
+        print(BASECOL_HEADER)
     for e in entries:
         print(_iso_row(e))
     return 0
@@ -407,7 +444,7 @@ def build_parser(prog: str = "astrolinedata") -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog=prog,
         description="Fetch, convert and manage line data for astrophysics: line lists (HITRAN, ExoMol) and "
-                    "NLTE data (LAMDA, EMAA, CHIANTI, CDMS). Short name of the command: ald.",
+                    "NLTE data (LAMDA, EMAA, CHIANTI, CDMS) and collision sets (BASECOL). Short name of the command: ald.",
     )
     p.add_argument("--version", action="version", version=f"astrolinedata {__version__}")
     p.add_argument("-c", "--config", help="additional config file (TOML)")
@@ -423,6 +460,8 @@ def build_parser(prog: str = "astrolinedata") -> argparse.ArgumentParser:
     s.add_argument("molecule", nargs="?", help="only this molecule (formula, e.g. H2O)")
     s.add_argument("--molecules", action="store_true", help="print only the molecule names")
     s.add_argument("--refresh", action="store_true", help="download the database catalogue again")
+    s.add_argument("--all-versions", action="store_true",
+                   help="BASECOL: also old versions of the collision sets of the molecule (marked with the newer ID)")
     s.set_defaults(func=cmd_list)
 
     s = sub.add_parser("search", help="search a molecule or isotopologue in all databases")
@@ -443,8 +482,9 @@ def build_parser(prog: str = "astrolinedata") -> argparse.ArgumentParser:
     )
     s.add_argument(
         "--dataset",
-        help="dataset name, e.g. EBJT, oh2o@daniel (LAMDA file), hfs (EMAA type); 'all' = all NLTE "
-             "datasets (default: recommended ExoMol dataset, HITRAN edition, or the only NLTE dataset)",
+        help="dataset name, e.g. EBJT, oh2o@daniel (LAMDA file), hfs (EMAA type), 384,526 (BASECOL set IDs); "
+             "'all' = all NLTE datasets, BASECOL: all current sets (default: recommended ExoMol dataset, "
+             "HITRAN edition, or the only NLTE dataset; BASECOL: the recommended sets)",
     )
     s.add_argument("--all-isos", action="store_true",
                    help="all isotopologues of the molecule (NLTE data: also all spin isomers)")
