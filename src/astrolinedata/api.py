@@ -1035,7 +1035,8 @@ def combine_with_report(
     FileExistsError
         If an output file exists and ``force`` is false.
     ValueError
-        If ``output`` is the CDMS file.
+        If an output file (``.dat``, ``.json``, ``.kv``) would replace a file of the CDMS
+        input, also with ``force``.
     OSError
         If a file cannot be read or written.
     """
@@ -1065,9 +1066,13 @@ def combine_with_report(
         out = cfg.output_dir / "combined" / molecule_dirname(molecule) / name
     else:
         out = Path(output)
-    if out.resolve() == cdms.resolve():
-        raise ValueError(f"output {out} must differ from the CDMS file")
-    existing = [out.with_suffix(f".{ext}") for ext in ("dat", "json", "kv") if out.with_suffix(f".{ext}").exists()]
+    written = [out, out.with_suffix(".json"), out.with_suffix(".kv")]
+    protected = {p.resolve(): p for p in (cdms, cdms.with_suffix(".dat"), cdms_json, cdms.with_suffix(".kv"))}
+    clash = [(w, protected[w.resolve()]) for w in written if w.resolve() in protected]
+    if clash:
+        raise ValueError(f"output {out} must differ from the CDMS file: {clash[0][0]} would replace the CDMS file "
+                         f"{clash[0][1]} (also with --force); choose another name with -o")
+    existing = [w for w in [*written, out.with_suffix(".dat")] if w.exists()]
     if existing and not force:
         raise FileExistsError(f"{existing[0]} exists; use force=True (--force) to overwrite it")
     data, report = combine_data(
@@ -1093,7 +1098,8 @@ def combine(
 ) -> Path:
     """Combine a CDMS file (levels, lines) with downloaded BASECOL collision rates.
 
-    The step is run by the user; no command calls it. The inputs are local files:
+    The step is run by the user (``ald combine`` or this function); ``download`` does not
+    call it. The inputs are local files:
     the ``.dat`` and ``.json`` written by ``download(..., database="cdms")`` and the
     sets written by ``download(..., database="basecol")``. The levels are matched by
     their quantum numbers and the rates of a coarse BASECOL level are split over the
@@ -1142,7 +1148,8 @@ def combine(
     FileExistsError
         If an output file exists and ``force`` is false.
     ValueError
-        If ``output`` is the CDMS file.
+        If an output file (``.dat``, ``.json``, ``.kv``) would replace a file of the CDMS
+        input, also with ``force``.
     OSError
         If a file cannot be read or written.
     """

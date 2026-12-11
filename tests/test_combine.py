@@ -92,7 +92,7 @@ def hcn_cdms(order=None, names=("J", "F"), offsets=None) -> tuple[LamdaData, dic
         line_up=np.zeros(0, dtype=int), line_low=np.zeros(0, dtype=int), line_a=np.zeros(0),
         line_freq=np.zeros(0), line_eup=np.zeros(0),
     )
-    meta = {"molecule": "HCN", "isotopologue": "1H-12C-14N", "dataset": "c027501",
+    meta = {"database": "cdms", "molecule": "HCN", "isotopologue": "1H-12C-14N", "dataset": "c027501",
             "cdms": {"tag": 27501, "version": "1", "qnfmt": 1404 if len(names) == 2 else 101,
                      "quanta": list(names), "unit_dipole": False, "dipole_factor": 1.0}}
     return data, meta
@@ -240,6 +240,42 @@ def test_detailed_balance_warning(co_plus):
     assert any("detailed balance" in w and "384" in w for w in report.warnings)
 
 
+def _zero_upward(s: SetInput) -> SetInput:
+    """Set 384 with zero upward rates: 1 -> 2 at the first temperature, 1 -> 3 at all."""
+    r = s.rates
+    rates = r.rates.copy()
+    rates[np.flatnonzero((r.initial == 1) & (r.final == 2))[0], 0] = 0.0
+    rates[np.flatnonzero((r.initial == 1) & (r.final == 3))[0], :] = 0.0
+    return replace(s, rates=replace(r, rates=rates))
+
+
+def test_upward_only_zero_rates_warning(co_plus):
+    """Upward-only set with k(up) = 0: the downward rate is 0 there, and a warning says so."""
+    cdms, meta, s, _ = co_plus
+    zero = _zero_upward(s)
+    data, report = combine_data(cdms, meta, [with_rates(zero, zero.rates.initial < zero.rates.final)])
+    n_t = len(s.rates.temperatures)
+    (warning,) = [w for w in report.warnings if "upward rate is 0" in w]
+    assert "384" in warning and f"{1 + n_t} " in warning  # 1 point of 1 -> 2, all points of 1 -> 3
+    assert "1 level pair" in warning and "all temperatures" in warning
+    rates = rate_dict(data)
+    for up in ("1_0.5", "1_1.5"):  # N = 1 -> 0: 0 at the first temperature only
+        assert rates[(up, "0_0.5")][0] == 0 and np.all(rates[(up, "0_0.5")][1:] > 0)
+    for up in ("2_1.5", "2_2.5"):  # N = 2 -> 0: no data at any temperature
+        assert np.all(rates[(up, "0_0.5")] == 0)
+
+
+def test_zero_upward_rate_not_checked(co_plus):
+    """Both directions given, k(up) = 0 where k(down) > 0: no 'inf' deviation; the points
+    are not checked and the report says how many."""
+    cdms, meta, s, _ = co_plus
+    _, report = combine_data(cdms, meta, [_zero_upward(s)])
+    assert not any("inf" in w for w in report.warnings)
+    assert not any("detailed balance" in w for w in report.warnings)
+    n_t = len(s.rates.temperatures)
+    assert any("384" in ln and f"{1 + n_t} " in ln and "not checked" in ln for ln in report.lines)
+
+
 def test_numax_and_all_levels(co_plus):
     cdms, meta, s, _ = co_plus
     data, report = combine_data(cdms, meta, [s], numax=10.0)
@@ -271,6 +307,41 @@ def test_old_cdms_json(co_plus):
         combine_data(cdms, old, [s])
     with pytest.raises(CombineError, match="--db cdms --force"):
         combine_data(cdms, {}, [s])  # a .dat without .json
+
+
+def test_fine_structure_spread_passes(co_plus):
+    """CO+ N -> (N, J) doublets: the energy spread of each group is far below half the gap
+    to the nearest other BASECOL level, so combine accepts them."""
+    cdms, meta, s, _ = co_plus
+    n_of = np.array([int(q.split("_")[0]) for q in cdms.level_quanta])
+    e_b = s.levels.energy
+    ratios = []
+    for b, (n,) in enumerate(s.levels.quanta):
+        group = cdms.level_energy[n_of == n]
+        half_gap = min(abs(e_b[b] - e_b[o]) for o in range(len(e_b)) if o != b) / 2
+        ratios.append((group.max() - group.min()) / half_gap)
+    assert max(ratios) < 0.05
+    combine_data(cdms, meta, [s])  # no error
+
+
+def test_extra_cdms_quantum_merges_states(co_plus):
+    """CDMS (v, N) with v = 0 and v = 1, BASECOL N only: one 'N' group would hold v = 0 and
+    v = 1 levels (rotational rates split into vibrationally excited levels): stop."""
+    _, meta, s, _ = co_plus
+    e_rot = s.levels.energy
+    labels = [f"{v}_{n:g}" for v in (0, 1) for (n,) in s.levels.quanta]
+    energy = np.concatenate([e_rot, 2200.0 + e_rot])
+    g = np.array([2 * n + 1 for _ in (0, 1) for (n,) in s.levels.quanta], dtype=float)
+    cdms = LamdaData(
+        molecule="CO+", mass=28.0, level_energy=energy, level_g=g, level_quanta=labels,
+        line_up=np.zeros(0, dtype=int), line_low=np.zeros(0, dtype=int), line_a=np.zeros(0),
+        line_freq=np.zeros(0), line_eup=np.zeros(0))
+    vmeta = copy.deepcopy(meta)
+    vmeta["cdms"]["quanta"] = ["v", "N"]
+    with pytest.raises(CombineError, match=r"384.*level 1 \(N=0\).*spread 2200.*--cdms-quanta"):
+        combine_data(cdms, vmeta, [s])
+    with pytest.raises(CombineError, match="spread"):
+        combine_data(cdms, meta, [s], cdms_quanta=("v", "N"))
 
 
 def test_cdms_quanta_override(co_plus):
@@ -505,7 +576,8 @@ def test_write_combined(co_plus, tmp_path):
     j = json.loads(out.with_suffix(".json").read_text(encoding="utf-8"))
     assert j["dataset"] == "c028513+basecol384" and j["database"] == "cdms" and j["kind"] == "nlte"
     c = j["combined"]
-    assert c["sets"] == [{"id": 384, "version_date": "2021-10-29", "partner": "e", "record": "384_e.json"}]
+    assert c["sets"] == [{"id": 384, "version_date": "2021-10-29", "partner": "e", "record": "384_e.json",
+                          "collider_level": "e S=0.5"}]
     assert (c["cdms_file"], c["cdms_tag"], c["cdms_version"]) == ("12C-16O_p__c028513.dat", 28513, "2*")
     assert (c["split"], c["collider_level"], c["numax"], c["all_levels"]) == ("statistical", "lowest", None, False)
     assert c["cdms_quanta"] == {"names": ["N", "J"], "source": "CDMS QNFMT 112"}
@@ -569,6 +641,74 @@ def test_api_combine_default_output(co_plus, seeded_cache):
         ald.combine(cdms_dat(mol_dir), ["384"], output=target, config=cfg)
     with pytest.raises(ValueError, match="must differ"):
         ald.combine(cdms_dat(mol_dir), ["384"], output=cdms_dat(mol_dir), config=cfg, force=True)
+
+
+@pytest.mark.parametrize("suffix", [".txt", ".json", ".kv", ""])
+def test_api_combine_protects_cdms_files(co_plus, seeded_cache, suffix):
+    """An output with the stem of the CDMS file would replace its .json and .kv: refused,
+    also with force."""
+    _, _, _, mol_dir = co_plus
+    cdms = cdms_dat(mol_dir)
+    before = {ext: cdms.with_suffix(ext).read_bytes() for ext in (".dat", ".json", ".kv")}
+    with pytest.raises(ValueError, match="CDMS"):
+        ald.combine(cdms, ["384"], output=cdms.with_suffix(suffix), config=seeded_cache, force=True)
+    assert {ext: cdms.with_suffix(ext).read_bytes() for ext in before} == before
+    assert not cdms.with_suffix(".txt").exists()
+
+
+def test_cli_combine_protects_cdms_files(cli_env, capsys):
+    from astrolinedata.cli import main
+
+    cdms, _ = cli_env
+    meta = cdms.with_suffix(".json").read_bytes()
+    assert main(["combine", str(cdms), "384", "-o", str(cdms.with_suffix(".txt")), "--force"]) == 2
+    assert "CDMS" in capsys.readouterr().err
+    assert cdms.with_suffix(".json").read_bytes() == meta
+
+
+def test_input_must_be_cdms(co_plus):
+    """A LAMDA file or an earlier combined file is not a CDMS input (also with cdms_quanta)."""
+    cdms, meta, s, _ = co_plus
+    lamda = copy.deepcopy(meta)
+    lamda["database"] = "lamda"
+    with pytest.raises(CombineError, match="not a CDMS file.*lamda"):
+        combine_data(cdms, lamda, [s], cdms_quanta=("N", "J"))
+    done = copy.deepcopy(meta)
+    done["combined"] = {"sets": [{"id": 384}]}
+    with pytest.raises(CombineError, match="combined"):
+        combine_data(cdms, done, [s], cdms_quanta=("N", "J"))
+
+
+def test_collider_level_named(co_plus, hcn_set, tmp_path):
+    """The collider level 1 is named (partner and quantum numbers) in the report and notes."""
+    from astrolinedata.combine import write_combined
+
+    cdms, meta, s, mol_dir = co_plus
+    data, report = combine_data(cdms, meta, [s])
+    assert any("collider level 1 (e S=0.5)" in ln for ln in report.lines)
+    _, report = combine_data(*hcn_cdms(), [hcn_set])
+    assert any("collider level 1 (p-H2 J=0)" in ln for ln in report.lines)
+    out = write_combined(data, report, cdms_dat(mol_dir), meta, [s], {}, tmp_path / "co.dat")
+    text = out.read_text(encoding="utf-8")
+    assert "collider level 1 (e S=0.5)" in text
+    assert "version 2021-10-29" in text  # BASECOL set version in the notes
+
+
+def test_collider_level_1_not_lowest(co_plus):
+    cdms, meta, s, _ = co_plus
+    bad = replace(s.collider_levels, energy=np.array([5.0, 0.0]), quanta=[(1.5,), (0.5,)])
+    with pytest.raises(CombineError, match="384.*collider level 1.*not the lowest"):
+        combine_data(cdms, meta, [replace(s, collider_levels=bad)])
+    empty = replace(s.collider_levels, energy=np.zeros(0), quanta=[])
+    with pytest.raises(CombineError, match="384.*collider"):
+        combine_data(cdms, meta, [replace(s, collider_levels=empty)])
+
+
+def test_read_set_parse_error_hint(co_plus):
+    _, _, _, mol_dir = co_plus
+    (mol_dir / "384_e" / "rates.txt").write_text("<html><body>Error</body></html>", encoding="utf-8")
+    with pytest.raises(CombineError, match="384.*--db basecol --dataset 384 --force"):
+        read_set("384", mol_dir)
 
 
 def test_api_combine_options_and_specs(co_plus, seeded_cache, caplog):

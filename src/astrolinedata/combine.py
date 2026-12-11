@@ -10,8 +10,13 @@ Rules (see ``docs/design_basecol.md``, sections 1.3, 2.3, 3.3, 3.4):
 
 * one set per LAMDA partner; H2 together with p-H2 or o-H2 is an error;
 * only rows of the lowest collider level (collider initial = final = 1);
+* the input is a CDMS file (``database = "cdms"``), not a LAMDA or combined file;
 * a BASECOL level is the group of CDMS levels with the same values of the BASECOL
   quantum numbers; BASECOL levels finer than CDMS, or without CDMS level, are errors;
+  so is a group whose energy spread is more than half the gap to the nearest other
+  BASECOL level (other states, e.g. v = 0 and v = 1, in one group);
+* collider level 1 must be the lowest level of the collider table;
+* a downward rate from an upward rate of 0 is 0, with a warning;
 * rates of a coarse level are split with the statistical weights of the final levels
   (Faure & Lique 2012, 2012MNRAS.425..740F); no rates between the CDMS levels of one
   BASECOL level;
@@ -165,7 +170,7 @@ def read_set(spec: str | int | Path, molecule_dir: Path | None = None) -> SetInp
         collider = read_levels_text(texts["levels_collider"])
         rates = read_rates_text(texts["rates"])
     except ValueError as exc:
-        raise CombineError(f"BASECOL set {set_id} ({directory}): {exc}") from exc
+        raise CombineError(f"BASECOL set {set_id} ({directory}): {exc} ({hint} --force)") from exc
     try:
         information = json.loads(texts["information"])
     except ValueError as exc:
@@ -256,6 +261,7 @@ def combine_data(
     report = CombineReport()
     cmeta = cdms_meta.get("cdms") if isinstance(cdms_meta.get("cdms"), dict) else {}
     molecule = cdms_meta.get("molecule") or cdms.molecule
+    _check_cdms_input(cdms_meta, molecule)
     # rule 1: names of the CDMS quantum numbers
     names, source = _cdms_names(cmeta, cdms_quanta, molecule)
     values = _cdms_values(cdms, names, source)
@@ -282,6 +288,19 @@ def combine_data(
     # rule 8: levels
     data = _select(cdms, results, numax, all_levels, report)
     return data, report
+
+
+def _check_cdms_input(cdms_meta: dict, molecule: str) -> None:
+    """The input must be a CDMS file written by ``--db cdms``, not a LAMDA or combined file."""
+    database = cdms_meta.get("database")
+    if database != "cdms":
+        raise CombineError(
+            f"input file of {molecule} is not a CDMS file (database {database!r} in its .json); combine "
+            f"needs the levels and lines of CDMS: ald download {molecule} --db cdms --force")
+    if "combined" in cdms_meta:
+        raise CombineError(
+            f"input file of {molecule} was made by combine already (it has a 'combined' entry); use the CDMS "
+            f"file itself: ald download {molecule} --db cdms")
 
 
 def _cdms_names(cmeta: dict, override: tuple[str, ...] | None, molecule: str) -> tuple[tuple[str, ...], str]:
@@ -438,6 +457,7 @@ def _match_levels(
                                f"the same quantum numbers ({label})")
         owner[group] = b
         groups.append(group)
+        _check_spread(s, b, label, group, e, names, source)
         e_bar = float((g[group] * e[group]).sum() / g[group].sum())
         diff = abs(s.levels.energy[b] - e_bar)
         if diff > max(0.1, 0.01 * e_bar):
@@ -448,9 +468,72 @@ def _match_levels(
     n_cdms = sum(len(grp) for grp in groups)
     how = "1:1" if n_split == 0 else f"{n_split} BASECOL levels split (statistical, Faure & Lique 2012)"
     report.lines.append(
-        f"BASECOL {s.set_id} ({s.basecol.get('partner', '?')}, partner ID {s.basecol.get('partner_id')}): "
+        f"BASECOL {s.set_id} ({s.basecol.get('partner', '?')}, partner ID {s.basecol.get('partner_id')}, "
+        f"version {s.basecol.get('version_date') or '?'}): "
         f"{len(groups)} levels ({', '.join(bnames)}) -> {n_cdms} CDMS levels, {how}")
     return groups
+
+
+def _check_spread(
+    s: SetInput, b: int, label: str, group: np.ndarray, energy: np.ndarray, names: tuple[str, ...], source: str,
+) -> None:
+    """Stop if the CDMS levels of one BASECOL level are not one physical level.
+
+    A CDMS quantum number that BASECOL does not have (``v`` with a BASECOL set in ``J``
+    only) can put physically different states (v = 0 and v = 1) into one group. Fine and
+    hyperfine structure is small compared with the distance of the other BASECOL levels:
+    the spread of the CDMS energies in the group must not exceed half the gap from the
+    BASECOL level to the nearest BASECOL level with another energy.
+    """
+    if len(group) < 2:
+        return
+    spread = float(energy[group].max() - energy[group].min())
+    e_b = s.levels.energy
+    gaps = np.abs(np.delete(e_b, b) - e_b[b])
+    gaps = gaps[gaps > ENERGY_TIE]
+    if len(gaps) == 0:
+        return
+    limit = 0.5 * float(gaps.min())
+    if spread > limit:
+        raise CombineError(
+            f"BASECOL set {s.set_id}: level {b + 1} ({label}) matches {len(group)} CDMS levels with an energy "
+            f"spread {spread:.6g} cm-1, more than half the gap to the nearest other BASECOL level "
+            f"({limit:.6g} cm-1): these CDMS levels are not the structure of one BASECOL level. A CDMS quantum "
+            f"number that BASECOL does not have ({', '.join(n for n in names if n not in s.levels.names)}) "
+            f"probably separates other states; check --cdms-quanta (CDMS names {', '.join(names)}, from {source})")
+
+
+def collider_level(s: SetInput) -> str:
+    """Name of the collider level that :func:`combine_data` uses: level 1 of the collider table.
+
+    Parameters
+    ----------
+    s : SetInput
+        A set (:func:`read_set`).
+
+    Returns
+    -------
+    str
+        Partner and quantum numbers of collider level 1, e.g. ``"p-H2 J=0"`` or
+        ``"e S=0.5"``.
+
+    Raises
+    ------
+    CombineError
+        If the collider table is empty, or level 1 is not its lowest level.
+    """
+    table = s.collider_levels
+    partner = s.basecol.get("partner", "?")
+    if len(table.energy) == 0:
+        raise CombineError(f"BASECOL set {s.set_id}: the collider table ({partner}) has no levels")
+    label = f"{partner} {_label(table.names, table.quanta[0])}".strip()
+    lowest = int(np.argmin(table.energy))
+    if table.energy[0] > table.energy[lowest] + ENERGY_TIE:
+        raise CombineError(
+            f"BASECOL set {s.set_id}: collider level 1 ({label}, {table.energy[0]:g} cm-1) is not the lowest "
+            f"level of the collider table (level {lowest + 1}: {table.energy[lowest]:g} cm-1); combine uses "
+            "the rows of collider level 1 as those of the lowest collider level")
+    return label
 
 
 def _detailed_balance(k_up: np.ndarray, g_low: float, g_up: float, e_up: float, e_low: float,
@@ -470,6 +553,7 @@ def _downward_rates(
     t = r.temperatures
     if len(t) == 0 or not np.all(np.isfinite(t)) or np.any(t <= 0):
         raise CombineError(f"BASECOL set {s.set_id}: temperatures must be positive ({t.tolist()})")
+    collider = collider_level(s)
     use = (r.collider_initial == 1) & (r.collider_final == 1)
     if not use.any():
         found = sorted(set(zip(r.collider_initial.tolist(), r.collider_final.tolist())))
@@ -505,26 +589,43 @@ def _downward_rates(
         target[key] = r.rates[k]
     from_up = 0
     off: list[tuple[float, tuple[int, int]]] = []
+    zero_points, zero_some, zero_all = 0, 0, 0  # k(up) = 0 where the downward rate comes from it
+    unchecked = 0  # k(up) = 0, downward rate given: not checked against detailed balance
     for (hi, lo), k_up in up.items():
         k_db = _detailed_balance(k_up, big_g[lo], big_g[hi], e_bar[hi], e_bar[lo], t)
+        zero = k_up <= 0
         if (hi, lo) not in down:
             down[(hi, lo)] = k_db
             from_up += 1
+            if zero.any():
+                zero_points += int(zero.sum())
+                zero_all += int(zero.all())
+                zero_some += int(not zero.all())
             continue
         k_down = down[(hi, lo)]
-        with np.errstate(divide="ignore", invalid="ignore"):
-            dev = np.where(k_db > 0, np.abs(k_down / k_db - 1), np.where(k_down > 0, np.inf, 0.0))
+        unchecked += int(zero.sum())
+        if zero.all():
+            continue
+        dev = np.abs(k_down[~zero] / k_db[~zero] - 1)
         if dev.max() > DB_TOLERANCE:
             off.append((float(dev.max()), (hi, lo)))
     if not down:
         raise CombineError(f"BASECOL set {s.set_id}: no rates between different levels for collider level 1")
     lines = [f"BASECOL {s.set_id}: {len(down)} level pairs with rates, T = {t[0]:g}-{t[-1]:g} K "
-             f"({len(t)} temperatures), collider level 1 only ({len(rows)} of {len(r.initial)} rows used"
-             + (f", {elastic} elastic rows ignored" if elastic else "") + ")"]
+             f"({len(t)} temperatures), collider level 1 ({collider}) only ({len(rows)} of {len(r.initial)} "
+             "rows used" + (f", {elastic} elastic rows ignored" if elastic else "") + ")"]
     if from_up:
         lines.append(f"BASECOL {s.set_id}: {from_up} downward rates from the upward rates by detailed balance "
                      "(CDMS energies and weights)")
+    if unchecked:
+        lines.append(f"BASECOL {s.set_id}: the upward rate is 0 at {unchecked} (level pair, T) points where the "
+                     "downward rate is given; these points are not checked against detailed balance")
     report.lines.extend(lines)
+    if zero_points:
+        report.warnings.append(
+            f"BASECOL set {s.set_id}: the upward rate is 0 at {zero_points} (level pair, T) points: "
+            f"{zero_some} level pair(s) at some temperatures, {zero_all} level pair(s) at all temperatures; "
+            "the downward rates from detailed balance are 0 there (BASECOL gives no value above 0)")
     if off:
         worst, (hi, lo) = max(off)
         report.warnings.append(
@@ -738,7 +839,8 @@ def write_combined(
         "cdms_version": cmeta.get("version"),
         "cdms_quanta": {"names": list(names), "source": source},
         "sets": [{"id": _numeric_id(s), "version_date": s.basecol.get("version_date"),
-                  "partner": s.basecol.get("partner"), "record": s.record_path.name} for s in ordered],
+                  "partner": s.basecol.get("partner"), "record": s.record_path.name,
+                  "collider_level": collider_level(s)} for s in ordered],
         "split": options.get("split", "statistical"),
         "collider_level": "lowest",
         "numax": options.get("numax"),
