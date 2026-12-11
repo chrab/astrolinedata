@@ -1,0 +1,17 @@
+
+(Collisions ID : 384 ), V2 M2021-10
+
+Theoretical Rotational levels of CO$^+$ (as used by Faure et al 2001)
+Energy unit :
+cm^-1
+Number of columns :
+3
+Number of Lines :
+5
+
+   Level         Energy              N
+       1       0.000000              0
+       2       3.864000              1
+       3      11.592000              2
+       4      23.184000              3
+       5      38.640000              4
