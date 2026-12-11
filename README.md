@@ -37,6 +37,9 @@ ald chianti install        # optional: the CHIANTI 11.0.2 database (607 MB), unl
 
 For development: `pixi install`, then `pixi run test`, `pixi run lint`, `pixi run docs`.
 
+Shell completion (bash): `ald --print-completion bash > ~/.local/share/bash-completion/completions/ald`
+(see the documentation for zsh).
+
 ## Quick start
 
 ### Command line tools

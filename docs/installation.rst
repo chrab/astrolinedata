@@ -22,6 +22,24 @@ For development, pixi creates an environment with everything (see :doc:`developm
 
    pixi install
 
+Shell completion
+----------------
+
+``astrolinedata`` and ``ald`` can complete sub-commands, options, database names and
+file names when you press Tab. ``--print-completion`` prints the completion script
+for bash, zsh or tcsh (made with shtab). The script is for the name that you call,
+so make one for each name that you use. For bash:
+
+.. code-block:: bash
+
+   mkdir -p ~/.local/share/bash-completion/completions
+   ald --print-completion bash > ~/.local/share/bash-completion/completions/ald
+   astrolinedata --print-completion bash > ~/.local/share/bash-completion/completions/astrolinedata
+
+Open a new terminal to use it. For zsh, write the script to a directory in your
+``fpath`` with the name ``_ald`` (``ald --print-completion zsh > ~/.zfunc/_ald``).
+The script is static: after an update with new commands or options, write it again.
+
 Optional requirements
 ---------------------
 

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Feature: shell completion: `ald --print-completion bash|zsh|tcsh` prints a completion
+  script for the sub-commands, options, database names and files (new dependency `shtab`).
 - Change: the default of `[chianti] e_max` is 150 000 K (about 104 000 cm⁻¹; before:
   100 000 K), so CHIANTI conversions keep more high levels. Set `e_max = 100000.0` for the
   old limit.

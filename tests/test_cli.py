@@ -61,3 +61,38 @@ def test_console_scripts():
     scripts = pyproject["project"]["scripts"]
     assert set(scripts) == set(PROG_NAMES)
     assert set(scripts.values()) == {"astrolinedata.cli:main"}
+
+
+@pytest.mark.parametrize("shell, marker", [("bash", "complete -o"), ("zsh", "#compdef")])
+def test_print_completion(monkeypatch, capsys, shell, marker):
+    """``--print-completion SHELL`` prints a completion script for the called name and exits 0."""
+    monkeypatch.setattr("sys.argv", ["/env/bin/ald", "--print-completion", shell])
+    with pytest.raises(SystemExit) as exc:
+        main(["--print-completion", shell])
+    assert exc.value.code == 0
+    script = capsys.readouterr().out
+    assert marker in script
+    # the script completes the name the command was called with
+    assert ("complete -o bashdefault -F _shtab_ald ald" in script) if shell == "bash" else script.startswith("#compdef ald")
+    for command in ("download", "list", "combine", "refs", "compare"):
+        assert command in script
+    assert "basecol" in script  # the database choices of "list"
+
+
+def test_completion_marks_paths():
+    """Path arguments complete file names, directory arguments directory names."""
+    import shtab
+
+    def actions(parser):
+        for action in parser._actions:
+            yield parser, action
+            for sub in getattr(action, "choices", None) or {}:
+                if isinstance(action.choices, dict):
+                    yield from actions(action.choices[sub])
+
+    found = {(p.prog.split()[-1], a.dest): getattr(a, "complete", None) for p, a in actions(build_parser("ald"))}
+    assert found[("combine", "cdms")] == shtab.FILE
+    assert found[("compare", "a")] == shtab.FILE
+    assert found[("refs", "output")] == shtab.FILE
+    assert found[("fortran", "directory")] == shtab.DIRECTORY
+    assert found[("ald", "config")] == shtab.FILE
