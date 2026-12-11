@@ -400,8 +400,10 @@ Option                    Meaning
    the rate file of the set (CO\ :sup:`+` set 384: 5). The ``.json`` stores the digits per
    set (``combined.sets[].digits``). The ``.dat`` has partner lines that name the BASECOL
    set (with its DOI) and, for split rates, the splitting method (with the DOI of Faure & Lique 2012,
-   so that ``pylamda bib`` finds both references), and notes with the inputs (CDMS entry and version, BASECOL
-   IDs and version dates, collider level, level selection) and all warnings (as comment
+   so that ``pylamda bib`` finds both references). astrolinedata writes these DOIs with the
+   prefix ``doi:`` (``doi:10.1111/j.1365-2966.2012.21601.x``). The ``.dat`` also has
+   notes with the inputs (CDMS entry and version, BASECOL IDs and version dates, collider
+   level, level selection) and all warnings (as comment
    lines after the data). The ``.json`` keeps ``database = "cdms"`` and the CDMS data; the
    record of the step is under ``combined`` (CDMS file, tag and version, quantum-number
    names, IDs, versions, collider levels and records of the sets, options, warnings). The references are

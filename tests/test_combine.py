@@ -171,8 +171,8 @@ def test_co_plus_statistical_matches_handmade(co_plus):
     assert set(ours) == set(theirs) and len(ours) == 32
     for key, k in theirs.items():
         np.testing.assert_allclose(ours[key], k, rtol=1e-4, err_msg=str(key))
-    assert c.reference.startswith("BASECOL 384: Faure 2001, 10.1046/j.1365-8711.2001.04480.x")
-    assert c.reference.endswith("statistical split (Faure & Lique 2012, 10.1111/j.1365-2966.2012.21601.x)")
+    assert c.reference.startswith("BASECOL 384: Faure 2001, doi:10.1046/j.1365-8711.2001.04480.x")
+    assert c.reference.endswith("statistical split (Faure & Lique 2012, doi:10.1111/j.1365-2966.2012.21601.x)")
     text = "\n".join(report.lines)
     assert "N, J" in text and "CDMS QNFMT 112" in text
 
@@ -531,7 +531,7 @@ def test_hyperfine_split_from_rotational(hcn_set):
     cdms, meta = hcn_cdms(offsets=np.linspace(0, 1e-4, len(levels.energy)))
     data, report = combine_data(cdms, meta, [coarse])
     (c,) = data.collisions
-    assert "statistical split (Faure & Lique 2012, 10.1111/j.1365-2966.2012.21601.x)" in c.reference
+    assert "statistical split (Faure & Lique 2012, doi:10.1111/j.1365-2966.2012.21601.x)" in c.reference
     j_of = [float(q.split("_")[0]) for q in data.level_quanta]
     g = data.level_g
     for (a, b), k in pairs.items():
@@ -621,7 +621,7 @@ def test_write_combined(co_plus, tmp_path):
     assert j["files"] == {"dat": "co.dat", "json": "co.json", "kv": "co.kv"}
     # the partner line has the DOIs of set 384 and of the split reference
     partner_line = next(x for x in out.read_text(encoding="utf-8").splitlines() if "-- Ref: BASECOL 384" in x)
-    assert FAURE_DOI in partner_line and "10.1046/j.1365-8711.2001.04480.x" in partner_line
+    assert f"doi:{FAURE_DOI}" in partner_line and "doi:10.1046/j.1365-8711.2001.04480.x" in partner_line
     assert [p["name"] for p in j["collision_partners"]] == ["e"]
     assert read_kv(out.with_suffix(".kv"))["partners"] == "e"
     assert str(tmp_path) not in out.read_text(encoding="utf-8")  # no local paths in the data file

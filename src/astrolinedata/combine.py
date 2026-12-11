@@ -36,7 +36,7 @@ import numpy as np
 from pylamda import CollisionSet, LamdaData
 
 from .basecol.files import BasecolLevels, BasecolRates, read_levels_text, read_rates_text
-from .references import reference
+from .references import doi_text, reference
 from .rounding import round_significant
 from .species import formula_composition, slug_composition
 
@@ -58,7 +58,7 @@ ENERGY_TIE = 1e-9
 DB_TOLERANCE = 0.05
 #: Text of the partner reference for split rates.
 # The DOI is in the partner line, because ``pylamda bib`` finds references by DOI only.
-SPLIT_NOTE = f"statistical split (Faure & Lique 2012, {reference('Faure2012')['doi']})"
+SPLIT_NOTE = f"statistical split (Faure & Lique 2012, {doi_text(reference('Faure2012')['doi'])})"
 
 #: Files of a downloaded set (as written by the ``basecol`` backend).
 _SET_FILES = {
@@ -691,7 +691,7 @@ def _reference(s: SetInput, split: bool) -> str:
     refs = s.information.get("references") or {}
     doi = ((refs.get("mainArticle") or {}).get("doi") or next(iter(s.basecol.get("dois") or []), "")).strip()
     who = " ".join(str(x) for x in (_first_author(s), s.basecol.get("year") or "") if x)
-    text = f"BASECOL {s.set_id}: " + ", ".join(x for x in (who, doi) if x)
+    text = f"BASECOL {s.set_id}: " + ", ".join(x for x in (who, doi_text(doi)) if x)
     return text + (f"; {SPLIT_NOTE}" if split else "")
 
 
