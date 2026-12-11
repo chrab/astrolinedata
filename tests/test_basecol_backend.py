@@ -1,5 +1,8 @@
 """BASECOL backend: catalogue, list of sets, selection (stored API responses, no network)."""
 
+import json
+from pathlib import Path
+
 import pytest
 from test_basecol_client import served  # noqa: F401  (fixture: serves tests/data/basecol_web)
 
@@ -160,3 +163,175 @@ def test_malformed_information(be, served, monkeypatch):  # noqa: F811
             be.list_sets("CO+")
         with pytest.raises(DownloadError, match=r"BASECOL API .*384"):
             be.select("CO+", dataset="384")
+
+
+# ------------------------------------------------------------------ download, record, updates
+SET_FILES = ("information.json", "rates.txt", "levels_target.txt", "levels_collider.txt")
+
+
+def _record_of(be, name="384_e"):
+    import json
+
+    return json.loads((be.output_dir / "CO_p" / f"{name}.json").read_text(encoding="utf-8"))
+
+
+def _basecol_requests(state: dict) -> list[str]:
+    return [r for r in state["requests"] if "basecoltext" in r]
+
+
+def test_download_files(seeded_cache, served):  # noqa: F811
+    import astrolinedata as ald
+
+    (path,) = ald.download("CO+", database="basecol", config=seeded_cache)
+    out = seeded_cache.output_dir / "basecol" / "CO_p"
+    assert path == out / "384_e.json"
+    directory = out / "384_e"
+    assert sorted(p.name for p in directory.iterdir()) == sorted(SET_FILES)
+    assert not list(out.glob("*.dat")) and not list(out.glob("*.kv"))
+    # the original files, unchanged
+    data = Path(__file__).parent / "data" / "basecol_web"
+    assert (directory / "rates.txt").read_text(encoding="utf-8") == (data / "rates_384.txt").read_text(encoding="utf-8")
+    assert (directory / "levels_target.txt").read_text(encoding="utf-8") == (data / "levels_294.txt").read_text(encoding="utf-8")
+    assert (directory / "levels_collider.txt").read_text(encoding="utf-8") == (data / "levels_67.txt").read_text(encoding="utf-8")
+    assert json.loads((directory / "information.json").read_text(encoding="utf-8"))["collisionID"] == 384
+    meta = json.loads(path.read_text(encoding="utf-8"))
+    assert (meta["database"], meta["dataset"], meta["database_version"]) == ("basecol", "384", "2021-10-29")
+    assert (meta["molecule"], meta["isotopologue"], meta["formula"]) == ("CO+", "12C-16O_p", "CO+")
+    assert meta["basecol"]["partner"] == "e" and meta["basecol"]["id"] == 384
+    assert meta["basecol"]["directory"] == "384_e" and meta["files"] == {"directory": "384_e"}
+    assert meta["basecol"]["urls"]["rates"].endswith("collision/id/384/rates/basecoltext")
+    assert meta["basecol"]["urls"]["levels_target"].endswith("energytable/id/294/levels/basecoltext")
+    assert meta["basecol"]["urls"]["levels_collider"].endswith("energytable/id/67/levels/basecoltext")
+    assert meta["basecol"]["urls"]["information"].endswith("collision/id/384/information")
+    assert meta["basecol"]["date"]
+    assert meta["basecol"]["t_range"] == [100.0, 10000.0]
+
+
+def test_download_completes_partial(seeded_cache, served):  # noqa: F811
+    import astrolinedata as ald
+
+    ald.download("CO+", database="basecol", config=seeded_cache)
+    directory = seeded_cache.output_dir / "basecol" / "CO_p" / "384_e"
+    (directory / "rates.txt").unlink()
+    served["requests"].clear()
+    ald.download("CO+", database="basecol", config=seeded_cache)
+    assert [r for r in served["requests"] if r.endswith("basecoltext")] == [
+        "https://basecol.vamdc.eu/api/collision/id/384/rates/basecoltext"]
+    assert (directory / "rates.txt").is_file()
+
+
+def test_download_cached(seeded_cache, served):  # noqa: F811
+    import astrolinedata as ald
+
+    ald.download("CO+", database="basecol", config=seeded_cache)
+    served["requests"].clear()
+    ald.download("CO+", database="basecol", config=seeded_cache)
+    assert _basecol_requests(served) == []
+    ald.download("CO+", database="basecol", force=True, config=seeded_cache)
+    assert len(_basecol_requests(served)) == 3
+
+
+def test_download_empty_file_fails(seeded_cache, served, monkeypatch):  # noqa: F811
+    import astrolinedata as ald
+    from astrolinedata.basecol import client
+
+    monkeypatch.setattr(client, "rates_text", lambda collision_id: "  \n")
+    with pytest.raises(DownloadError, match="BASECOL API .*rates"):
+        ald.download("CO+", database="basecol", config=seeded_cache)
+    assert not (seeded_cache.output_dir / "basecol" / "CO_p" / "384_e" / "rates.txt").exists()
+    assert not (seeded_cache.output_dir / "basecol" / "CO_p" / "384_e.json").exists()  # no record without the data
+
+
+def test_convert_needs_download(be, served):  # noqa: F811
+    (iso,) = be.select("CO+")
+    with pytest.raises(FileNotFoundError, match="download"):
+        be.convert(iso)
+
+
+def test_local_lists_sets(seeded_cache, served):  # noqa: F811
+    import astrolinedata as ald
+
+    ald.download("CO+", database="basecol", config=seeded_cache)
+    (meta,) = ald.local_species("basecol", config=seeded_cache)
+    assert meta["dataset"] == "384" and meta["_path"].endswith("CO_p/384_e.json")
+    (iso,) = get_backend("basecol", seeded_cache).list_species("CO+")
+    assert iso.extra["downloaded"] is True
+
+
+def test_references(seeded_cache, served):  # noqa: F811
+    import astrolinedata as ald
+
+    ald.download("CO+", database="basecol", config=seeded_cache)
+    meta = _record_of(get_backend("basecol", seeded_cache))
+    refs = meta["references"]
+    assert refs[0]["key"] == "Dubernet2024" and refs[0]["doi"] == "10.1051/0004-6361/202348233"
+    assert [r["doi"] for r in refs[1:]] == ["10.1046/j.1365-8711.2001.04480.x"]
+    assert refs[1]["key"] == "basecol384_1"
+    out = seeded_cache.output_dir / "refs.bib"
+    assert ald.export_references(out, "basecol", config=seeded_cache) >= 2
+    assert "Dubernet" in out.read_text(encoding="utf-8")
+
+
+def test_check_updates_current(seeded_cache, served):  # noqa: F811
+    import astrolinedata as ald
+
+    ald.download("CO+", database="basecol", config=seeded_cache)
+    assert get_backend("basecol", seeded_cache).check_updates() == []
+
+
+def test_check_updates_no_longer_current(seeded_cache, served):  # noqa: F811
+    import astrolinedata as ald
+
+    ald.download("CO+", database="basecol", config=seeded_cache)
+    served["post"] = [{**e, "isLastVersion": False} if e["collisionID"] == 384 else e
+                      for e in json.loads((Path(__file__).parent / "data/basecol_web/search_CO+.json").read_text())]
+    (info,) = get_backend("basecol", seeded_cache).check_updates()
+    assert info.database == "basecol" and info.species == ["384_e"]
+    assert "384" in info.title and "no longer current" in info.title
+    assert info.local_version == "2021-10-29" and info.remote_version is None
+
+
+def test_check_updates_newer_set(seeded_cache, served):  # noqa: F811
+    """A downloaded old version (116) is replaced by the current set (384, previous = 116)."""
+    be = get_backend("basecol", seeded_cache)
+    (be.output_dir / "CO_p").mkdir(parents=True)
+    (be.output_dir / "CO_p" / "116_e.json").write_text(json.dumps({
+        "database": "basecol", "dataset": "116", "molecule": "CO+", "isotopologue": "12C-16O_p", "formula": "CO+",
+        "database_version": "2001-01-01", "basecol": {"id": 116}}))
+    (info,) = be.check_updates()  # only one: 384 is not reported as "new set" because it replaces 116
+    assert info.species == ["116_e"] and info.remote_version == "384" and info.local_version == "2001-01-01"
+    assert "384" in info.title
+
+
+def test_check_updates_new_recommended_set(seeded_cache, served):  # noqa: F811
+    """HCN: a downloaded set and a current recommended set (other collider) that is not downloaded."""
+    be = get_backend("basecol", seeded_cache)
+    be.fetch(be.select("HCN", dataset="526")[0])  # the stored responses have the files of 526 only
+    infos = be.check_updates()
+    reported = {i.title for i in infos}
+    wanted = {i.dataset for i in be.select("HCN")} - {"526"}
+    assert len(infos) == len(wanted)
+    assert all(i.database == "basecol" and i.species == [] for i in infos)
+    for dataset in wanted:
+        assert any(dataset in t for t in reported)
+
+
+def test_check_updates_without_local_data(seeded_cache, served):  # noqa: F811
+    assert get_backend("basecol", seeded_cache).check_updates() == []
+    assert served["requests"] == []
+
+
+def test_check_updates_failure(seeded_cache, served):  # noqa: F811
+    import astrolinedata as ald
+
+    ald.download("CO+", database="basecol", config=seeded_cache)
+    served["post"] = {"not": "a list"}
+    (info,) = get_backend("basecol", seeded_cache).check_updates()
+    assert "failed" in info.title and "BASECOL API" in info.details
+
+
+def test_download_all_refused(seeded_cache):  # noqa: F811
+    import astrolinedata as ald
+
+    with pytest.raises(ValueError, match="per molecule"):
+        ald.download_all("basecol", config=seeded_cache)

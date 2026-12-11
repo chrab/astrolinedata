@@ -21,16 +21,28 @@ Output layout and downloads: see :meth:`BasecolBackend.set_dir`.
 
 from __future__ import annotations
 
-from dataclasses import replace
+import json
+from dataclasses import asdict, replace
 from pathlib import Path
 
 from ..basecol import client
 from ..basecol.sets import BasecolSet, basecol_set
-from ..net import DownloadError
+from ..log import logger
+from ..metadata import base_metadata, now_iso, write_metadata
+from ..net import DownloadError, polite_download
+from ..references import dataset_reference, reference
 from ..species import Isotopologue, formula_composition, molecule_dirname, slug_composition
 from ..spectro.names import parse_species_name
 from .base import NotFoundError, NuRange, UpdateInfo
 from .nlte import NlteBackend, parse_spin_isomer, split_spin_isomer
+
+#: Files of a set in :meth:`BasecolBackend.set_dir` (the original API answers), by key.
+FILES = {
+    "information": "information.json",
+    "rates": "rates.txt",
+    "levels_target": "levels_target.txt",
+    "levels_collider": "levels_collider.txt",
+}
 
 #: Types of the BASECOL ``elements`` that are targets (the others are colliders).
 TARGET_TYPES = ("molecule", "atom")
@@ -440,15 +452,160 @@ class BasecolBackend(NlteBackend):
         directory = self.set_dir(iso)
         return directory.with_name(directory.name + ".json")
 
-    # ------------------------------------------------------------ data flow (Task 3)
+    # ------------------------------------------------------------ data flow
+    def _urls(self, s: BasecolSet) -> dict[str, str]:
+        """URLs of the original files of a set, by file key (see :data:`FILES`)."""
+        return {
+            "information": client.information_url(s.id),
+            "rates": client.rates_url(s.id),
+            "levels_target": client.levels_url(s.target_table),
+            "levels_collider": client.levels_url(s.collider_table),
+        }
+
     def download(self, iso: Isotopologue, force: bool = False, nu_range: NuRange | None = None) -> None:
-        """Not implemented yet."""
-        raise NotImplementedError("BASECOL download is not implemented yet")
+        """Download the original BASECOL files of a set into :meth:`set_dir`.
+
+        Only missing files are downloaded (all with ``force``), so that an interrupted
+        download is completed by the next call. The record (``.json``) is written by
+        :meth:`convert`.
+
+        Parameters
+        ----------
+        iso : Isotopologue
+            A set entry (from :meth:`select`).
+        force : bool, optional
+            Download all files again, also the ``information`` (not from the cache).
+        nu_range : None
+            Not used (a wavenumber range is not available for NLTE data).
+
+        Raises
+        ------
+        DownloadError
+            If a file cannot be fetched or is empty; files written before stay.
+        """
+        self._no_selection(nu_range, None)
+        s: BasecolSet = iso.extra["set"]
+        directory = self.set_dir(iso)
+        urls = self._urls(s)
+        todo = [key for key, name in FILES.items() if force or not (directory / name).is_file()]
+        if not todo:
+            logger.info("%s %s: using downloaded files in %s", self.title, iso.name, directory)
+            return
+        fetch = {
+            "information": lambda: json.dumps(client.information(s.id, self.cache_dir, refresh=force), indent=1),
+            "rates": lambda: client.rates_text(s.id),
+            "levels_target": lambda: client.levels_text(s.target_table),
+            "levels_collider": lambda: client.levels_text(s.collider_table),
+        }
+        directory.mkdir(parents=True, exist_ok=True)
+        for key in todo:
+            logger.info("%s %s: downloading %s", self.title, iso.name, urls[key])
+            with polite_download(urls[key], self.config.download_delay):
+                text = fetch[key]()
+            if not text.strip():
+                raise DownloadError(f"BASECOL API {urls[key]}: empty answer (the API may have changed)")
+            path = directory / FILES[key]
+            part = path.with_name(path.name + ".part")
+            part.write_text(text, encoding="utf-8")
+            part.replace(path)
 
     def convert(self, iso: Isotopologue, nu_range: NuRange | None = None, smin: float | None = None) -> Path:
-        """Not implemented yet."""
-        raise NotImplementedError("BASECOL download is not implemented yet")
+        """Write the record (``.json``) of a downloaded set; the data files stay as downloaded.
+
+        Parameters
+        ----------
+        iso : Isotopologue
+            A set entry (from :meth:`select`).
+        nu_range, smin : None
+            Not available for NLTE data (ValueError otherwise).
+
+        Returns
+        -------
+        pathlib.Path
+            The record, :meth:`record_path`.
+
+        Raises
+        ------
+        FileNotFoundError
+            If a file of the set is missing (run the download first).
+        """
+        self._no_selection(nu_range, smin)
+        s: BasecolSet = iso.extra["set"]
+        directory = self.set_dir(iso)
+        missing = [name for name in FILES.values() if not (directory / name).is_file()]
+        if missing:
+            raise FileNotFoundError(
+                f"BASECOL set {s.id}: {', '.join(missing)} missing in {directory} "
+                f"(run: astrolinedata download {iso.molecule} --db {self.name} --dataset {s.id})")
+        meta = base_metadata(iso)
+        meta.update(
+            database=self.name, dataset=str(s.id), database_version=s.version_date,
+            basecol={**asdict(s), "directory": directory.name, "urls": self._urls(s), "date": now_iso()},
+            references=[reference(k) for k in self.database_references] + [
+                dataset_reference(f"basecol{s.id}_{i}", doi, f"BASECOL set {s.id}: {s.title}")
+                for i, doi in enumerate(s.dois, 1)],
+            files={"directory": directory.name},
+        )
+        path = self.record_path(iso)
+        write_metadata(path, meta)
+        logger.info("%s %s: wrote %s", self.title, iso.name, path)
+        return path
 
     def check_updates(self) -> list[UpdateInfo]:
-        """No update check yet (empty list)."""
-        return []
+        """Compare the downloaded sets with BASECOL (one search request per target).
+
+        Returns
+        -------
+        list of UpdateInfo
+            One item per downloaded set that is no longer current (``remote_version`` =
+            ID of the set that replaces it, if there is one), and one item per current,
+            recommended set with a LAMDA partner that a downloaded molecule has but
+            that is not downloaded. One item, with the error, per target that could not
+            be checked. Empty without local data (no network access then).
+        """
+        local = self.local_metadata()
+        by_target: dict[tuple[str, str], list[tuple[Path, dict]]] = {}
+        for path, meta in local:
+            by_target.setdefault((meta.get("molecule", ""), meta.get("isotopologue") or ""), []).append((path, meta))
+        out: list[UpdateInfo] = []
+        for (molecule, slug), items in by_target.items():
+            try:
+                out.extend(self._target_updates(molecule, slug, items))
+            except (DownloadError, NotFoundError) as exc:
+                out.append(UpdateInfo(self.name, f"{self.title}: update check failed for {molecule}",
+                                      species=[p.stem for p, _ in items], details=str(exc)))
+        return out
+
+    def _target_updates(self, molecule: str, slug: str, items: list[tuple[Path, dict]]) -> list[UpdateInfo]:
+        """Updates of the downloaded sets of one target (see :meth:`check_updates`)."""
+        entries: list[dict] = []
+        for target in self._targets(molecule, slug, refresh=True):
+            entries.extend(self._entries(target, refresh=True))
+        by_id = {e["collisionID"]: e for e in entries}
+        local_ids = {int((meta.get("basecol") or {}).get("id", meta.get("dataset"))): (path, meta)
+                     for path, meta in items}
+        current = [self._set(e) for e in entries if _is_current(e) and e["isRecommended"]]
+        out: list[UpdateInfo] = []
+        replaced: set[int] = set()
+        for set_id, (path, meta) in local_ids.items():
+            entry = by_id.get(set_id)
+            if entry is not None and _is_current(entry):
+                continue
+            newer = next((c.id for c in current if c.previous == set_id), None)
+            if newer is not None:
+                replaced.add(newer)
+            old = meta.get("database_version")
+            if entry is None:
+                title = f"{self.title} set {set_id} ({molecule}) not found any more"
+            elif newer is None:
+                title = f"{self.title} set {set_id} ({molecule}) is no longer current"
+            else:
+                title = f"{self.title} set {set_id} ({molecule}) is replaced by set {newer}"
+            out.append(UpdateInfo(self.name, title, species=[path.stem], local_version=old,
+                                  remote_version=None if newer is None else str(newer)))
+        for s in current:
+            if s.partner_id is not None and s.id not in local_ids and s.id not in replaced:
+                out.append(UpdateInfo(
+                    self.name, f"{self.title} {molecule}: new recommended set {s.id} ({s.partner}, {s.scheme}), "
+                    "not downloaded", date=s.version_date, remote_version=str(s.id)))
+        return out

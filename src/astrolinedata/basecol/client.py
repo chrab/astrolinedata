@@ -178,9 +178,24 @@ def information(collision_id: int, cache_dir: Path, refresh: bool = False) -> di
     DownloadError
         If the API fails or answers something unexpected.
     """
-    url = f"{API_URL}collision/id/{collision_id}/information"
+    url = information_url(collision_id)
     path = cache_dir / "information" / f"{collision_id}.json"
     return _cached_json(url, path, dict, lambda: get_json(url, TIMEOUT), refresh)  # type: ignore[return-value]
+
+
+def information_url(collision_id: int) -> str:
+    """URL of the ``information`` of a collision set."""
+    return f"{API_URL}collision/id/{collision_id}/information"
+
+
+def rates_url(collision_id: int) -> str:
+    """URL of the rate coefficients of a collision set (BASECOL text format)."""
+    return f"{API_URL}collision/id/{collision_id}/rates/basecoltext"
+
+
+def levels_url(energy_table_id: int) -> str:
+    """URL of the levels of an energy table (BASECOL text format)."""
+    return f"{API_URL}energytable/id/{energy_table_id}/levels/basecoltext"
 
 
 def _text(url: str) -> str:
@@ -209,7 +224,7 @@ def rates_text(collision_id: int) -> str:
     DownloadError
         If the API fails.
     """
-    return _text(f"{API_URL}collision/id/{collision_id}/rates/basecoltext")
+    return _text(rates_url(collision_id))
 
 
 def levels_text(energy_table_id: int) -> str:
@@ -230,4 +245,4 @@ def levels_text(energy_table_id: int) -> str:
     DownloadError
         If the API fails.
     """
-    return _text(f"{API_URL}energytable/id/{energy_table_id}/levels/basecoltext")
+    return _text(levels_url(energy_table_id))

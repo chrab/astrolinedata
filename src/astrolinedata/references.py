@@ -201,6 +201,19 @@ REFERENCES: dict[str, dict] = {
   doi     = {10.1016/j.jms.2016.03.005},
 }""",
     },
+    "Dubernet2024": {
+        "doi": "10.1051/0004-6361/202348233",
+        "note": "BASECOL database of collisional data",
+        "bibtex": """@article{Dubernet2024,
+  author  = {Dubernet, M. L. and others},
+  title   = {{BASECOL2023 scientific content}},
+  journal = {Astronomy and Astrophysics},
+  volume  = {683},
+  pages   = {A40},
+  year    = {2024},
+  doi     = {10.1051/0004-6361/202348233},
+}""",
+    },
 }
 
 

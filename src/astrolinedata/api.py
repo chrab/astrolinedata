@@ -686,6 +686,9 @@ def download_all(
     """
     cfg = _config(config)
     be = get_backend(database, cfg)
+    if be.name == "basecol":
+        raise ValueError("download_all is not available for basecol: download BASECOL sets per molecule "
+                         "(astrolinedata download MOLECULE --db basecol)")
     if be.kind != "nlte":
         raise ValueError(f"download_all is only available for NLTE databases (lamda, emaa, chianti, cdms), not {database}")
     nu_range = None
