@@ -68,6 +68,7 @@ import numpy as np
 from pylamda import PARTNER_IDS, CollisionSet, LamdaData
 
 from ..log import captured_output, logger
+from ..rounding import round_significant
 from ..species import DEFAULT_MASS_NUMBER, STANDARD_ATOMIC_WEIGHT, Isotopologue, molecule_matches
 from .base import NotFoundError, NuRange, UpdateInfo
 from .nlte import NlteBackend, parse_spin_isomer, split_spin_isomer
@@ -363,26 +364,6 @@ def format_ref(ref_lines, version: str) -> str:
     skip = ("filename:", "file processed with")
     lines = [x for x in ref_entries(ref_lines) if not x.lower().startswith(skip)]
     return f"CHIANTI {version}: " + "; ".join(dict.fromkeys(lines))
-
-
-def round_significant(values, digits: int) -> np.ndarray:
-    """Round to ``digits`` significant digits (0, NaN and inf stay as they are).
-
-    Parameters
-    ----------
-    values : array_like
-        The values.
-    digits : int
-        Number of significant digits (>= 1).
-
-    Returns
-    -------
-    numpy.ndarray
-        The rounded values (float, same shape), so that the LAMDA writer prints at most
-        ``digits`` digits.
-    """
-    a = np.asarray(values, dtype=float)
-    return np.vectorize(lambda x: float(f"{x:.{digits}g}"), otypes=[float])(a) if a.size else a
 
 
 def _level_label(term: str, spin: int, spd: str, j: float) -> str:

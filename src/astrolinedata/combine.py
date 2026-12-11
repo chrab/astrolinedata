@@ -36,6 +36,7 @@ import numpy as np
 from pylamda import CollisionSet, LamdaData
 
 from .basecol.files import BasecolLevels, BasecolRates, read_levels_text, read_rates_text
+from .rounding import round_significant
 from .species import formula_composition, slug_composition
 
 #: BASECOL case designations (VAMDC cases) of linear molecules: closed-shell diatomic,
@@ -728,15 +729,18 @@ def _select(
             report.warnings.append(f"BASECOL set {s.set_id}: numax = {numax:g} cm-1 keeps only some of the CDMS "
                                    f"levels of BASECOL level(s) {', '.join(partial)}")
         split = any(len(grp) > 1 for grp in groups)
+        digits = max(int(s.rates.digits), 1)
         collisions.append(CollisionSet(
             partner_id=int(s.basecol["partner_id"]),
             temperatures=np.asarray(s.rates.temperatures, dtype=float).copy(),
             up=np.array([p[0] for p in pairs], dtype=int),
             low=np.array([p[1] for p in pairs], dtype=int),
-            rates=np.array([p[2] for p in pairs], dtype=float),
+            rates=round_significant(np.array([p[2] for p in pairs], dtype=float), digits),
             reference=_reference(s, split),
         ))
         report.lines.append(f"BASECOL {s.set_id} ({s.basecol.get('partner', '?')}): {len(pairs)} rates written")
+        report.lines.append(
+            f"BASECOL {s.set_id}: rates rounded to {digits} significant digits (as in BASECOL {s.set_id})")
     collisions.sort(key=lambda c: c.partner_id)
     what = "all CDMS levels" if all_levels else "the levels with collision rates"
     report.lines.append(f"Levels: {int(keep.sum())} of {n} CDMS levels ({what}); "
@@ -840,7 +844,7 @@ def write_combined(
         "cdms_quanta": {"names": list(names), "source": source},
         "sets": [{"id": _numeric_id(s), "version_date": s.basecol.get("version_date"),
                   "partner": s.basecol.get("partner"), "record": s.record_path.name,
-                  "collider_level": collider_level(s)} for s in ordered],
+                  "collider_level": collider_level(s), "digits": s.rates.digits} for s in ordered],
         "split": options.get("split", "statistical"),
         "collider_level": "lowest",
         "numax": options.get("numax"),

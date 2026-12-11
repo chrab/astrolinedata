@@ -8,6 +8,7 @@ for input that does not match the layout.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 
 import numpy as np
@@ -46,6 +47,9 @@ class BasecolRates:
         BASECOL level numbers (1-based) of the collider, int64, shape ``(n_transitions,)``.
     rates : numpy.ndarray
         Rate coefficients [cm3 s-1], float64, shape ``(n_transitions, n_temperatures)``.
+    digits : int
+        Significant digits of the rates as BASECOL writes them (the largest count of all
+        rate values of the file, see :func:`significant_digits`).
     """
 
     temperatures: np.ndarray
@@ -54,6 +58,7 @@ class BasecolRates:
     collider_initial: np.ndarray
     collider_final: np.ndarray
     rates: np.ndarray
+    digits: int
 
 
 def read_levels_text(text: str) -> BasecolLevels:
@@ -106,6 +111,33 @@ def read_levels_text(text: str) -> BasecolLevels:
     return BasecolLevels(names=names, energy=np.array(energy, dtype=np.float64), quanta=quanta)
 
 
+_MANTISSA = re.compile(r"[+-]?(\d*)\.?(\d*)(?:[eEdD][+-]?\d+)?")
+
+
+def significant_digits(token: str) -> int:
+    """Number of significant digits of a number as written.
+
+    Leading zeros of the mantissa do not count, trailing zeros do (``"3.8937e-06"`` -> 5,
+    ``"1.50e-06"`` -> 3, ``"0.00123"`` -> 3). A zero counts all its mantissa digits
+    (``"0.0000e+00"`` -> 5).
+
+    Parameters
+    ----------
+    token : str
+        The number as text.
+
+    Returns
+    -------
+    int
+        The number of digits; 0 if ``token`` is not a number.
+    """
+    m = _MANTISSA.fullmatch(token)
+    if not m or not (m.group(1) or m.group(2)):
+        return 0
+    digits = (m.group(1) or "") + (m.group(2) or "")
+    return len(digits.lstrip("0")) or len(digits)
+
+
 def _header_int(lines: list[str], key: str) -> int:
     """Return the integer on the next non-empty line after the first header line ``key``."""
     for i, line in enumerate(lines):
@@ -135,7 +167,8 @@ def read_rates_text(text: str) -> BasecolRates:
     Returns
     -------
     BasecolRates
-        Temperatures, level numbers of target and collider, and the rates.
+        Temperatures, level numbers of target and collider, the rates, and the significant
+        digits of the rates as written.
 
     Raises
     ------
@@ -166,12 +199,14 @@ def read_rates_text(text: str) -> BasecolRates:
         raise ValueError(f"BASECOL rates: {len(data)} transitions found, header says {n_trans}")
     levels = np.zeros((n_trans, 4), dtype=np.int64)
     rates = np.zeros((n_trans, n_temp), dtype=np.float64)
+    digits = 0
     for k, (lineno, fields) in enumerate(data):
         if len(fields) != 4 + n_temp:
             raise ValueError(f"BASECOL rates line {lineno}: expected {4 + n_temp} columns, found {len(fields)}")
         try:
             levels[k] = [int(f) for f in fields[:4]]
             rates[k] = [float(f) for f in fields[4:]]
+            digits = max([digits, *(significant_digits(f) for f in fields[4:])])
         except ValueError as exc:
             raise ValueError(f"BASECOL rates line {lineno}: bad number in {' '.join(fields)!r}") from exc
     return BasecolRates(
@@ -181,4 +216,5 @@ def read_rates_text(text: str) -> BasecolRates:
         collider_initial=levels[:, 2].copy(),
         collider_final=levels[:, 3].copy(),
         rates=rates,
+        digits=digits,
     )

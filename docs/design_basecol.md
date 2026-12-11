@@ -258,6 +258,10 @@ Steps:
 6. **Levels**: the CDMS levels that have rates for at least one partner
    (default). `--all-levels`: all CDMS levels (the extra levels have lines
    but no rates; warning). `--numax`: levels up to this energy [cm-1].
+   Rounding: `combine` rounds all rates (after split, detailed balance and
+   turning) to the significant digits of the BASECOL rate file of the set
+   (set 384: 5; `BasecolRates.digits`). A note in the file and
+   `combined.sets[].digits` in the `.json` give the number.
 7. **Write** with the existing `_write_nlte` path (`.dat`, `.json`, `.kv`,
    pylamda checks). Default output:
    `<output_dir>/combined/<molecule_dir>/<iso_slug>__cdms<tag>__basecol<id>-<id>.dat`;

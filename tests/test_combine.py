@@ -10,6 +10,7 @@ from __future__ import annotations
 import copy
 import json
 from dataclasses import replace
+from decimal import Decimal
 from pathlib import Path
 
 import numpy as np
@@ -31,6 +32,7 @@ from pylamda import read as read_lamda
 
 DATA = Path(__file__).parent / "data"
 C2 = 1.4387769  # hc/k [cm K]
+ROUND_RTOL = 0.5 * 10 ** (1 - 5)  # rates are rounded to the 5 digits of the BASECOL sets 384 and 526
 
 
 # ------------------------------------------------------------------ fixtures
@@ -185,7 +187,34 @@ def test_split_sums_to_coarse_rate(co_plus):
         for u in [x for x in range(data.n_levels) if n_of[x] == i - 1]:
             rows = [r for r in range(c.n_transitions) if c.up[r] == u + 1 and n_of[c.low[r] - 1] == f - 1]
             assert rows, (i, f, u)
-            np.testing.assert_allclose(c.rates[rows].sum(axis=0), k, rtol=1e-12)
+            np.testing.assert_allclose(c.rates[rows].sum(axis=0), k, rtol=ROUND_RTOL)
+
+
+def sig_digits(value: float) -> int:
+    """Number of significant digits of a float as ``repr`` writes it."""
+    digits = "".join(str(d) for d in Decimal(repr(value)).as_tuple().digits).rstrip("0")
+    return max(len(digits), 1)
+
+
+def test_rates_rounded_to_basecol_digits(co_plus, tmp_path):
+    from astrolinedata.combine import write_combined
+
+    cdms, meta, s, mol_dir = co_plus
+    assert s.rates.digits == 5
+    data, report = combine_data(cdms, meta, [s])
+    (c,) = data.collisions
+    assert max(sig_digits(float(k)) for k in c.rates.ravel()) <= 5
+    assert any("rates rounded to 5 significant digits (as in BASECOL 384)" in ln for ln in report.lines)
+    assert any("rounded to 5 significant digits" in n for n in data.notes)
+    options = {"split": "statistical", "numax": None, "all_levels": False, "cdms_quanta": None}
+    out = write_combined(data, report, cdms_dat(mol_dir), meta, [s], options, tmp_path / "co.dat")
+    text = out.read_text(encoding="utf-8")
+    rate_lines = text.split("!TRANS + UP + LOW + COLLRATES", 1)[1].splitlines()[1:]
+    tokens = [t for ln in rate_lines if ln.strip() and not ln.lstrip().startswith("!") for t in ln.split()[3:]]
+    assert tokens and all(len(t.split("e")[0].replace(".", "").lstrip("0")) <= 5 for t in tokens)
+    assert "000000000" not in "".join(tokens)  # no 17-digit padding
+    j = json.loads(out.with_suffix(".json").read_text(encoding="utf-8"))
+    assert j["combined"]["sets"][0]["digits"] == 5
 
 
 def test_no_rates_inside_one_level(co_plus):
@@ -228,7 +257,7 @@ def test_upward_only_detailed_balance(co_plus):
         for u in groups[hi]:
             for low in groups[lo]:
                 key = (cdms.level_quanta[u], cdms.level_quanta[low])
-                np.testing.assert_allclose(ours[key], k_down * g[low] / big_g[lo], rtol=1e-6)
+                np.testing.assert_allclose(ours[key], k_down * g[low] / big_g[lo], rtol=ROUND_RTOL)
 
 
 def test_detailed_balance_warning(co_plus):
@@ -473,7 +502,7 @@ def test_equal_energies_cdms_order_differs(hcn_set):
             np.testing.assert_array_equal(got[(a, b)], k)
         else:  # same energy, CDMS order differs: k(b -> a) = k(a -> b) * g_a / g_b
             n_reversed += 1
-            np.testing.assert_allclose(got[(b, a)], k * cdms.level_g[a - 1] / cdms.level_g[b - 1], rtol=1e-12)
+            np.testing.assert_allclose(got[(b, a)], k * cdms.level_g[a - 1] / cdms.level_g[b - 1], rtol=ROUND_RTOL)
     assert n_reversed > 0
     assert any("526" in w and str(n_reversed) in w and "order" in w for w in report.warnings)
 
@@ -510,7 +539,7 @@ def test_hyperfine_split_from_rotational(hcn_set):
         for u in [x for x in range(data.n_levels) if j_of[x] == ja]:
             for low in lows:
                 (row,) = np.flatnonzero((c.up == u + 1) & (c.low == low + 1))
-                np.testing.assert_allclose(c.rates[row], k * g[low] / g[lows].sum(), rtol=1e-12)
+                np.testing.assert_allclose(c.rates[row], k * g[low] / g[lows].sum(), rtol=ROUND_RTOL)
     # no rates between two F of one J
     assert all(j_of[u - 1] != j_of[lo - 1] for u, lo in zip(c.up, c.low))
 
@@ -577,7 +606,7 @@ def test_write_combined(co_plus, tmp_path):
     assert j["dataset"] == "c028513+basecol384" and j["database"] == "cdms" and j["kind"] == "nlte"
     c = j["combined"]
     assert c["sets"] == [{"id": 384, "version_date": "2021-10-29", "partner": "e", "record": "384_e.json",
-                          "collider_level": "e S=0.5"}]
+                          "collider_level": "e S=0.5", "digits": 5}]
     assert (c["cdms_file"], c["cdms_tag"], c["cdms_version"]) == ("12C-16O_p__c028513.dat", 28513, "2*")
     assert (c["split"], c["collider_level"], c["numax"], c["all_levels"]) == ("statistical", "lowest", None, False)
     assert c["cdms_quanta"] == {"names": ["N", "J"], "source": "CDMS QNFMT 112"}

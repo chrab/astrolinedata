@@ -75,6 +75,37 @@ def test_rates_co_plus():
     assert r.rates[-1, -1] == 4.9096e-07
 
 
+def test_rates_digits_co_plus():
+    """BASECOL writes set 384 with 5 significant digits (3.8937e-06)."""
+    assert read_rates_text(_text("rates_384.txt")).digits == 5
+
+
+def _rates_text(*tokens: str) -> str:
+    """A minimal rate file with one transition row and the given rate tokens."""
+    n = len(tokens)
+    temps = "  ".join(f"{100.0 * (i + 1):.1f}" for i in range(n))
+    return (
+        f"number of temperatures :\n{n}\nnumber of transitions :\n1\n"
+        f"order :   initial Level;   final Level;   initial Level;   final Level\n\n"
+        f"{temps}\n  2  1  1  1  " + "  ".join(tokens) + "\n"
+    )
+
+
+@pytest.mark.parametrize(
+    ("tokens", "digits"),
+    [
+        (("1.23e-06", "4.5e-07"), 3),  # the largest count of all tokens
+        (("1.5e-06", "2.0e-06"), 2),  # trailing zeros as written count
+        (("1e-06", "3e-07"), 1),
+        (("0.00123", "0.5"), 3),  # leading zeros do not count
+        (("1.0000e-06", "0.0000e+00"), 5),
+        (("0.0000e+00", "0.0000e+00"), 5),  # zeros only: the mantissa digits count
+    ],
+)
+def test_rates_digits_small_text(tokens, digits):
+    assert read_rates_text(_rates_text(*tokens)).digits == digits
+
+
 def test_rates_hcn():
     r = read_rates_text(_text("rates_526.txt"))
     assert r.temperatures.shape == (12,)
