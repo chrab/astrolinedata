@@ -5,6 +5,7 @@ from test_basecol_client import served  # noqa: F401  (fixture: serves tests/dat
 
 from astrolinedata.backends import NotFoundError, get_backend
 from astrolinedata.basecol.sets import BasecolSet
+from astrolinedata.net import DownloadError
 from astrolinedata.cli import main
 
 
@@ -129,3 +130,33 @@ def test_cli_list_catalogue(seeded_cache, served, capsys, monkeypatch):  # noqa:
     out = capsys.readouterr().out
     assert "CO+" in out and "HDO" in out and "electron" not in out
     assert not [r for r in served["requests"] if "search" in r or r.endswith("information")]  # no per-target request
+
+
+# ------------------------------------------------------------------ API changes: DownloadError, not KeyError
+GOOD = {"collisionID": 384, "isVisible": True, "isLastVersion": True, "isRecommended": True}
+
+
+@pytest.mark.parametrize("entry", [
+    {k: v for k, v in GOOD.items() if k != "collisionID"},  # key missing
+    {k: v for k, v in GOOD.items() if k != "isRecommended"},
+    "384",  # a string instead of a dict
+    None,
+    {**GOOD, "collisionID": "384"},  # wrong type of the ID
+])
+def test_malformed_search_entry(be, served, entry):  # noqa: F811
+    served["post"] = [entry]
+    for call in (lambda: be.list_sets("CO+"), lambda: be.select("CO+"), lambda: be.select("CO+", dataset="384,526"),
+                 lambda: be.list_species("CO+")):
+        with pytest.raises(DownloadError, match=r"BASECOL API .*collisions/search.*CO\+.*may have changed"):
+            call()
+
+
+def test_malformed_information(be, served, monkeypatch):  # noqa: F811
+    from astrolinedata.basecol import client
+
+    for bad in ({"energyTableTarget": "x"}, {"energyTableTarget": {"case": "dcs"}, "energyTableCollider": []}):
+        monkeypatch.setattr(client, "information", lambda *a, _b=bad, **k: _b)
+        with pytest.raises(DownloadError, match=r"BASECOL API .*384.*information.*may have changed"):
+            be.list_sets("CO+")
+        with pytest.raises(DownloadError, match=r"BASECOL API .*384"):
+            be.select("CO+", dataset="384")

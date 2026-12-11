@@ -212,8 +212,27 @@ class BasecolBackend(NlteBackend):
 
     # ------------------------------------------------------------ sets
     def _entries(self, target: Isotopologue, refresh: bool = False) -> list[dict]:
-        """Search results of a target: all sets, also old versions and hidden sets."""
-        return client.search_target(target.formula, self.cache_dir, refresh)
+        """Search results of a target: all sets, also old versions and hidden sets.
+
+        Raises
+        ------
+        DownloadError
+            If an entry is not a dict with the keys that this backend reads (the API may
+            have changed).
+        """
+        entries = client.search_target(target.formula, self.cache_dir, refresh)
+        for entry in entries:
+            try:
+                keys = (entry["collisionID"], entry["isVisible"], entry["isLastVersion"], entry["isRecommended"])
+            except (KeyError, TypeError, AttributeError) as exc:
+                raise DownloadError(
+                    f"BASECOL API {client.API_URL}collisions/search: unexpected data for {target.formula}: "
+                    f"{exc!r} (the API may have changed)") from exc
+            if not isinstance(keys[0], int):
+                raise DownloadError(
+                    f"BASECOL API {client.API_URL}collisions/search: unexpected data for {target.formula}: "
+                    f"collisionID {keys[0]!r} is not an integer (the API may have changed)")
+        return entries
 
     def _set(self, entry: dict, refresh: bool = False) -> BasecolSet:
         """The record of one set (one ``information`` request, cached)."""
@@ -227,13 +246,8 @@ class BasecolBackend(NlteBackend):
         With ``recommended`` only recommended sets, and only for these the ``information``
         is requested.
         """
-        try:
-            entries = [e for e in self._entries(target, refresh)
-                       if (all_versions or _is_current(e)) and (e["isRecommended"] or not recommended)]
-        except (KeyError, TypeError) as exc:
-            raise DownloadError(
-                f"BASECOL API {client.API_URL}collisions/search: unexpected data for {target.formula}: "
-                f"{exc!r} (the API may have changed)") from exc
+        entries = [e for e in self._entries(target, refresh)
+                   if (all_versions or _is_current(e)) and (e["isRecommended"] or not recommended)]
         return [self._set(e, refresh) for e in entries]
 
     def list_sets(self, molecule: str, all_versions: bool = False, refresh: bool = False) -> list[BasecolSet]:

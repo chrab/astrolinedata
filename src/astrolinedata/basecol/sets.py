@@ -11,6 +11,7 @@ import re
 from dataclasses import dataclass
 
 from ..net import DownloadError
+from .client import API_URL
 
 #: LAMDA collision partners by BASECOL collider (``designation``, ``symmetryName``):
 #: LAMDA partner ID and name.
@@ -159,9 +160,11 @@ def basecol_set(entry: dict, info: dict) -> BasecolSet:
     """
     try:
         return _basecol_set(entry, info)
-    except (KeyError, TypeError) as exc:
+    except (KeyError, TypeError, AttributeError) as exc:
+        ident = entry.get("collisionID") if isinstance(entry, dict) else None
         raise DownloadError(
-            f"BASECOL API: unexpected data for set {entry.get('collisionID')}: {exc!r} (the API may have changed)"
+            f"BASECOL API {API_URL}collision/id/{ident}/information: unexpected data for set {ident}: "
+            f"{exc!r} (the API may have changed)"
         ) from exc
 
 
