@@ -25,6 +25,10 @@ Examples
     data = ald.read_fits(ald.download("CO", output_format="fits")[0].with_suffix(".fits"))
 """
 
+# ``astrolinedata.combine`` is the function ``api.combine`` (not the module ``combine.py``): the
+# module is loaded first so that importing it later does not replace the function; its names are
+# imported with ``from astrolinedata.combine import ...`` (``sys.modules``), which still works.
+from . import combine as _combine_module  # noqa: F401
 from ._version import __version__
 from .api import (
     add_partner,
@@ -32,6 +36,7 @@ from .api import (
     check_fits,
     check_updates,
     clear_cache,
+    combine,
     datasets,
     download,
     download_all,
@@ -57,6 +62,7 @@ __all__ = [
     "check_fits",
     "check_updates",
     "clear_cache",
+    "combine",
     "datasets",
     "download",
     "download_all",

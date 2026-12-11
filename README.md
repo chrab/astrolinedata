@@ -19,6 +19,10 @@ one or two common formats and keeps track of versions, updates and references. I
 | --- | --- | --- |
 | Line lists and partition functions | HITRAN, ExoMol | `.par` (HITRAN 160-character), `.pf`, `.kv`, `.json`; or FITS (full or reduced) |
 | NLTE data (levels, Einstein A, collision rates) | LAMDA, EMAA, CHIANTI (local), CDMS | LAMDA/RADEX `.dat`, `.json`, `.kv` |
+| Collision rates (original files, for `combine`) | BASECOL | original files and a `.json` record per set |
+
+`ald combine` builds a LAMDA file from CDMS levels and lines and BASECOL collision
+rates. The user runs this step and selects the sets; nothing is combined automatically.
 
 Fortran reader modules for all formats are included, e.g. for ProDiMo.
 
@@ -44,6 +48,9 @@ ald download CO                                # HITRAN, main isotopologue
 ald download SiO 28Si-16O --format fits        # ExoMol, one FITS file
 ald download H13CO+ --db emaa                  # NLTE data; isotopologues also as 13CO, HDO, ...
 ald to-fits out/hitran/OH/16O-1H__HITRAN2024.par --reduced   # .red.fits from a downloaded .par
+ald list basecol HCN                           # BASECOL collision sets of HCN
+ald download CO+ --db basecol                  # recommended BASECOL sets (original files)
+ald combine <CDMS .dat of CO+> 384             # CDMS + BASECOL set 384 -> LAMDA file
 ald updates                                    # changes since the downloads
 ald refs references.bib                        # BibTeX for all local data
 ```

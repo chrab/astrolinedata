@@ -49,6 +49,22 @@ CDMS
 
 .. automodule:: astrolinedata.backends.cdms
 
+BASECOL
+-------
+
+.. automodule:: astrolinedata.backends.basecol
+
+.. automodule:: astrolinedata.basecol.client
+
+.. automodule:: astrolinedata.basecol.sets
+
+.. automodule:: astrolinedata.basecol.files
+
+Combining CDMS and BASECOL
+--------------------------
+
+.. automodule:: astrolinedata.combine
+
 Spectroscopic catalogues
 ------------------------
 

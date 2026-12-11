@@ -1,202 +1,337 @@
-# BASECOL + JPL/CDMS backend (plan)
+# BASECOL collision data and the `combine` step (design)
 
-Status: plan, not implemented. Date: 2026-11-24.
+Status: **implemented** (branch `basecol`, 2026-12-11). Date of the design: 2026-12-10
+(first plan: 2026-11-24). This text is the design. The user documentation is in
+`nlte.rst` (sections BASECOL and combine); where the code differs from this text, the code
+and `nlte.rst` are right. Differences:
 
-Goal: a new NLTE backend `basecol` that searches, downloads and combines
-collision rates from BASECOL with levels and lines from the JPL or CDMS
-catalogue, and writes a LAMDA file (`.dat` + `.json` + `.kv`, like the
-`lamda`, `emaa` and `chianti` backends).
+* Sets are chosen with the existing `--dataset` (`384`, `384,526`, `all`), not with a new
+  `--collision`.
+* The record `<id>_<partner>.json` is next to the set directory, not inside it
+  (`astrolinedata.json`), so that `local_metadata` finds it.
+* `api.combine` returns the output `Path`, not a `LamdaData` (the report is available from
+  `api.combine_with_report`). The `.json` of the result keeps `database = "cdms"`; the
+  record of the step is under `combined`.
+* More options of `combine`: `--cdms-quanta N,J` (CDMS format 112 can mean (N, J) or
+  (J, F)), `--force` (no overwrite without it, also with `-o`), `--allow-unit-dipole`.
+  The default output keeps only the CDMS levels with collision rates.
+* If the CDMS order of two levels differs from the BASECOL direction of a rate, the rate is
+  converted by detailed balance, with a warning.
+* The dipole table `backends/cdms_dipoles.json` is empty so far.
 
-The CO+ file made by hand (`MODELS/TEST_PYLAMDA/coplus/make_coplus_lamda.py`)
-is the first test case and the reference result.
+## 1. Intent
 
-## 1. Findings
+ProDiMo needs LAMDA files for molecules that LAMDA does not have, or has only
+with old data (e.g. CO+). BASECOL (Dubernet et al. 2024, A&A 683, A40,
+doi:10.1051/0004-6361/202348233, <https://basecol.vamdc.eu>) has the collision
+rates; CDMS has the levels and lines. astrolinedata already writes CDMS
+entries as LAMDA files without collision data (`--db cdms`).
 
-### 1.1 BASECOL has a JSON API
+The user builds the combined file **in separate steps**, and decides what goes
+into it. astrolinedata does not build a combined file automatically: the user
+is responsible for the result. astrolinedata downloads, lists, checks and
+documents.
 
-The BASECOL web site (Dubernet et al. 2024, A&A 683, A40) is a JavaScript
-client of `https://basecol.vamdc.eu/api/`. The old VAMDC TAP path
-(`/12_07/tap/`) does not exist any more. Tested endpoints:
+```text
+ald list basecol HCN                      # short info: all collision sets of HCN
+ald download HCN --db basecol             # original BASECOL files (recommended sets)
+ald download HCN --db cdms                # exists: CDMS levels and lines as LAMDA
+ald combine <cdms .dat> <basecol set> [<basecol set> ...] --split statistical
+```
 
-| Endpoint | Content |
+`combine` works offline, with local files only.
+
+### 1.1 Goals
+
+* List all BASECOL collision sets of a molecule (short info, one line per set).
+* Download the original BASECOL files of the recommended sets, for all LAMDA
+  partners, so that the user can read them.
+* Combine one CDMS LAMDA file with BASECOL sets that the user names, into one
+  LAMDA file (`.dat`, `.json`, `.kv`), with all references.
+* Report every step of the combination (level matching, splitting, dropped
+  data), and stop if something is not clear.
+
+### 1.2 Non-goals (first version)
+
+* JPL as the catalogue (CDMS only). NIST (see `design_extend.md`).
+* Molecules other than linear ones (no symmetric or asymmetric tops, no
+  ortho/para H2O, NH3).
+* Splitting methods other than `statistical` (`ios`, `copy` later).
+* Collider levels other than the ground state (documented, see 3.4).
+* Partial hyperfine structure in CDMS (hyperfine only for low J).
+* Partners that LAMDA does not know (H2O, CO, ...).
+* Rebuild or update of combined files: the `.json` of a combined file is a
+  record of its inputs, not an interface. No `ald combine --from`, no
+  `ald updates` for combined files, no listing (later, if needed).
+
+### 1.3 Anti-goals
+
+* `download` must not choose between sets or build a LAMDA file.
+* `combine` must not choose between sets of the same partner: two sets for
+  one partner are an error.
+* No invented data: no extrapolation of rates in T or to other levels, no
+  rates for levels that BASECOL does not have.
+* No change of pylamda (format only).
+
+## 2. Findings (checked 2026-12-10)
+
+### 2.1 BASECOL API
+
+The web site is a JavaScript client of `https://basecol.vamdc.eu/api/`. The
+API has no documentation and can change without notice: the code must fail
+with a clear message, and the tests use stored responses.
+
+| Request | Content |
 |---|---|
-| `elements` | all targets and colliders: formula, InChI, InChIKey, mass, charge, `elementID` |
-| `versions/collisions/addition/<n>` | the last n collision insertions: `versionedElementID` (= collision ID), date, title. With n = 2000 this lists all 467 collision sets |
-| `collision/id/<id>/information` | metadata: title, references (DOI, authors, journal), target and collider energy tables (term symbol, spin S, quantum-number case), process, `rateType`, `isRecommended`, `isLastVersion`, version |
-| `collision/id/<id>/rates/basecoltext` | rates as text (the format of the file `CO+_electron_2001_ID539.txt`) |
-| `collision/id/<id>/rates` | rates as JSON |
-| `energytable/id/<id>/levels/basecoltext` | levels: index, energy [cm-1], quantum numbers |
-| `collision/id/<id>` | everything in one JSON (can be large: 85 MB for p-H2O + e) |
+| `GET elements` | all targets and colliders: `designation` (`CO+`), formula, InChI, mass, charge, `elementID` (128 entries) |
+| `POST collisions/search` | all collision sets of a target, in one request. Body: `{"yearMin":"","yearMax":"","targets":[{"value":"CO+","operator":"OR"}],"colliders":[],"targetSymmetries":[],"colliderSymmetries":[],"processes":[],"authors":[]}`. Per set: `collisionID`, `title`, `year`, `rateType`, `processes`, `isRecommended`, `isLastVersion`, `isVisible`, `version` (date, `prevVersionObjectID`), `references`. **No partner and no level scheme.** |
+| `GET collision/id/<id>/information` | metadata: references (DOI), `energyTableTarget` and `energyTableCollider` (each: `symmetricElement` = element + symmetry, e.g. para-H2; `case`, e.g. `dcs`, `ltcs`; `termSymbol`; `totalSpinMomentumS`; title; comment; energy levels), `rateType`, `isRecommended`, `isLastVersion`, version |
+| `GET collision/id/<id>/rates/basecoltext` | rates as text: header, T grid, one row per transition `i f ic fc k(T)...` (target initial/final level, collider initial/final level) |
+| `GET energytable/id/<id>/levels/basecoltext` | levels: index, energy [cm-1], quantum numbers |
 
-Example: CO+ + e is collision 116 (Faure & Tennyson 2001,
-10.1046/j.1365-8711.2001.04480.x). Its energy table 85 has the case `dcs`
-(closed shell, quantum number J only), but the term symbol X2Sigma+ and
-S = 0.5. From this a program can see that the rates have no fine structure.
-The BASECOL energies are theoretical (3.864 cm-1 for J = 1). Collision 116 has
-`isLastVersion: False`, so a newer version exists; the `ID539` in the file
-name of the user is probably that version ID (to check).
+The search also returns old versions (`isLastVersion: false`) and hidden
+sets. Only `isVisible and isLastVersion` sets count.
 
-The API is not documented. It can change without notice. The backend must
-fail with a clear message, and the tests must use stored responses.
+Examples:
 
-### 1.2 JPL and CDMS catalogues
+* CO+: set 116 (Faure & Tennyson 2001) is an old version of set 384 (same
+  rates, level case changed from J to N). 384: levels N = 0–4, electrons,
+  100–10000 K, excitation and de-excitation rates.
+* HCN: **several recommended sets per partner** (current versions):
 
-Both use the same fixed-column catalogue format (Pickett et al. 1998):
+  | Partner | Recommended sets |
+  |---|---|
+  | e⁻ | 242 (rotational, 2007), 245 (hyperfine, 2007) |
+  | p-H2 | 189 (13 levels, 2014), 345 (26 levels, 2017), 526 (hyperfine, 2022) |
+  | o-H2 | 210 (rotational, 2017), 525 (hyperfine, 2022) |
+  | He | 156 (2010) |
+  | p-H2O | 329 (thermalised; not a LAMDA partner) |
 
-* JPL: `https://spec.jpl.nasa.gov/ftp/pub/catalog/c<tag>.cat`, directory with
-  partition functions `catdir.cat`, documentation `doc/d<tag>.pdf`.
-* CDMS: `https://cdms.astro.uni-koeln.de/classic/entries/c<tag>.cat`,
-  partition functions `partition_function.html`, documentation
-  `e<tag>.cat` (HTML).
+  So "recommended" does not select one set per partner. Which set fits
+  depends on the CDMS level scheme (rotational or hyperfine).
 
-Both are reachable from the sandbox. The quantum-number format (QNFMT =
-Q·100 + H·10 + NQN) gives the coupling case and the number of quantum
-numbers, which is needed for the level matching.
+The web client also has a RADEX export (`radex/collision/id/<id>/...`), but
+it returns nothing for CO+ and HCN sets. Not used.
 
-Known problems:
+### 2.2 CDMS (exists in astrolinedata)
 
-* **Unit dipole moment.** Some entries are computed with mu = 1 D, because
-  the dipole moment is not measured (JPL CO+). The A values must then be
-  scaled by mu². The catalogue file does not show this; only the
-  documentation does.
-* **Partial hyperfine structure.** CDMS often resolves hyperfine structure
-  only for low J (e.g. HCN). One level set must be made from this.
-* **Nuclear-spin factors.** CDMS `GUP` can include nuclear-spin degeneracy.
-  It cancels in A, but the level weights must agree with the collision data.
+`backends/cdms.py` and `spectro/catfile.py` write a LAMDA file with levels and
+lines: A from the 300 K intensities, level labels = quantum numbers joined by
+`_` (e.g. `1_1.5` = N, J), energies from the catalogue. The `.json` has the
+CDMS tag, version, Q(300), dipole moment and a `unit_dipole` flag. It does
+**not** store the names of the quantum numbers (N, J, F); `combine` needs
+them (see 3.3).
 
-### 1.3 SPECTCOL
-
-SPECTCOL (Ba et al. 2025, A&A 703, A132, Java GUI, GPL3) does the same task
-interactively: the user selects the quantum numbers for the match, and only
-levels in both tables are kept. Its benchmark files (Zenodo
-10.5281/zenodo.15691069) only combine level schemes that are already the
-same. I found no step that expands rates to fine or hyperfine levels, and no
-correction of unit dipole moments. The benchmark files are useful as test
-references for the 1:1 matching.
-
-### 1.4 Expanding rates to fine/hyperfine levels
+### 2.3 Splitting rates to finer levels
 
 | Method | Formula | Reference |
 |---|---|---|
-| `copy` | k(NJ→N'J') = k(N→N') | Stäuber & Bruderer 2009 (2009A&A...505..195S); old ProDiMo. Counts the rates twice; only to reproduce old results |
-| `statistical` | k(NJ→N'J') = k(N→N') (2J'+1) / ((2S+1)(2N'+1)) | Faure & Lique 2012 (2012MNRAS.425..740F): good for τ ≲ 10 |
-| `ios` | k(NJ→N'J') = (2N+1)(2N'+1)(2J'+1) Σ_L (N' N L; 0 0 0)² {N N' L; J' J S}² k(0→L) (to check against the papers before implementation) | Corey & McCourt 1983 (1983JPhCh..87.2723C); Faure et al. 2007 (2007MNRAS.382..840F) for hyperfine. Gives the propensity ΔJ = ΔN; better at high τ |
+| `statistical` | k(N J → N' J') = k(N → N') · g(N' J') / Σ_J'' g(N' J'') | Faure & Lique 2012, MNRAS 425, 740 (2012MNRAS.425..740F) |
+| `ios` (later) | Wigner 3j/6j sums over k(0 → L) | Corey & McCourt 1983; Faure et al. 2007 |
+| `copy` (later) | k(N J → N' J') = k(N → N') | Stäuber & Bruderer 2009; old ProDiMo only |
 
-The same formulas apply to hyperfine structure (J → (J, F), with I instead
-of S). `ios` needs the rates out of the lowest level, k(0→L), and Wigner 3j
-and 6j symbols (a small own implementation, no new dependency).
+For a 2Σ molecule, g(N' J') / Σ g = (2J'+1) / (2(2N'+1)). Each initial level
+N J gets the full k(N → N'); the sum over J' gives k(N → N') again. There are
+no rates between two levels of the same N. The same applies to hyperfine
+levels (J → J F). The hand-made CO+ file
+(`MODELS/TEST_PYLAMDA/coplus/make_coplus_lamda.py`) uses exactly this.
 
-## 2. Design
+## 3. Design
 
-### 2.1 Modules
+### 3.1 Approaches considered
 
+Download of BASECOL sets (user's choice: **1**):
+
+1. **All recommended current sets of the LAMDA partners** (HCN: 7 sets). The
+   choice between sets of one partner happens visibly in `combine`.
+2. One set per partner by a fixed rule (e.g. newest rotational): simple, but
+   sometimes wrong for hyperfine CDMS entries, and the choice is hidden.
+3. Only the sets given with `--dataset`: full control, but the user must
+   always look up the IDs first.
+
+Flow (user's choice): separate steps, `combine` offline, started by the user;
+not an automatic backend that downloads and combines in one command (the
+first plan of 2026-11-24).
+
+### 3.2 `basecol` backend: list and download
+
+New `backends/basecol.py`, `BasecolBackend(NlteBackend)`, `name = "basecol"`,
+plus a small API client `basecol/client.py`.
+
+**Catalogue.** `elements` (cached, 7 days, `net.cached_text`) gives the
+targets. Molecule name and iso slug: from the InChI (isotope layer `/i`) and
+the charge (`CO+` → `12C-16O_p`), as for the other NLTE backends. Colliders
+are skipped in the molecule list.
+
+**List** (`ald list basecol CO+`): one search request, then one
+`information` request per current set (cached, 7 days). One line per set:
+
+```text
+ ID  partner  scheme       levels  T [K]       year  rec  file  title
+384  e-       rotational        5  100-10000   2001  yes  yes   Electron-impact rotational excitation of CO+ ...
 ```
-src/astrolinedata/
-  backends/basecol.py        BasecolBackend(NlteBackend): catalogue, find, select, download, convert
-  basecol/api.py             BASECOL API client (cached JSON/text, polite_download)
-  basecol/rates.py           BASECOL text/JSON → rates, levels, quantum numbers
-  spectro/catalogue.py       JPL/CDMS .cat reader, partition functions, A from intensities
-  spectro/sources.py         download of .cat, catdir.cat, partition_function.html
-  combine/match.py           level matching (quantum-number cases)
-  combine/expand.py          copy / statistical / ios
-  data/basecol_species.json  reviewed table: BASECOL target → JPL/CDMS tag(s), dipole fixes
+
+* `partner`: from `energyTableCollider.symmetricElement` (H2, p-H2, o-H2, e-,
+  H, He, H+ are LAMDA partners; others are shown with `(not LAMDA)`).
+* `scheme`: rotational / fine / hyperfine, from the target energy-table case
+  and its quantum numbers.
+* `file`: downloaded already.
+* Old versions are not shown; `--all-versions` shows them (with the ID of
+  the newer version).
+
+Without a molecule, `ald list basecol` lists the targets with the number of
+sets.
+
+**Download** (`ald download CO+ --db basecol`): all sets with
+`isRecommended and isLastVersion and isVisible` and a LAMDA partner.
+`--dataset 384,526` downloads these sets instead (any set, also
+not recommended; `--dataset all`: all current sets). Per set, into the **output** directory (the files are the
+product of this step, not a cache):
+
+```text
+<output_dir>/basecol/<molecule_dir>/<id>_<partner>/
+    information.json     # the API response, unchanged
+    rates.txt            # rates/basecoltext, unchanged
+    levels_target.txt    # energytable/.../levels/basecoltext of the target
+    levels_collider.txt  # same for the collider
+<output_dir>/basecol/<molecule_dir>/<id>_<partner>.json
+                         # record: URLs, download date, BASECOL version, set summary
 ```
 
-The combined data are a `pylamda.LamdaData`. They are written with the
-existing `NlteBackend._write_nlte` (normalised `.dat`, `.json`, `.kv`,
-references, pylamda checks). pylamda itself is not changed.
+Existing sets are not downloaded again unless `--force`. Downloads use
+`polite_download` with `[network] delay`. `download --all --db basecol` is
+not offered (hundreds of sets; not needed).
 
-### 2.2 Species identity
+**Updates** (`ald updates --db basecol`): for each downloaded set, is it still
+`isLastVersion`? Are there new recommended sets for the downloaded molecules?
 
-* BASECOL targets have an InChI. The isotope layer (`/i1+1`) gives the
-  isotopologue, so the iso slug (`12C-16O_p`) can be made from it.
-* JPL/CDMS have a tag (mass·1000 + number) and a name (`CO+`, `C-13-O`).
-* The link between the two is made automatically (formula and mass) and
-  reviewed during development. The result is stored in
-  `basecol_species.json`, with the tag, the database (CDMS first, JPL if CDMS
-  has no entry), and a dipole fix if needed (CO+: mu = 2.5 D, Certain &
-  Woods 1973; or 2.63 D, Cheng et al. 2007).
-* The user can override the choice: `--spectro jpl:28009`.
+**References**: `Dubernet2024` (BASECOL) in `references.py`; per set, the
+DOIs from `information.json`.
 
-### 2.3 Datasets and partners
+### 3.3 `ald combine`
 
-* A dataset is one target with one spectroscopic entry. It can have several
-  BASECOL collision sets, one per partner.
-* Partner mapping to LAMDA IDs: H2 → 1, para-H2 → 2, ortho-H2 → 3,
-  electron → 4, H → 5, He → 6, H+ → 7. Other colliders (H2O, CO, ...) are
-  not LAMDA partners and are skipped (strict LAMDA standard), with a message.
-* If BASECOL has several sets for one partner: the recommended set
-  (`isRecommended`), then the newest. The user can choose with
-  `--collision <id>` (repeatable).
-* Collider states: BASECOL rates can depend on the collider level (p-H2
-  j = 0, 2). Default: collider ground state only (ilc = flc = 1). Sets with
-  thermalised rates are used as they are.
+```text
+ald combine CDMS_DAT SET [SET ...] [--split statistical] [--numax CM-1]
+            [--all-levels] [-o OUT]
+```
 
-### 2.4 Combination steps
+* `CDMS_DAT`: a `.dat` file written by `--db cdms` (its `.json` must exist).
+* `SET`: a set directory from 3.2, or its BASECOL ID (looked up in the output
+  directory of the molecule).
+* Python: `astrolinedata.combine(cdms, sets, split="statistical", ...)`
+  returns the `Path` of the `.dat` file and writes the files.
 
-1. Read the catalogue lines; make the level list (N, J, F, ...) with energies
-   from the catalogue (not from BASECOL).
-2. Compute A from the intensities with Q(300 K) from the catalogue directory;
-   apply the dipole fix from `basecol_species.json`.
-3. Read the BASECOL levels and their quantum-number case; find the matching
-   rule:
+Steps:
+
+1. **Read** the CDMS file (pylamda) and its `.json`; read each set
+   (`information.json`, `rates.txt`, `levels_*.txt`).
+2. **Check the sets**: LAMDA partner, with the LAMDA IDs (1 H2, 2 p-H2,
+   3 o-H2, 4 e, 5 H, 6 He, 7 H+; ProDiMo reads these IDs and names, see
+   `read_nlte_lambda.f`); one set per partner ID (else error with the two
+   IDs); H2 together with p-H2 or o-H2 → error (the same collisions twice);
+   CDMS `.json` with `unit_dipole: true` and no dipole fix → error, unless
+   `--allow-unit-dipole` (A would be wrong by µ²); linear target (cases `dcs`, `ltcs` and the 2Σ/hyperfine
+   linear cases; else error); same molecule as the CDMS file (formula and
+   charge; isotopologue from the InChI, warning if it differs from the CDMS
+   iso slug, because BASECOL often uses the main isotopologue's rates).
+3. **Quantum numbers**: CDMS names from the QNFMT of the entry. `--db cdms`
+   stores them in its `.json` (`"quanta": ["N", "J"]`; small change of the
+   CDMS backend). For CDMS files without this entry, `combine` stops with a
+   message to convert the CDMS entry again. BASECOL names from the level
+   file header (`J`, `N`, `F`, ...).
+4. **Match levels**:
    * same quantum numbers → 1:1;
-   * BASECOL coarser (no fine/hyperfine) → expand with `--split`
-     (default `statistical`);
-   * BASECOL finer than the catalogue, or no rule → stop with a clear
-     message.
-4. Keep only the downward rates (initial energy > final energy, with the
-   catalogue energies); check detailed balance against the upward rates if
-   BASECOL gives both (warning above 5 %).
-5. Levels: all catalogue levels that have collision rates for at least one
-   partner (default), or up to `--numax`.
-6. Write the references: catalogue (Pickett et al. 1998 or Müller et al.
-   2005), the BASECOL papers (DOI from the API), BASECOL itself, the
-   dipole-moment paper and the expansion method, in the partner lines and
-   the notes.
+   * BASECOL coarser (e.g. N only; CDMS N, J) → split with `--split`
+     (only `statistical`);
+   * BASECOL finer than CDMS, a BASECOL level without CDMS level, or no rule →
+     stop with a clear message.
 
-### 2.5 CLI and API
+   Energies: CDMS energies are used. A difference larger than 1 % (or
+   0.1 cm-1) to the BASECOL energy gives a warning per level (BASECOL energies
+   are often theoretical: CO+ J=1 3.864 cm-1).
+5. **Rates**: collider ground state only (`ic = fc = 1`), see 3.4. Downward
+   rates (initial CDMS energy > final). If a set gives only upward rates,
+   the downward rates follow from detailed balance with the CDMS energies and
+   weights (note in the file). If it gives both, check detailed balance;
+   warning above 5 %. Rates between two CDMS levels of the same BASECOL
+   level: none.
+6. **Levels**: the CDMS levels that have rates for at least one partner
+   (default). `--all-levels`: all CDMS levels (the extra levels have lines
+   but no rates; warning). `--numax`: levels up to this energy [cm-1].
+   Rounding: `combine` rounds all rates (after split, detailed balance and
+   turning) to the significant digits of the BASECOL rate file of the set
+   (set 384: 5; `BasecolRates.digits`). A note in the file and
+   `combined.sets[].digits` in the `.json` give the number.
+7. **Write** with the existing `_write_nlte` path (`.dat`, `.json`, `.kv`,
+   pylamda checks). Default output:
+   `<output_dir>/combined/<molecule_dir>/<iso_slug>__cdms<tag>__basecol<id>-<id>.dat`;
+   `-o` gives another path; existing files are replaced only with `--force`. Partner lines name the BASECOL set and paper.
+   Notes: CDMS entry and version, BASECOL IDs and versions, split method and
+   reference, collider level, level selection, the warnings of steps 2–5.
+   The `.json` stores all inputs (paths, IDs, versions, options), so that the
+   file can be made again.
+8. **Report** on the screen: matched levels, split levels, number of rates per
+   partner, T ranges, warnings.
 
+### 3.4 Collider levels
+
+BASECOL rates can depend on the collider level (p-H2 j = 0, 2; o-H2 j = 1,
+3). `combine` uses only the lowest level of the set's collider table
+(`ic = fc = 1`: j = 0 for p-H2, j = 1 for o-H2),
+as RADEX and LAMDA do for most data. Sets with thermalised rates have only
+one collider level and are used as they are. This is written in the notes
+of the file and in `docs/nlte.rst`.
+
+### 3.5 Dipole moments (CDMS)
+
+A reviewed table in the package, `data/cdms_dipoles.json` (tag → µ [D],
+reference), like the reference catalogue in pylamda. Used by `--db cdms` if
+the CDMS documentation says that a unit dipole moment was used: A is scaled
+by µ², and the note names the reference. Without a table entry: as now (warning,
+note, `unit_dipole: true`), and `combine` stops (3.3 step 2). The table starts
+with checked entries only. CO+ needs no entry: CDMS 28513 gives µa = 2.61 D
+(only the JPL entry 28009 uses a unit dipole).
+
+### 3.6 Docs and tests
+
+* Docs: `nlte.rst` (BASECOL section, `combine` section, the flow of 1, the
+  collider-level rule), `cli.rst`, `sources.md` (API facts of 2.1, the
+  "recommended" finding), `references`.
+* Tests (pytest, stored API responses in `tests/data/basecol_web/`): CO+
+  search/information/rates/levels (384), HCN search and the information of
+  its sets (list output, several recommended sets per partner), download
+  layout, `--dataset`, updates; `combine`: 1:1 match (a hyperfine or J-only
+  case), statistical split (CO+: compare with the hand-made file, rates only;
+  A differ by the dipole), two sets for one partner → error, BASECOL finer →
+  error, detailed balance, collider ground state, `--all-levels`, `--numax`.
+
+## 4. Implementation order
+
+1. BASECOL API client and `list` (stored responses).
+2. `download --db basecol` (file layout, updates, references).
+3. CDMS: store quantum-number names in the `.json`; dipole table.
+4. `combine`: reading, checks, 1:1 match, statistical split, writing.
+5. Docs.
+
+## 5. Left to the builder
+
+Test data: the builder fetches the BASECOL responses once from the live API
+and stores them (trimmed) in `tests/data/basecol_web/`. Level files look like
+this (energy table 85, CO+):
+
+```text
+   Level         Energy              J
+       1       0.000000              0
+       2       3.864000              1
 ```
-astrolinedata list basecol [CO+]          # targets, partners, collision IDs
-astrolinedata download CO+ --db basecol   # recommended sets, CDMS/JPL from the table
-    --spectro jpl:28009                   # other catalogue entry
-    --collision 116 --collision 293       # other BASECOL sets
-    --split statistical|ios|copy          # expansion method
-    --numax 100                           # level limit [cm-1]
-astrolinedata download --all --db basecol
-astrolinedata updates --db basecol        # BASECOL versions, catalogue dates
-```
 
-### 2.6 Updates
+`ald list basecol` without a molecule: if a search without a target is not
+possible in one request, list the targets without set counts (no request per
+target).
 
-* BASECOL: `versions/...` gives the date and `isLastVersion` of each set.
-* CDMS: date column in `partition_function.html`; JPL: `catdir.cat` (version
-  number). The `.json` metadata store the versions used.
-
-## 3. Implementation order
-
-1. Catalogue reader (`spectro/`), A from intensities, partition functions.
-   Test: CO+ A values of the manual file.
-2. BASECOL client and reader (`basecol/`), with stored API responses for
-   the tests (CO+ + e, CO + p-H2, HCN + e).
-3. Matching and expansion (`combine/`): 1:1, `copy`, `statistical`.
-   Test: the manual CO+ file is reproduced.
-4. Backend, CLI, docs (`nlte.rst`, `sources.md`).
-5. `ios` expansion. Test against published fine/hyperfine rates (e.g. CN,
-   HCN in BASECOL) and against Faure & Lique 2012.
-6. Later: symmetric and asymmetric tops (NH3, H2O ortho/para), partial
-   hyperfine structure in CDMS.
-
-First version: linear molecules only (closed shell, 2Sigma, hyperfine with
-one nucleus). This covers CO+, CN, C2H, HCN, HCO+, N2H+, CS, SiO, ...
-
-## 4. Open questions
-
-1. Backend name `basecol`?
-2. CDMS first, JPL only if CDMS has no entry?
-3. Default expansion `statistical`, with `ios` as an option later?
-4. First version for linear molecules only?
-5. Dipole fixes as a reviewed table in the package (like the reference
-   catalogue in pylamda)?
-6. Collider states: ground state only as default?
+* The exact list of BASECOL `case` designations that count as linear, and
+  how the scheme (rotational / fine / hyperfine) is read from a case and its
+  quantum numbers.
+* The CDMS QNFMT → quantum-number names table for linear molecules.
+* Names of the set directories for partners with spin isomers (`p-H2`).
+* Column widths of the list output.

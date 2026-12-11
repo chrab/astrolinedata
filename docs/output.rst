@@ -284,4 +284,5 @@ References
 
 Every ``.json`` file lists what to cite (HITRAN2024, TIPS_2025, HAPI; ExoMol 2024, the
 line-list DOI, PyExoCross). ``astrolinedata refs FILE`` /
-:func:`~astrolinedata.api.export_references` collects them into one BibTeX file.
+:func:`~astrolinedata.api.export_references` collects them into one BibTeX file. This
+includes the files made by ``combine``; ``--db combined`` selects only these files.

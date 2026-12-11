@@ -130,6 +130,37 @@ def get_json(url: str, timeout: float = TIMEOUT):
         raise DownloadError(f"cannot fetch JSON from {url}: {exc}") from exc
 
 
+def post_json(url: str, body: dict, timeout: float = TIMEOUT):
+    """POST a JSON body to a URL and decode the answer as JSON.
+
+    Parameters
+    ----------
+    url : str
+        The URL.
+    body : dict
+        The request body, sent as JSON.
+    timeout : float, optional
+        Request timeout [s]. Default: :data:`TIMEOUT`.
+
+    Returns
+    -------
+    object
+        The decoded JSON value.
+
+    Raises
+    ------
+    DownloadError
+        If the request fails, the server returns an HTTP error status, or the answer
+        is not valid JSON.
+    """
+    try:
+        resp = requests.post(url, json=body, timeout=timeout, headers={"User-Agent": USER_AGENT})
+        resp.raise_for_status()
+        return resp.json()
+    except (requests.RequestException, ValueError) as exc:
+        raise DownloadError(f"cannot fetch JSON from {url}: {exc}") from exc
+
+
 def content_length(url: str, timeout: float = TIMEOUT) -> int | None:
     """Size of a remote file [bytes] from a HEAD request, without downloading it.
 

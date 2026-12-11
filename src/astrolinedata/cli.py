@@ -16,8 +16,8 @@ The CLI is a thin layer over :mod:`astrolinedata.api`. Sub-commands:
 ``updates``
     Show database updates since the local downloads (:func:`~astrolinedata.api.check_updates`).
 ``refs``
-    Write the references of all local data to a BibTeX file
-    (:func:`~astrolinedata.api.export_references`).
+    Write the references of all local data, including the files made by ``combine``,
+    to a BibTeX file (:func:`~astrolinedata.api.export_references`).
 ``compare``
     Compare two LAMDA/RADEX files (NLTE data) and print what differs
     (``pylamda.compare``).
@@ -44,15 +44,41 @@ from pathlib import Path
 
 from . import api
 from ._version import __version__
-from .backends import BACKENDS, NotFoundError
+from .backends import BACKENDS, BasecolBackend, NotFoundError, get_backend
 from .config import OUTPUT_FORMATS, USER_CONFIG_PATH, Config, load_config
 from .log import logger, setup_logging
 from .net import DownloadError
 from .species import Isotopologue
 
 
+#: Header of the BASECOL set rows (:func:`_basecol_row`).
+BASECOL_HEADER = "   ID partner scheme      levels      T [K] year rec  file title"
+
+
+def _basecol_row(iso: Isotopologue) -> str:
+    """Format a BASECOL target or collision set as a table row (columns: :data:`BASECOL_HEADER`)."""
+    s = iso.extra.get("set")
+    if s is None:  # a target of the catalogue
+        return f"{iso.molecule:10s} {iso.iso_slug or '(no iso slug)':24s} BASECOL: {iso.formula}"
+    levels = "-" if s.n_levels is None else str(s.n_levels)
+    t_range = "-" if s.t_range is None else f"{s.t_range[0]:.10g}-{s.t_range[1]:.10g}"
+    notes = []
+    if s.partner_id is None:
+        notes.append("(not LAMDA)")
+    if not s.current:
+        newer = iso.extra.get("newer")
+        notes.append(f"(old, see {newer})" if newer else "(old)")
+    return (
+        f"{s.id:>5d} {s.partner:<7s} {s.scheme:<11s} {levels:>6s} {t_range:>10s} {s.year or '-':>4} "
+        f"{'yes' if s.recommended else 'no':<4} {'yes' if iso.extra.get('downloaded') else 'no':<4} "
+        + " ".join([*notes, s.title])
+    )
+
+
 def _iso_row(iso: Isotopologue) -> str:
     """Format one isotopologue as a table row for ``list`` and ``search``."""
+    if iso.database == "basecol":
+        return _basecol_row(iso)
     if iso.database == "hitran":
         abundance = f"{iso.abundance:.3e}" if iso.abundance is not None else "-"
         return (
@@ -85,7 +111,16 @@ def _iso_row(iso: Isotopologue) -> str:
 
 def cmd_list(args, cfg: Config) -> int:
     """Run ``astrolinedata list``: print the isotopologues or molecules of a database."""
-    entries = api.list_species(args.database, args.molecule, refresh=args.refresh, config=cfg)
+    if args.all_versions:
+        if args.database != "basecol" or not args.molecule:
+            print("error: --all-versions needs --db basecol and a molecule: list basecol MOLECULE --all-versions",
+                  file=sys.stderr)
+            return 1
+        be = get_backend(args.database, cfg)
+        assert isinstance(be, BasecolBackend)
+        entries = be.set_entries(args.molecule, all_versions=True, refresh=args.refresh)
+    else:
+        entries = api.list_species(args.database, args.molecule, refresh=args.refresh, config=cfg)
     if not entries:
         where = f"for {args.molecule!r} " if args.molecule else ""
         print(f"nothing found {where}in {args.database}")
@@ -94,6 +129,8 @@ def cmd_list(args, cfg: Config) -> int:
         seen = dict.fromkeys(e.molecule for e in entries)
         print("\n".join(seen))
         return 0
+    if any(e.database == "basecol" and "set" in e.extra for e in entries):
+        print(BASECOL_HEADER)
     for e in entries:
         print(_iso_row(e))
     return 0
@@ -187,6 +224,17 @@ def cmd_local(args, cfg: Config) -> int:
     for m in metas:
         pf = m.get("partition_function", {})
         date = (m.get("download") or {}).get("date") or ""
+        if m.get("database") == "basecol":  # a downloaded set: no levels or lines of its own
+            s = m.get("basecol") or {}
+            t = s.get("t_range")
+            t_text = f"{t[0]:.10g}-{t[1]:.10g} K" if isinstance(t, list) and len(t) == 2 else "-"
+            levels = s.get("n_levels") if s.get("n_levels") is not None else "-"
+            print(
+                f"{m['database']:7s} {m.get('molecule', ''):8s} {m.get('isotopologue') or '-':22s}"
+                f" set {s.get('id', m.get('dataset'))} partner={s.get('partner', '?')} levels={levels}"
+                f" T={t_text}  downloaded {(s.get('date') or '')[:10]}"
+            )
+            continue
         if m.get("kind") == "nlte":
             slug = f"{m['spin_isomer']}-{m['isotopologue']}" if m.get("spin_isomer") else m["isotopologue"]
             partners = ",".join(c["name"] for c in m.get("collision_partners", []))
@@ -252,6 +300,33 @@ def cmd_add_partner(args, cfg: Config) -> int:
     return 0
 
 
+def cmd_combine(args, cfg: Config) -> int:
+    """Run ``astrolinedata combine``: combine a CDMS file with BASECOL collision rates.
+
+    Prints the report lines and the output path to stdout; the warnings go to the log
+    (stderr, shown at the default level). Exit status 0 on success, 2 if the inputs cannot
+    be combined or a file cannot be read or written (also if the output exists without
+    ``--force``).
+    """
+    from .api import combine_with_report
+
+    quanta = tuple(n.strip() for n in args.cdms_quanta.split(",")) if args.cdms_quanta else None
+    try:
+        out, report = combine_with_report(
+            args.cdms, args.sets, split=args.split, numax=args.numax, all_levels=args.all_levels,
+            allow_unit_dipole=args.allow_unit_dipole, cdms_quanta=quanta, output=args.output,
+            force=args.force, config=cfg)
+    except (OSError, ValueError) as exc:  # CombineError is a ValueError
+        logger.debug("details", exc_info=True)
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    print("\n".join(report.lines))
+    for warning in report.warnings:
+        logger.warning("%s", warning)
+    print(out)
+    return 0
+
+
 def cmd_updates(args, cfg: Config) -> int:
     """Run ``astrolinedata updates``: print the update reports.
 
@@ -283,7 +358,7 @@ def cmd_updates(args, cfg: Config) -> int:
 
 
 def cmd_refs(args, cfg: Config) -> int:
-    """Run ``astrolinedata refs``: write the BibTeX file of all local data."""
+    """Run ``astrolinedata refs``: write the BibTeX file of all local data and combined files."""
     n = api.export_references(args.output, args.db, config=cfg)
     if n == 0:
         print(f"no references found (no local data?); {args.output} not written")
@@ -407,7 +482,7 @@ def build_parser(prog: str = "astrolinedata") -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog=prog,
         description="Fetch, convert and manage line data for astrophysics: line lists (HITRAN, ExoMol) and "
-                    "NLTE data (LAMDA, EMAA, CHIANTI, CDMS). Short name of the command: ald.",
+                    "NLTE data (LAMDA, EMAA, CHIANTI, CDMS) and collision sets (BASECOL). Short name of the command: ald.",
     )
     p.add_argument("--version", action="version", version=f"astrolinedata {__version__}")
     p.add_argument("-c", "--config", help="additional config file (TOML)")
@@ -423,6 +498,8 @@ def build_parser(prog: str = "astrolinedata") -> argparse.ArgumentParser:
     s.add_argument("molecule", nargs="?", help="only this molecule (formula, e.g. H2O)")
     s.add_argument("--molecules", action="store_true", help="print only the molecule names")
     s.add_argument("--refresh", action="store_true", help="download the database catalogue again")
+    s.add_argument("--all-versions", action="store_true",
+                   help="BASECOL: also old versions of the collision sets of the molecule (marked with the newer ID)")
     s.set_defaults(func=cmd_list)
 
     s = sub.add_parser("search", help="search a molecule or isotopologue in all databases")
@@ -443,8 +520,9 @@ def build_parser(prog: str = "astrolinedata") -> argparse.ArgumentParser:
     )
     s.add_argument(
         "--dataset",
-        help="dataset name, e.g. EBJT, oh2o@daniel (LAMDA file), hfs (EMAA type); 'all' = all NLTE "
-             "datasets (default: recommended ExoMol dataset, HITRAN edition, or the only NLTE dataset)",
+        help="dataset name, e.g. EBJT, oh2o@daniel (LAMDA file), hfs (EMAA type), 384,526 (BASECOL set IDs); "
+             "'all' = all NLTE datasets, BASECOL: all current sets (default: recommended ExoMol dataset, "
+             "HITRAN edition, or the only NLTE dataset; BASECOL: the recommended sets)",
     )
     s.add_argument("--all-isos", action="store_true",
                    help="all isotopologues of the molecule (NLTE data: also all spin isomers)")
@@ -494,9 +572,16 @@ def build_parser(prog: str = "astrolinedata") -> argparse.ArgumentParser:
     s.add_argument("--db", action="append", choices=dbs, help="only this database (repeatable)")
     s.set_defaults(func=cmd_updates)
 
-    s = sub.add_parser("refs", help="write the references of all local data to a BibTeX file")
+    s = sub.add_parser(
+        "refs", help="write the references of all local data (also of combined files) to a BibTeX file"
+    )
     s.add_argument("output", type=Path, help="output BibTeX file (overwritten if it exists)")
-    s.add_argument("--db", action="append", choices=dbs, help="only this database (repeatable)")
+    s.add_argument(
+        "--db",
+        action="append",
+        choices=[*dbs, "combined"],
+        help="only this database, or 'combined' for the files made by combine (repeatable)",
+    )
     s.set_defaults(func=cmd_refs)
 
     s = sub.add_parser(
@@ -536,6 +621,34 @@ def build_parser(prog: str = "astrolinedata") -> argparse.ArgumentParser:
                    help="energy tolerance [cm-1] for matching levels by energy (default 0.1)")
     s.add_argument("--replace", action="store_true", help="replace the partner if the target has it already")
     s.set_defaults(func=cmd_add_partner)
+
+    s = sub.add_parser(
+        "combine", help="combine a CDMS file with BASECOL collision rates (run by hand)",
+        description="Combine the levels and lines of a CDMS file (--db cdms) with the collision rates of "
+                    "downloaded BASECOL sets (--db basecol). Levels are matched by quantum numbers; rates of "
+                    "coarse BASECOL levels are split with statistical weights (rates of the lowest collider "
+                    "level only, one set per partner). Works offline with local files. Writes .dat (LAMDA "
+                    "format), .json and .kv to <output_dir>/combined/<molecule>/ (or --output). Exit status "
+                    "0 on success, 2 on an error.",
+    )
+    s.add_argument("cdms", type=Path, help="CDMS .dat file written by 'download --db cdms' (its .json must exist)")
+    s.add_argument("sets", nargs="+", metavar="SET",
+                   help="BASECOL set: ID (e.g. 384; several as 384,526 or 384 526), set directory or record .json")
+    s.add_argument("--split", choices=["statistical"], default="statistical",
+                   help="how rates of coarse levels are split over the CDMS levels (default: statistical)")
+    s.add_argument("--numax", type=float, metavar="CM-1", help="drop levels above this energy [cm-1]")
+    s.add_argument("--all-levels", action="store_true",
+                   help="keep all CDMS levels (default: only the levels with collision rates)")
+    s.add_argument("--allow-unit-dipole", action="store_true",
+                   help="accept a CDMS entry with an unfixed unit dipole moment (A values are wrong)")
+    s.add_argument("--cdms-quanta", metavar="N,J",
+                   help="names of the CDMS quantum numbers, comma-separated (replaces the names in the .json; "
+                        "CDMS QNFMT 112 can mean N,J or J,F)")
+    s.add_argument("-o", "--output", type=Path,
+                   help="output .dat file (default: <output_dir>/combined/<molecule>/"
+                        "<iso_slug>__cdms<tag>__basecol<ids>.dat)")
+    s.add_argument("--force", action="store_true", help="overwrite existing output files")
+    s.set_defaults(func=cmd_combine)
 
     s = sub.add_parser("cache-clear", help="delete a raw-data cache (converted files are kept)")
     s.add_argument("database", choices=[*dbs, "all"], help="database to clear, or all")

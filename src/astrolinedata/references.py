@@ -201,6 +201,33 @@ REFERENCES: dict[str, dict] = {
   doi     = {10.1016/j.jms.2016.03.005},
 }""",
     },
+    "Dubernet2024": {
+        "doi": "10.1051/0004-6361/202348233",
+        "note": "BASECOL database of collisional data",
+        "bibtex": """@article{Dubernet2024,
+  author  = {Dubernet, M. L. and others},
+  title   = {{BASECOL2023 scientific content}},
+  journal = {Astronomy and Astrophysics},
+  volume  = {683},
+  pages   = {A40},
+  year    = {2024},
+  doi     = {10.1051/0004-6361/202348233},
+}""",
+    },
+    "Faure2012": {
+        "doi": "10.1111/j.1365-2966.2012.21601.x",
+        "note": "statistical split of collision rates",
+        "bibtex": """@article{Faure2012,
+  author  = {Faure, A. and Lique, F.},
+  title   = {{The impact of collisional rate coefficients on molecular hyperfine
+             selective excitation}},
+  journal = {Monthly Notices of the Royal Astronomical Society},
+  volume  = {425},
+  pages   = {740},
+  year    = {2012},
+  doi     = {10.1111/j.1365-2966.2012.21601.x},
+}""",
+    },
 }
 
 
@@ -224,6 +251,29 @@ def reference(key: str) -> dict:
     """
     ref = REFERENCES[key]
     return {"key": key, "doi": ref["doi"], "note": ref["note"], "bibtex": ref["bibtex"]}
+
+
+def doi_text(doi: str) -> str:
+    """Return a DOI as astrolinedata writes it into a data file: ``doi:10....``.
+
+    Use it for references that astrolinedata puts into a file itself (not for text
+    copied from a database). The prefix marks the DOI clearly for readers and tools
+    such as ``pylamda bib``. A DOI that already has the prefix is not changed.
+
+    Parameters
+    ----------
+    doi : str
+        The DOI (``10.1111/j.1365-2966.2012.21601.x``).
+
+    Returns
+    -------
+    str
+        ``doi:`` + the DOI; an empty text for an empty DOI.
+    """
+    doi = doi.strip()
+    if not doi:
+        return ""
+    return doi if doi.lower().startswith("doi:") else f"doi:{doi}"
 
 
 def dataset_reference(key: str, doi: str, note: str) -> dict:

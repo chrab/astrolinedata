@@ -558,6 +558,24 @@ class Backend(ABC):
             hits = [e for e in entries if molecule_matches_casefold(molecule, e.molecule)]
         return hits
 
+    def knows(self, molecule: str) -> bool:
+        """Whether the database has the molecule (name as in the catalogue, see :meth:`list_species`).
+
+        Subclasses override this if :meth:`list_species` is expensive (BASECOL: one
+        request per set).
+
+        Parameters
+        ----------
+        molecule : str
+            Molecule formula or name.
+
+        Returns
+        -------
+        bool
+            True if :meth:`list_species` finds entries.
+        """
+        return bool(self.list_species(molecule))
+
     def search(self, query: str) -> list[Isotopologue]:
         """Isotopologues matching a molecule (formula/name) or an iso slug (``29Si-16O``).
 

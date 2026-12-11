@@ -391,6 +391,52 @@ Local database (version 11.0.2 checked, read with ChiantiPy 0.16.1); user guide
   It has no atomic masses (the old script used mendeleev; we use IUPAC standard atomic
   weights, `species.STANDARD_ATOMIC_WEIGHT`).
 
+## BASECOL (collision data)
+
+BASECOL <https://basecol.vamdc.eu> (checked 2026-12-10). Database paper: Dubernet et al.
+2024, A&A 683, A40, doi:10.1051/0004-6361/202348233. The web site is a JavaScript client of
+the JSON API `https://basecol.vamdc.eu/api/`. The API has no documentation and can change
+without notice; astrolinedata reports an unexpected answer (missing key, HTML instead of
+JSON) as an error that names the API and the URL, and the tests use stored answers
+(`tests/data/basecol_web/`).
+
+| Request | Content |
+|---|---|
+| `GET elements` | all targets and colliders: `designation` (`CO+`), formula, InChI, mass, charge, `elementID` |
+| `POST collisions/search` | all collision sets of a target in one request. Body: `{"yearMin":"","yearMax":"","targets":[{"value":"CO+","operator":"OR"}],"colliders":[],"targetSymmetries":[],"colliderSymmetries":[],"processes":[],"authors":[]}`. Per set: `collisionID`, `title`, `year`, `rateType`, `processes`, `isRecommended`, `isLastVersion`, `isVisible`, `version` (date, `prevVersionObjectID`), `references`. **No partner and no level scheme.** |
+| `GET collision/id/<id>/information` | metadata: references (DOI), `energyTableTarget` and `energyTableCollider` (`symmetricElement` = element and symmetry, e.g. para-H2; `case`, e.g. `dcs`, `hundb`; `termSymbol`; spin; comment), `rateType`, `isRecommended`, `isLastVersion`, version |
+| `GET collision/id/<id>/rates/basecoltext` | rates as text: header, T grid, one row per transition `i f ic fc k(T)...` (target initial and final level, collider initial and final level) |
+| `GET energytable/id/<id>/levels/basecoltext` | levels: index, energy [cm-1], quantum numbers |
+
+- **Current sets.** The search also returns old versions (`isLastVersion: false`) and
+  hidden sets (`isVisible: false`). Only sets with `isVisible and isLastVersion` are
+  current. CO+: set 116 (Faure & Tennyson 2001) is an old version of set 384 (same rates,
+  level case changed from J to N).
+- **"Recommended" does not select one set per partner.** HCN has several recommended
+  current sets per partner: p-H2 189 (13 levels), 345 (26 levels) and 526 (hyperfine);
+  o-H2 210 (rotational) and 525 (hyperfine); e- 242 (rotational) and 245 (hyperfine);
+  He 156. Which set fits depends on the level scheme of the CDMS file. Set 329 (p-H2O)
+  has a collider that is not a LAMDA partner.
+- **Partner and scheme** are only in `information`: the collider is the
+  `symmetricElement` of `energyTableCollider` (designation and symmetry: `H2` + `para` =
+  p-H2, `electron` = e). The level scheme follows from the case and the quantum numbers
+  of `energyTableTarget`.
+- **Collider levels.** The rate rows have the collider levels `ic` and `fc`. For p-H2 the
+  collider table has j = 0, 2, ...; for o-H2 j = 1, 3, ...; electrons, H and He have one
+  level. astrolinedata `combine` uses `ic = fc = 1` only.
+- **Energies.** BASECOL energies are often theoretical and can differ from the
+  measured ones (CO+ N=4: 38.64 against 39.35 cm-1 in CDMS).
+- The RADEX export of the web client (`radex/collision/id/<id>/...`) returns nothing for
+  CO+ and HCN sets. Not used.
+
+The table in a level file looks like this (energy table 294, CO+; a text header comes first):
+
+```text
+   Level         Energy              N
+       1       0.000000              0
+       2       3.864000              1
+```
+
 ## CDMS (and the JPL catalogue format)
 
 Classic CDMS catalogue <https://cdms.astro.uni-koeln.de/classic/entries/> (checked

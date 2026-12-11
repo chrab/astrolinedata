@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- Feature: BASECOL backend (`--db basecol`): `list` shows the collision sets of a molecule
+  (`--all-versions` also old ones); `download` stores the original files of the
+  recommended current sets (`--dataset 384,526` or `all` choose sets) and a record `.json`.
+- Feature: `combine` (`ald combine CDMS_DAT SET [SET ...]`, `ald.combine`): joins a CDMS
+  file with BASECOL rates into one LAMDA file, run by the user. Levels are matched by
+  quantum numbers; rates of coarse levels are split statistically (Faure & Lique 2012).
+  Only the lowest collider level is used. Options `--numax`, `--all-levels`,
+  `--cdms-quanta`, `--allow-unit-dipole`, `--force`, `-o`.
+  The rates are rounded to the significant digits of the BASECOL rate file.
+  The partner line has the DOI of the BASECOL set and, for split rates, of Faure & Lique 2012. The DOIs have the prefix `doi:`.
+  `ald refs` (`export_references`) includes the combined files; `--db combined` selects only them.
+- Feature: CDMS conversions store the names of the quantum numbers (`cdms.quanta`) and use
+  a reviewed dipole table (`cdms_dipoles.json`, empty so far) for unit-dipole entries.
 - Bugfix: ExoMol conversions use the PyExoCross Parquet range cache (new option
   `[exomol] pyexocross_cache`, default `"parquet"`). In memory mode, PyExoCross 1.1.22 writes
   wrong lines when transitions with ν < 0 are dropped (e.g. 27Al-16O ATP).

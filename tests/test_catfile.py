@@ -11,6 +11,7 @@ from astrolinedata.spectro.catfile import (
     degeneracy_position,
     einstein_a,
     quanta_label,
+    quanta_names,
     read_cat,
 )
 from astrolinedata.spectro.names import parse_species_name, split_state
@@ -128,3 +129,9 @@ def test_parse_species_name(name, molecule, slug, state):
 def test_split_state_jpl():
     assert split_state("SH v=0,1", " ") == ("SH", "v=0,1")
     assert parse_species_name("CO+", " ").iso_slug == "12C-16O_p"
+
+
+def test_quanta_names():
+    assert quanta_names(101) == ("J",)  # CO
+    assert quanta_names(112) == ("N", "J")  # CO+
+    assert quanta_names(9999) is None

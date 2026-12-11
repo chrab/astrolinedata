@@ -18,7 +18,9 @@ of each entry (in the documentation text of the metadata).
 from __future__ import annotations
 
 import html as htmllib
+import json
 import re
+from importlib import resources
 
 from ..log import logger
 from ..net import DownloadError, cached_text, get_text
@@ -76,6 +78,20 @@ def parse_species_list(text: str) -> list[dict]:
     if not out:
         raise ValueError("no entries in the CDMS species list")
     return out
+
+
+def dipole_table() -> dict[str, dict]:
+    """Reviewed dipole moments of entries computed with a unit dipole moment.
+
+    Read from ``cdms_dipoles.json`` (shipped with the package).
+
+    Returns
+    -------
+    dict
+        ``{"<tag>": {"mu": <dipole moment [D]>, "reference": "<text>"}}``.
+    """
+    text = resources.files("astrolinedata.backends").joinpath("cdms_dipoles.json").read_text(encoding="utf-8")
+    return json.loads(text)
 
 
 def parse_entry_doc(text: str) -> EntryDoc:
@@ -162,8 +178,19 @@ class CdmsBackend(CatalogueBackend):
         return parse_entry_doc(text)
 
     def dipole_factor(self, iso: Isotopologue, doc: EntryDoc) -> tuple[float, list[str]]:
-        """Factor 1; a warning if the documentation mentions a unit dipole moment."""
+        """Factor for the Einstein A: mu^2 from the dipole table, else 1.
+
+        If the documentation says that a unit dipole moment was used and the reviewed
+        table (:func:`dipole_table`) has the tag, the factor is ``(mu / 1 D)^2`` and
+        differs from 1. Without a table entry the factor is 1 (A not fixed) and a
+        warning is logged.
+        """
         if doc.unit_dipole:
+            entry = dipole_table().get(str(iso.extra.get("tag")))
+            if entry is not None:
+                mu = float(entry["mu"])
+                return mu**2, [f"The documentation says a unit dipole moment was used: A scaled with "
+                               f"mu^2, mu = {mu} D ({entry['reference']})."]
             logger.warning("CDMS %s: the documentation says a unit dipole moment was used; "
                            "the Einstein A values scale with mu^2", iso.name)
             return 1.0, ["The documentation says a unit dipole moment was used: A scale with (mu / 1 D)^2."]
