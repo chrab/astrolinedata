@@ -1,5 +1,5 @@
-NLTE data (LAMDA, EMAA, CHIANTI, CDMS)
-======================================
+NLTE data (LAMDA, EMAA, CHIANTI, CDMS, BASECOL)
+===============================================
 
 Besides line lists, ``astrolinedata`` downloads data for non-LTE line radiative
 transfer: energy levels, Einstein A coefficients and collision rate coefficients, from
@@ -12,11 +12,15 @@ transfer: energy levels, Einstein A coefficients and collision rate coefficients
   (https://www.chiantidatabase.org, database ``chianti``; see :ref:`chianti` below),
 * **CDMS**, the Cologne Database for Molecular Spectroscopy
   (https://cdms.astro.uni-koeln.de, database ``cdms``): levels and radiative transitions
-  only, **without collision data** (see :ref:`cdms` below).
+  only, **without collision data** (see :ref:`cdms` below), and
+* **BASECOL**, the collision database of the VAMDC consortium
+  (https://basecol.vamdc.eu, database ``basecol``): the original files of collision
+  data sets, to be combined with a CDMS file by hand (see :ref:`basecol` and
+  :ref:`combine` below).
 
 LAMDA and EMAA use the LAMDA/RADEX file format; the output is in that format for all.
-NLTE databases are never guessed: give ``--db lamda``, ``--db emaa``, ``--db chianti``
-or ``--db cdms`` (Python: ``database=``).
+NLTE databases are never guessed: give ``--db lamda``, ``--db emaa``, ``--db chianti``,
+``--db cdms`` or ``--db basecol`` (Python: ``database=``).
 
 Downloading
 -----------
@@ -165,7 +169,8 @@ CDMS (levels and lines, no collision data)
 
 CDMS has no collision data. Its catalogue entries are converted to LAMDA files with the
 levels and radiative transitions only (``!NUMBER OF COLL PARTNERS`` = 0), e.g. as a
-basis to which collision rates from another file are added later.
+basis to which collision rates from another file are added later (BASECOL rates:
+:ref:`combine`).
 
 .. code-block:: bash
 
@@ -190,10 +195,221 @@ basis to which collision rates from another file are added later.
   documentation is noted in the file.
 - ``--numax`` (Python: ``numax=``): highest level energy [cm\ :sup:`-1`] (``cdms.e_max``
   in the ``.json``); ``--numin`` is not available.
+- **Quantum-number names**: the ``.json`` has the names of the quantum numbers of the
+  entry (``cdms.quanta``, e.g. ``["N", "J"]``), taken from the CDMS quantum-number format.
+  :ref:`combine` needs them. Files converted by an older version have no names: convert
+  the entry again with ``--force``.
+- **Unit dipole moment**: some entries were computed with a unit dipole moment, and their
+  intensities are wrong by µ\ :sup:`2`. If a reviewed dipole moment exists
+  (``backends/cdms_dipoles.json``, tag → µ and reference), A is scaled with it and the
+  file says so. Otherwise a warning is given, the file has a note and the ``.json`` has
+  ``unit_dipole = true`` (and ``dipole_factor`` is 1). The table has no entries yet.
 - **Updates**: the version of each local entry in its documentation page.
 
 References: Müller et al. 2005, Endres et al. 2016, and the references of the entry (in
 ``cdms.documentation`` of the ``.json``).
+
+.. _basecol:
+
+BASECOL (collision rates, original files)
+-----------------------------------------
+
+BASECOL (Dubernet et al. 2024) has collision rate coefficients, but no radiative data
+that astrolinedata uses. The ``basecol`` backend therefore does **not** write LAMDA files.
+It lists the collision data sets of a molecule and downloads their **original files**,
+so that you can read them. The LAMDA file is made in a separate step by you
+(:ref:`combine`).
+
+.. code-block:: bash
+
+   astrolinedata list basecol                      # all targets
+   astrolinedata list basecol HCN                  # the current collision sets of HCN
+   astrolinedata list basecol HCN --all-versions   # also old and hidden versions
+   astrolinedata download CO+ --db basecol         # the recommended sets of CO+
+   astrolinedata download HCN --db basecol --dataset 526,525   # these sets
+   astrolinedata download HCN --db basecol --dataset all       # all current sets
+
+.. code-block:: python
+
+   ald.list_species("HCN", database="basecol")
+   ald.download("CO+", database="basecol")
+   ald.download("HCN", database="basecol", dataset="526,525")
+
+``list basecol MOLECULE`` prints one line per collision set (ID, collision partner, level
+scheme, number of levels, temperature range, year, "recommended", "downloaded", title):
+
+.. code-block:: text
+
+      ID partner scheme      levels      T [K] year rec  file title
+     189 p-H2    rotational      13      5-100 2014 yes  no   Rotational excitation of HCN by para-H$_2$ ...
+     345 p-H2    rotational      26      5-500 2017 yes  no   Rotational de-excitation of HCN by para-H$_2$ ...
+     526 p-H2    hyperfine       34      5-500 2022 yes  no   State-to-state hyperfine resolved ...
+     329 H2O     rotational       8      5-150 2019 yes  no   (not LAMDA) Thermalized rotational ...
+
+- **Sets, not molecules.** A set has one target, one collider and one level scheme of the
+  target (rotational, fine structure, hyperfine). The ``--dataset`` of a BASECOL download
+  is the set ID. Without ``--dataset``, all *recommended* current sets with a LAMDA
+  collision partner are downloaded; ``--dataset all`` takes all current sets with a LAMDA
+  partner; ``--dataset 384,526`` takes these sets, also if they are old versions.
+- **"Recommended" does not select one set.** BASECOL can mark several sets of one
+  partner as recommended (HCN: p-H2 189, 345 and 526; the sets differ in levels, range and
+  hyperfine structure). Which set fits depends on the levels of the CDMS file. Choose in
+  :ref:`combine`, not in the download.
+- **Only current sets.** BASECOL keeps old versions and hidden sets. A set is current if it
+  is visible and the last version. Without ``--all-versions``, ``list`` shows only these.
+- **Collision partners.** Only the partners of the LAMDA format (H2, p-H2, o-H2, e, H, He,
+  H+) can be downloaded. Other colliders (e.g. H2O) are listed with ``(not LAMDA)``.
+- ``list basecol`` without a molecule lists the targets (molecules and atoms).
+
+**Files.** Per set, in ``<output_dir>/basecol/<molecule>/``:
+
+.. code-block:: text
+
+   384_e/information.json     the answer of the BASECOL API, unchanged
+   384_e/rates.txt            the rate coefficients, as BASECOL writes them
+   384_e/levels_target.txt    levels of the target
+   384_e/levels_collider.txt  levels of the collider
+   384_e.json                 record: set summary, URLs, download date, references
+
+The directory is ``<set ID>_<partner>`` (``526_p-H2``). The record ``.json`` is next to
+the directory, as for the other databases. The files are the product of this step, not a
+cache. A set whose directory is incomplete (interrupted download) is completed by the
+next ``download``; ``--force`` downloads all files again.
+
+``astrolinedata updates`` reports downloaded sets that are no longer current (and the set
+that replaces them), and new recommended sets of the downloaded molecules.
+
+The BASECOL API (https://basecol.vamdc.eu/api/) has no documentation and can change
+without notice. If an answer does not have the expected form, astrolinedata stops with
+an error that names the API and the URL. Facts about the API: :doc:`sources`.
+
+References: Dubernet et al. 2024 (BASECOL) and the DOIs of each set.
+
+.. _combine:
+
+Combining CDMS levels and lines with BASECOL rates
+--------------------------------------------------
+
+ProDiMo needs LAMDA files for molecules that LAMDA does not have, or has only with old
+data. CDMS has the levels and lines, BASECOL the collision rates. ``combine`` joins them
+into one LAMDA file. **You** run the step and decide what goes into the file:
+astrolinedata does not choose between sets and does not download inside ``combine``. It
+works offline, with local files only, reports every step, and stops if something is not
+clear. You are responsible for the result.
+
+.. code-block:: bash
+
+   astrolinedata download CO+ --db cdms          # levels and lines (no collisions)
+   astrolinedata download CO+ --db basecol       # original BASECOL files
+   astrolinedata combine cdms/CO_p/12C-16O_p__c028513.dat 384
+   astrolinedata combine cdms/CO_p/12C-16O_p__c028513.dat 384 526   # several partners
+   astrolinedata combine cdms.dat 384,526 --all-levels -o my_coplus.dat
+
+.. code-block:: python
+
+   path = ald.combine("cdms/CO_p/12C-16O_p__c028513.dat", ["384"])   # returns the .dat Path
+
+``SET`` is the BASECOL ID (looked up in ``<output_dir>/basecol/<molecule>/``), a set
+directory or its record ``.json``. IDs are separated by spaces or commas. The CDMS
+``.json`` must be next to the ``.dat``. Output (not replaced without ``--force``, also
+with ``-o``):
+
+.. code-block:: text
+
+   <output_dir>/combined/<molecule>/<iso_slug>__cdms<tag>__basecol<ids>.dat   (.json, .kv)
+   combined/CO_p/12C-16O_p__cdms28513__basecol384.dat
+
+========================  ==============================================================
+Option                    Meaning
+========================  ==============================================================
+``--split statistical``   How rates of coarse levels are split (the only method).
+``--numax CM-1``          Drop levels above this energy [cm\ :sup:`-1`].
+``--all-levels``          Keep all CDMS levels that match, not only those with rates.
+``--allow-unit-dipole``   Accept a CDMS entry with an unfixed unit dipole moment.
+``--cdms-quanta N,J``     Names of the CDMS quantum numbers (see below).
+``--force``               Overwrite an existing output.
+``-o FILE``               Output ``.dat`` file.
+========================  ==============================================================
+
+**Steps.**
+
+1. **Checks.** Each set needs a LAMDA collision partner. One set per partner: two sets of
+   the same partner stop ``combine`` (it names both IDs). H2 together with p-H2 or o-H2
+   also stops it (the same collisions twice). The target must be a linear molecule and
+   the same molecule as the CDMS file. If BASECOL gives the rates of another
+   isotopologue (it often uses the main one), a warning says so.
+2. **Quantum numbers.** The names of the CDMS quantum numbers are in the ``.json`` of the
+   CDMS file. The CDMS format number 112 has two meanings: (N, J) of a 2Σ radical, or
+   (J, F) of hyperfine levels. astrolinedata does not guess: the ``.json`` has what the
+   entry says, and ``--cdms-quanta N,J`` (Python: ``cdms_quanta=("N", "J")``) replaces it.
+   The BASECOL names come from the level file.
+3. **Level matching.** BASECOL levels and CDMS levels are matched by the quantum numbers
+   they share. Equal quantum numbers match 1:1. If BASECOL is coarser (N only; CDMS has N
+   and J), the rates are split. If BASECOL is finer than CDMS, or has a level that CDMS
+   does not have, ``combine`` stops with the level and the set.
+   The energies of CDMS are used. A difference to the BASECOL energy larger than
+   max(0.1 cm\ :sup:`-1`, 1 %) gives a warning per level (BASECOL energies are often
+   theoretical; CO\ :sup:`+` N=4: 38.64 against 39.35 cm\ :sup:`-1`).
+4. **Splitting** (``--split statistical``; Faure & Lique 2012, MNRAS 425, 740). A BASECOL
+   rate k(U→L) between coarse levels gives for each level u of U and l of L
+
+   .. math::
+
+      k(u \to l) = k(U \to L)\,\frac{g(l)}{\sum_{l' \in L} g(l')}
+
+   so the sum over l gives k(U→L) again. The weights g are those of CDMS. There are no
+   rates between two levels of the same BASECOL level. For hyperfine levels (J → J F) the
+   same formula applies.
+5. **Rates and detailed balance.** The file has downward rates. A set that gives only
+   upward rates gets its downward rates from detailed balance (with the CDMS energies and
+   weights). If a set gives both, they are compared: a warning is given above 5 %, and
+   the downward rates are used. The upper level of a pair is decided by the CDMS energies,
+   and by the CDMS level number if these are equal (the hyperfine levels of one J of HCN
+   have the same BASECOL energy). If this order disagrees with the direction in BASECOL,
+   the rate is converted by detailed balance and a warning says how many rates this
+   affects. No rate is dropped silently.
+6. **Levels.** Default: only the CDMS levels that have collision rates for at least one
+   partner are kept (and the lines between them). ``--all-levels`` keeps all matched
+   levels: levels without rates have lines but no collisions, and a warning says so.
+   ``--numax`` drops levels above the energy.
+7. **Unit dipole moments.** If the CDMS entry was computed with a unit dipole moment, the
+   A values are wrong by µ\ :sup:`2`. ``combine`` stops, unless the reviewed dipole table
+   (``backends/cdms_dipoles.json``) fixed A when the CDMS file was made, or you give
+   ``--allow-unit-dipole`` (a warning is stored in the file).
+8. **Output.** The ``.dat`` has partner lines that name the BASECOL set and, for split
+   rates, the splitting method, and notes with the inputs and all warnings (as comment
+   lines after the data). The ``.json`` keeps ``database = "cdms"`` and the CDMS data; the
+   record of the step is under ``combined`` (CDMS file, tag and version, quantum-number
+   names, IDs, versions and records of the sets, options, warnings). The references are
+   those of CDMS, BASECOL, each set, and Faure & Lique 2012 if rates were split. The
+   record documents the inputs; it is not an interface to build the file again. The
+   result passes the pylamda checks (``pylamda check``).
+
+On the screen: the matched and split levels, the rates per partner, the temperature range
+and the warnings. The exit status is 2 if the inputs cannot be combined.
+
+.. warning::
+
+   **Collider levels: only the lowest level is used.** BASECOL rates can depend on the
+   rotational level of the collider (p-H2 j = 0, 2, ...; o-H2 j = 1, 3, ...). ``combine``
+   uses only the rows where the collider stays in the lowest level of the collider table
+   (p-H2 j = 0, o-H2 j = 1), as most LAMDA and RADEX data do. Rates with the collider in
+   a higher level are **not** used. At temperatures where H2 is rotationally excited, the
+   rates can be incomplete, and the result can be a poor approximation. Sets with thermalised rates have only one collider
+   level and are used as they are. A set that has no rows for the lowest collider level
+   (e.g. rates only for p-H2 j = 2) stops ``combine`` with a message. The collider level
+   is written in the notes and in the ``.json`` (``combined.collider_level``).
+
+Other limits of the first version: only linear molecules (no symmetric or asymmetric tops,
+no ortho/para H2O or NH3); CDMS as the source of levels and lines (not JPL); the split
+method ``statistical`` only; CDMS entries with hyperfine structure for only some levels are
+not supported; no extrapolation of rates in temperature or to other levels.
+
+A file made by ``combine`` is used like any other LAMDA file (``astrolinedata compare``,
+``pylamda check``). Compare it with other data before you use it. Check for CO\ :sup:`+`
+with the hand-made file of the ProDiMo tests: same transitions, rates differ by less than
+3·10\ :sup:`-5` (relative); the A values differ because CDMS 28513 has µ\ :sub:`a` = 2.61 D
+and the hand-made file (JPL 28009) was scaled to 2.5 D.
 
 Output
 ------
@@ -360,6 +576,8 @@ Updates
 - **EMAA**: a new version of a downloaded transition type, transition types you have not
   downloaded, and entries of EMAA's news page after your download.
 - **CDMS**: a new version of a downloaded entry, or an entry that is gone.
+- **BASECOL**: a downloaded set that is no longer current (with the set that replaces
+  it), and new recommended sets of the molecules you have.
 
 For a changed dataset the new version is compared with yours, and the report says what
 changed (e.g. "new collision partner H", "p-H2: 1 rates changed").

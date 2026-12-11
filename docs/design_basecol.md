@@ -1,6 +1,23 @@
 # BASECOL collision data and the `combine` step (design)
 
-Status: design, not implemented. Date: 2026-12-10 (first plan: 2026-11-24).
+Status: **implemented** (branch `basecol`, 2026-12-11). Date of the design: 2026-12-10
+(first plan: 2026-11-24). This text is the design. The user documentation is in
+`nlte.rst` (sections BASECOL and combine); where the code differs from this text, the code
+and `nlte.rst` are right. Differences:
+
+* Sets are chosen with the existing `--dataset` (`384`, `384,526`, `all`), not with a new
+  `--collision`.
+* The record `<id>_<partner>.json` is next to the set directory, not inside it
+  (`astrolinedata.json`), so that `local_metadata` finds it.
+* `api.combine` returns the output `Path`, not a `LamdaData` (the report is available from
+  `api.combine_with_report`). The `.json` of the result keeps `database = "cdms"`; the
+  record of the step is under `combined`.
+* More options of `combine`: `--cdms-quanta N,J` (CDMS format 112 can mean (N, J) or
+  (J, F)), `--force` (no overwrite without it, also with `-o`), `--allow-unit-dipole`.
+  The default output keeps only the CDMS levels with collision rates.
+* If the CDMS order of two levels differs from the BASECOL direction of a rate, the rate is
+  converted by detailed balance, with a warning.
+* The dipole table `backends/cdms_dipoles.json` is empty so far.
 
 ## 1. Intent
 
@@ -129,7 +146,7 @@ Download of BASECOL sets (user's choice: **1**):
    choice between sets of one partner happens visibly in `combine`.
 2. One set per partner by a fixed rule (e.g. newest rotational): simple, but
    sometimes wrong for hyperfine CDMS entries, and the choice is hidden.
-3. Only the sets given with `--collision`: full control, but the user must
+3. Only the sets given with `--dataset`: full control, but the user must
    always look up the IDs first.
 
 Flow (user's choice): separate steps, `combine` offline, started by the user;
@@ -167,8 +184,8 @@ sets.
 
 **Download** (`ald download CO+ --db basecol`): all sets with
 `isRecommended and isLastVersion and isVisible` and a LAMDA partner.
-`--collision ID` (repeatable) downloads these sets instead (any set, also
-not recommended). Per set, into the **output** directory (the files are the
+`--dataset 384,526` downloads these sets instead (any set, also
+not recommended; `--dataset all`: all current sets). Per set, into the **output** directory (the files are the
 product of this step, not a cache):
 
 ```text
@@ -177,7 +194,8 @@ product of this step, not a cache):
     rates.txt            # rates/basecoltext, unchanged
     levels_target.txt    # energytable/.../levels/basecoltext of the target
     levels_collider.txt  # same for the collider
-    astrolinedata.json   # URLs, download date, BASECOL version, set summary
+<output_dir>/basecol/<molecule_dir>/<id>_<partner>.json
+                         # record: URLs, download date, BASECOL version, set summary
 ```
 
 Existing sets are not downloaded again unless `--force`. Downloads use
@@ -201,7 +219,7 @@ ald combine CDMS_DAT SET [SET ...] [--split statistical] [--numax CM-1]
 * `SET`: a set directory from 3.2, or its BASECOL ID (looked up in the output
   directory of the molecule).
 * Python: `astrolinedata.combine(cdms, sets, split="statistical", ...)`
-  returns a `pylamda.LamdaData` and writes the files.
+  returns the `Path` of the `.dat` file and writes the files.
 
 Steps:
 
@@ -243,7 +261,7 @@ Steps:
 7. **Write** with the existing `_write_nlte` path (`.dat`, `.json`, `.kv`,
    pylamda checks). Default output:
    `<output_dir>/combined/<molecule_dir>/<iso_slug>__cdms<tag>__basecol<id>-<id>.dat`;
-   `-o` gives another path. Partner lines name the BASECOL set and paper.
+   `-o` gives another path; existing files are replaced only with `--force`. Partner lines name the BASECOL set and paper.
    Notes: CDMS entry and version, BASECOL IDs and versions, split method and
    reference, collider level, level selection, the warnings of steps 2–5.
    The `.json` stores all inputs (paths, IDs, versions, options), so that the
@@ -278,7 +296,7 @@ with checked entries only. CO+ needs no entry: CDMS 28513 gives µa = 2.61 D
 * Tests (pytest, stored API responses in `tests/data/basecol_web/`): CO+
   search/information/rates/levels (384), HCN search and the information of
   its sets (list output, several recommended sets per partner), download
-  layout, `--collision`, updates; `combine`: 1:1 match (a hyperfine or J-only
+  layout, `--dataset`, updates; `combine`: 1:1 match (a hyperfine or J-only
   case), statistical split (CO+: compare with the hand-made file, rates only;
   A differ by the dipole), two sets for one partner → error, BASECOL finer →
   error, detailed balance, collider ground state, `--all-levels`, `--numax`.

@@ -24,7 +24,8 @@ It also fetches NLTE data (energy levels, Einstein A, collision rates) from `LAM
 converts atoms and ions from a local `CHIANTI <https://www.chiantidatabase.org>`_
 database and the levels and lines of `CDMS <https://cdms.astro.uni-koeln.de>`_ entries
 (without collision data), all in the LAMDA/RADEX format with references and metadata
-(:doc:`nlte`).
+(:doc:`nlte`). The collision sets of `BASECOL <https://basecol.vamdc.eu>`_ can be
+downloaded and combined with a CDMS file by hand (``combine``).
 
 .. code-block:: python
 
