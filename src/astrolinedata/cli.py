@@ -224,6 +224,17 @@ def cmd_local(args, cfg: Config) -> int:
     for m in metas:
         pf = m.get("partition_function", {})
         date = (m.get("download") or {}).get("date") or ""
+        if m.get("database") == "basecol":  # a downloaded set: no levels or lines of its own
+            s = m.get("basecol") or {}
+            t = s.get("t_range")
+            t_text = f"{t[0]:.10g}-{t[1]:.10g} K" if isinstance(t, list) and len(t) == 2 else "-"
+            levels = s.get("n_levels") if s.get("n_levels") is not None else "-"
+            print(
+                f"{m['database']:7s} {m.get('molecule', ''):8s} {m.get('isotopologue') or '-':22s}"
+                f" set {s.get('id', m.get('dataset'))} partner={s.get('partner', '?')} levels={levels}"
+                f" T={t_text}  downloaded {(s.get('date') or '')[:10]}"
+            )
+            continue
         if m.get("kind") == "nlte":
             slug = f"{m['spin_isomer']}-{m['isotopologue']}" if m.get("spin_isomer") else m["isotopologue"]
             partners = ",".join(c["name"] for c in m.get("collision_partners", []))

@@ -23,9 +23,11 @@ from __future__ import annotations
 
 import json
 from dataclasses import asdict, replace
+from datetime import datetime, timezone
 from pathlib import Path
 
 from ..basecol import client
+from ..basecol.files import read_levels_text, read_rates_text
 from ..basecol.sets import BasecolSet, basecol_set
 from ..log import logger
 from ..metadata import base_metadata, now_iso, write_metadata
@@ -42,6 +44,13 @@ FILES = {
     "rates": "rates.txt",
     "levels_target": "levels_target.txt",
     "levels_collider": "levels_collider.txt",
+}
+
+#: Readers that check a text file of a set before it is stored, by file key.
+_CHECKS = {
+    "rates": (read_rates_text, "rate table"),
+    "levels_target": (read_levels_text, "level table"),
+    "levels_collider": (read_levels_text, "level table"),
 }
 
 #: Types of the BASECOL ``elements`` that are targets (the others are colliders).
@@ -104,6 +113,8 @@ class BasecolBackend(NlteBackend):
     def __init__(self, config):
         super().__init__(config)
         self._catalogue: list[Isotopologue] | None = None
+        #: Set directories with files fetched by :meth:`download` (for the record date).
+        self._downloaded: set[Path] = set()
 
     # ------------------------------------------------------------ catalogue
     def catalogue(self, refresh: bool = False) -> list[Isotopologue]:
@@ -481,8 +492,9 @@ class BasecolBackend(NlteBackend):
         """Download the original BASECOL files of a set into :meth:`set_dir`.
 
         Only missing files are downloaded (all with ``force``), so that an interrupted
-        download is completed by the next call. The record (``.json``) is written by
-        :meth:`convert`.
+        download is completed by the next call. Each text file is read before it is
+        stored; an answer that is not a BASECOL table (an HTML error page) is not stored.
+        The record (``.json``) is written by :meth:`convert`.
 
         Parameters
         ----------
@@ -496,16 +508,19 @@ class BasecolBackend(NlteBackend):
         Raises
         ------
         DownloadError
-            If a file cannot be fetched or is empty; files written before stay.
+            If a file cannot be fetched, is empty or is not a BASECOL table; files
+            written before stay.
         """
         self._no_selection(nu_range, None)
         s: BasecolSet = iso.extra["set"]
         directory = self.set_dir(iso)
         urls = self._urls(s)
         todo = [key for key, name in FILES.items() if force or not (directory / name).is_file()]
+        self._downloaded.discard(directory)
         if not todo:
             logger.info("%s %s: using downloaded files in %s", self.title, iso.name, directory)
             return
+        self._downloaded.add(directory)
         fetch = {
             "information": lambda: json.dumps(client.information(s.id, self.cache_dir, refresh=force), indent=1),
             "rates": lambda: client.rates_text(s.id),
@@ -519,6 +534,13 @@ class BasecolBackend(NlteBackend):
                 text = fetch[key]()
             if not text.strip():
                 raise DownloadError(f"BASECOL API {urls[key]}: empty answer (the API may have changed)")
+            if key in _CHECKS:
+                reader, what = _CHECKS[key]
+                try:
+                    reader(text)
+                except ValueError as exc:
+                    raise DownloadError(f"BASECOL API {urls[key]}: the answer is not a BASECOL {what} ({exc}); "
+                                        "nothing stored (the API may have changed)") from exc
             path = directory / FILES[key]
             part = path.with_name(path.name + ".part")
             part.write_text(text, encoding="utf-8")
@@ -555,7 +577,8 @@ class BasecolBackend(NlteBackend):
         meta = base_metadata(iso)
         meta.update(
             database=self.name, dataset=str(s.id), database_version=s.version_date,
-            basecol={**asdict(s), "directory": directory.name, "urls": self._urls(s), "date": now_iso()},
+            basecol={**asdict(s), "directory": directory.name, "urls": self._urls(s),
+                     "date": self._download_date(iso)},
             references=[reference(k) for k in self.database_references] + [
                 dataset_reference(f"basecol{s.id}_{i}", doi, f"BASECOL set {s.id}: {s.title}")
                 for i, doi in enumerate(s.dois, 1)],
@@ -565,6 +588,25 @@ class BasecolBackend(NlteBackend):
         write_metadata(path, meta)
         logger.info("%s %s: wrote %s", self.title, iso.name, path)
         return path
+
+    def _download_date(self, iso: Isotopologue) -> str:
+        """Date of the download of a set's files (ISO 8601, UTC).
+
+        Now if :meth:`download` fetched files of the set in this run; else the date of the
+        existing record, or the time of the newest file of the set if there is no record.
+        """
+        directory = self.set_dir(iso)
+        if directory in self._downloaded:
+            return now_iso()
+        try:
+            old = json.loads(self.record_path(iso).read_text(encoding="utf-8"))
+            date = (old.get("basecol") or {}).get("date")
+            if isinstance(date, str) and date:
+                return date
+        except (OSError, ValueError, AttributeError):
+            pass
+        newest = max((directory / name).stat().st_mtime for name in FILES.values())
+        return datetime.fromtimestamp(newest, timezone.utc).replace(microsecond=0).isoformat()
 
     def check_updates(self) -> list[UpdateInfo]:
         """Compare the downloaded sets with BASECOL (one search request per target).

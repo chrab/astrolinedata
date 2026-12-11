@@ -242,6 +242,64 @@ def test_download_empty_file_fails(seeded_cache, served, monkeypatch):  # noqa: 
     assert not (seeded_cache.output_dir / "basecol" / "CO_p" / "384_e.json").exists()  # no record without the data
 
 
+@pytest.mark.parametrize("key", ["rates_text", "levels_text"])
+def test_download_html_answer_fails(seeded_cache, served, monkeypatch, key):  # noqa: F811
+    """An HTML page with status 200 is not stored as a BASECOL table (it would be skipped later)."""
+    import astrolinedata as ald
+    from astrolinedata.basecol import client
+
+    monkeypatch.setattr(client, key, lambda _id: "<html><body>Service unavailable</body></html>\n")
+    with pytest.raises(DownloadError, match="BASECOL API .*basecoltext.*not a BASECOL"):
+        ald.download("CO+", database="basecol", config=seeded_cache)
+    directory = seeded_cache.output_dir / "basecol" / "CO_p" / "384_e"
+    name = "rates.txt" if key == "rates_text" else "levels_target.txt"
+    assert not (directory / name).exists() and not (directory / f"{name}.part").exists()
+    assert not (seeded_cache.output_dir / "basecol" / "CO_p" / "384_e.json").exists()
+
+
+def test_record_date_kept_without_download(seeded_cache, served):  # noqa: F811
+    """The record date is the date of the download: a call that fetches nothing keeps it."""
+    import astrolinedata as ald
+
+    (record,) = ald.download("CO+", database="basecol", config=seeded_cache)
+    meta = json.loads(record.read_text(encoding="utf-8"))
+    meta["basecol"]["date"] = "2000-01-01T00:00:00+00:00"
+    record.write_text(json.dumps(meta), encoding="utf-8")
+    ald.download("CO+", database="basecol", config=seeded_cache)  # nothing to fetch
+    assert json.loads(record.read_text(encoding="utf-8"))["basecol"]["date"] == "2000-01-01T00:00:00+00:00"
+    (record.parent / "384_e" / "rates.txt").unlink()  # completed: a new date
+    ald.download("CO+", database="basecol", config=seeded_cache)
+    assert json.loads(record.read_text(encoding="utf-8"))["basecol"]["date"] != "2000-01-01T00:00:00+00:00"
+
+
+def test_record_date_without_record(seeded_cache, served):  # noqa: F811
+    """Files present, record missing, nothing fetched: the date is that of the newest file."""
+    import os
+
+    import astrolinedata as ald
+
+    (record,) = ald.download("CO+", database="basecol", config=seeded_cache)
+    record.unlink()
+    for path in (record.parent / "384_e").iterdir():
+        os.utime(path, (946684800, 946684800))  # 2000-01-01T00:00:00Z
+    ald.download("CO+", database="basecol", config=seeded_cache)
+    assert json.loads(record.read_text(encoding="utf-8"))["basecol"]["date"] == "2000-01-01T00:00:00+00:00"
+
+
+def test_cli_local_basecol(seeded_cache, served, capsys, monkeypatch):  # noqa: F811
+    import astrolinedata as ald
+
+    monkeypatch.setenv("ASTROLINEDATA_CACHE_DIR", str(seeded_cache.cache_dir))
+    monkeypatch.setenv("ASTROLINEDATA_OUTPUT_DIR", str(seeded_cache.output_dir))
+    (record,) = ald.download("CO+", database="basecol", config=seeded_cache)
+    date = json.loads(record.read_text(encoding="utf-8"))["basecol"]["date"][:10]
+    assert main(["local", "--db", "basecol"]) == 0
+    (line,) = capsys.readouterr().out.splitlines()
+    for text in ("basecol", "CO+", "set 384", "partner=e", "levels=5", "T=100-10000 K", f"downloaded {date}"):
+        assert text in line
+    assert "None" not in line and "Q:" not in line
+
+
 def test_convert_needs_download(be, served):  # noqa: F811
     (iso,) = be.select("CO+")
     with pytest.raises(FileNotFoundError, match="download"):
