@@ -289,6 +289,33 @@ def cmd_add_partner(args, cfg: Config) -> int:
     return 0
 
 
+def cmd_combine(args, cfg: Config) -> int:
+    """Run ``astrolinedata combine``: combine a CDMS file with BASECOL collision rates.
+
+    Prints the report lines and the output path to stdout; the warnings go to the log
+    (stderr, shown at the default level). Exit status 0 on success, 2 if the inputs cannot
+    be combined or a file cannot be read or written (also if the output exists without
+    ``--force``).
+    """
+    from .api import combine_with_report
+
+    quanta = tuple(n.strip() for n in args.cdms_quanta.split(",")) if args.cdms_quanta else None
+    try:
+        out, report = combine_with_report(
+            args.cdms, args.sets, split=args.split, numax=args.numax, all_levels=args.all_levels,
+            allow_unit_dipole=args.allow_unit_dipole, cdms_quanta=quanta, output=args.output,
+            force=args.force, config=cfg)
+    except (OSError, ValueError) as exc:  # CombineError is a ValueError
+        logger.debug("details", exc_info=True)
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    print("\n".join(report.lines))
+    for warning in report.warnings:
+        logger.warning("%s", warning)
+    print(out)
+    return 0
+
+
 def cmd_updates(args, cfg: Config) -> int:
     """Run ``astrolinedata updates``: print the update reports.
 
@@ -576,6 +603,34 @@ def build_parser(prog: str = "astrolinedata") -> argparse.ArgumentParser:
                    help="energy tolerance [cm-1] for matching levels by energy (default 0.1)")
     s.add_argument("--replace", action="store_true", help="replace the partner if the target has it already")
     s.set_defaults(func=cmd_add_partner)
+
+    s = sub.add_parser(
+        "combine", help="combine a CDMS file with BASECOL collision rates (run by hand)",
+        description="Combine the levels and lines of a CDMS file (--db cdms) with the collision rates of "
+                    "downloaded BASECOL sets (--db basecol). Levels are matched by quantum numbers; rates of "
+                    "coarse BASECOL levels are split with statistical weights (rates of the lowest collider "
+                    "level only, one set per partner). Works offline with local files. Writes .dat (LAMDA "
+                    "format), .json and .kv to <output_dir>/combined/<molecule>/ (or --output). Exit status "
+                    "0 on success, 2 on an error.",
+    )
+    s.add_argument("cdms", type=Path, help="CDMS .dat file written by 'download --db cdms' (its .json must exist)")
+    s.add_argument("sets", nargs="+", metavar="SET",
+                   help="BASECOL set: ID (e.g. 384; several as 384,526 or 384 526), set directory or record .json")
+    s.add_argument("--split", choices=["statistical"], default="statistical",
+                   help="how rates of coarse levels are split over the CDMS levels (default: statistical)")
+    s.add_argument("--numax", type=float, metavar="CM-1", help="drop levels above this energy [cm-1]")
+    s.add_argument("--all-levels", action="store_true",
+                   help="keep all CDMS levels (default: only the levels with collision rates)")
+    s.add_argument("--allow-unit-dipole", action="store_true",
+                   help="accept a CDMS entry with an unfixed unit dipole moment (A values are wrong)")
+    s.add_argument("--cdms-quanta", metavar="N,J",
+                   help="names of the CDMS quantum numbers, comma-separated (replaces the names in the .json; "
+                        "CDMS QNFMT 112 can mean N,J or J,F)")
+    s.add_argument("-o", "--output", type=Path,
+                   help="output .dat file (default: <output_dir>/combined/<molecule>/"
+                        "<iso_slug>__cdms<tag>__basecol<ids>.dat)")
+    s.add_argument("--force", action="store_true", help="overwrite existing output files")
+    s.set_defaults(func=cmd_combine)
 
     s = sub.add_parser("cache-clear", help="delete a raw-data cache (converted files are kept)")
     s.add_argument("database", choices=[*dbs, "all"], help="database to clear, or all")

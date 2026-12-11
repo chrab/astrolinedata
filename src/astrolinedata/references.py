@@ -214,6 +214,20 @@ REFERENCES: dict[str, dict] = {
   doi     = {10.1051/0004-6361/202348233},
 }""",
     },
+    "Faure2012": {
+        "doi": "10.1111/j.1365-2966.2012.21601.x",
+        "note": "statistical split of collision rates",
+        "bibtex": """@article{Faure2012,
+  author  = {Faure, A. and Lique, F.},
+  title   = {{The impact of collisional rate coefficients on molecular hyperfine
+             selective excitation}},
+  journal = {Monthly Notices of the Royal Astronomical Society},
+  volume  = {425},
+  pages   = {740},
+  year    = {2012},
+  doi     = {10.1111/j.1365-2966.2012.21601.x},
+}""",
+    },
 }
 
 

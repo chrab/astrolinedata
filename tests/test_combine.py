@@ -482,3 +482,195 @@ def test_partner_id_and_dipole_factor_types(co_plus):
     unit["cdms"].update(unit_dipole=True, dipole_factor=None)
     with pytest.raises(CombineError, match="--allow-unit-dipole"):
         combine_data(cdms, unit, [s])
+
+
+# ------------------------------------------------------------------ writing, API, CLI
+def cdms_dat(mol_dir: Path) -> Path:
+    """The CDMS CO+ ``.dat`` written next to the downloaded sets (``<out>/cdms/CO_p``)."""
+    return mol_dir.parent.parent / "cdms" / "CO_p" / "12C-16O_p__c028513.dat"
+
+
+def test_write_combined(co_plus, tmp_path):
+    from astrolinedata.combine import write_combined
+    from astrolinedata.metadata import read_kv
+
+    cdms, meta, s, mol_dir = co_plus
+    data, report = combine_data(cdms, meta, [s])
+    options = {"split": "statistical", "numax": None, "all_levels": False, "cdms_quanta": None}
+    out = write_combined(data, report, cdms_dat(mol_dir), meta, [s], options, tmp_path / "sub" / "co.dat")
+    assert out == tmp_path / "sub" / "co.dat"
+    assert all(out.with_suffix(f".{e}").is_file() for e in ("dat", "json", "kv"))
+    back = read_lamda(out)
+    assert back.partners == ["e"] and back.collisions[0].n_transitions == 32
+    j = json.loads(out.with_suffix(".json").read_text(encoding="utf-8"))
+    assert j["dataset"] == "c028513+basecol384" and j["database"] == "cdms" and j["kind"] == "nlte"
+    c = j["combined"]
+    assert c["sets"] == [{"id": 384, "version_date": "2021-10-29", "partner": "e", "record": "384_e.json"}]
+    assert (c["cdms_file"], c["cdms_tag"], c["cdms_version"]) == ("12C-16O_p__c028513.dat", 28513, "2*")
+    assert (c["split"], c["collider_level"], c["numax"], c["all_levels"]) == ("statistical", "lowest", None, False)
+    assert c["cdms_quanta"] == {"names": ["N", "J"], "source": "CDMS QNFMT 112"}
+    assert c["warnings"] == report.warnings
+    keys = [r["key"] for r in j["references"]]
+    assert keys[:2] == ["Muller2005", "Endres2016"]  # the CDMS references first
+    assert {"Dubernet2024", "Faure2012"} <= set(keys) and len(keys) == len(set(keys))
+    assert any(r.get("doi") == "10.1046/j.1365-8711.2001.04480.x" for r in j["references"])  # DOI of set 384
+    faure = next(r for r in j["references"] if r["key"] == "Faure2012")
+    assert faure["doi"] == "10.1111/j.1365-2966.2012.21601.x" and "statistical split" in faure["note"]
+    assert j["files"] == {"dat": "co.dat", "json": "co.json", "kv": "co.kv"}
+    assert [p["name"] for p in j["collision_partners"]] == ["e"]
+    assert read_kv(out.with_suffix(".kv"))["partners"] == "e"
+    assert str(tmp_path) not in out.read_text(encoding="utf-8")  # no local paths in the data file
+    # the input metadata are not changed
+    assert meta["dataset"] == "c028513" and "combined" not in meta
+
+
+def test_write_combined_options(co_plus, tmp_path):
+    """cdms_quanta (names and source), numax and all_levels are recorded; no Faure2012 without a split."""
+    from astrolinedata.combine import write_combined
+
+    cdms, meta, s, mol_dir = co_plus
+    data, report = combine_data(cdms, meta, [s], numax=500.0, all_levels=True, cdms_quanta=("N", "J"))
+    options = {"split": "statistical", "numax": 500.0, "all_levels": True, "cdms_quanta": ("N", "J")}
+    out = write_combined(data, report, cdms_dat(mol_dir), meta, [s], options, tmp_path / "co.dat")
+    c = json.loads(out.with_suffix(".json").read_text(encoding="utf-8"))["combined"]
+    assert (c["numax"], c["all_levels"]) == (500.0, True)
+    assert c["cdms_quanta"] == {"names": ["N", "J"], "source": "--cdms-quanta"}
+    # no split: a rotational CDMS file (one level per N) with the same set
+    plain = copy.deepcopy(data)
+    for coll in plain.collisions:
+        coll.reference = "BASECOL 384: Faure 2001"
+    out2 = write_combined(plain, report, cdms_dat(mol_dir), meta, [s], options, tmp_path / "plain.dat")
+    keys = [r["key"] for r in json.loads(out2.with_suffix(".json").read_text(encoding="utf-8"))["references"]]
+    assert "Dubernet2024" in keys and "Faure2012" not in keys
+
+
+def test_api_combine_default_output(co_plus, seeded_cache):
+    _, _, _, mol_dir = co_plus
+    cfg = seeded_cache
+    assert callable(ald.combine) and not hasattr(ald.combine, "combine_data")  # the function, not combine.py
+    out = ald.combine(cdms_dat(mol_dir), ["384"], config=cfg)
+    assert out == cfg.output_dir / "combined" / "CO_p" / "12C-16O_p__cdms28513__basecol384.dat"
+    assert read_lamda(out).partners == ["e"]
+    j = json.loads(out.with_suffix(".json").read_text(encoding="utf-8"))
+    assert j["combined"]["sets"][0]["id"] == 384
+    # a second call does not overwrite the files silently
+    with pytest.raises(FileExistsError, match="--force|force"):
+        ald.combine(cdms_dat(mol_dir), ["384"], config=cfg)
+    out.write_text("changed")
+    with pytest.raises(FileExistsError):
+        ald.combine(cdms_dat(mol_dir), [384], config=cfg)
+    assert out.read_text() == "changed"
+    assert ald.combine(cdms_dat(mol_dir), [384], config=cfg, force=True) == out
+    assert read_lamda(out).partners == ["e"]
+    # an explicit output is protected too
+    target = cfg.output_dir / "x" / "co.dat"
+    ald.combine(cdms_dat(mol_dir), ["384"], output=target, config=cfg)
+    with pytest.raises(FileExistsError):
+        ald.combine(cdms_dat(mol_dir), ["384"], output=target, config=cfg)
+    with pytest.raises(ValueError, match="must differ"):
+        ald.combine(cdms_dat(mol_dir), ["384"], output=cdms_dat(mol_dir), config=cfg, force=True)
+
+
+def test_api_combine_options_and_specs(co_plus, seeded_cache, caplog):
+    import logging
+
+    _, meta, s, mol_dir = co_plus
+    cfg = seeded_cache
+    cdms = cdms_dat(mol_dir)
+    # a set given as record path, comma-separated text, numax / all_levels
+    out = ald.combine(cdms, [s.record_path], numax=15.0, output=cfg.output_dir / "a.dat", config=cfg)
+    assert read_lamda(out).n_levels == 5
+    out = ald.combine(cdms, ["384,"], output=cfg.output_dir / "b.dat", config=cfg)
+    assert read_lamda(out).partners == ["e"]
+    with pytest.raises(CombineError, match="999"):
+        ald.combine(cdms, ["999"], config=cfg, output=cfg.output_dir / "c.dat")
+    assert not (cfg.output_dir / "c.dat").exists()  # nothing written on an error
+    # the CDMS file without .json, and with old metadata (no names): the user decides
+    bare = cfg.output_dir / "bare" / "co.dat"
+    bare.parent.mkdir()
+    bare.write_bytes(cdms.read_bytes())
+    with pytest.raises(CombineError, match="co.json.*ald download.*--db cdms --force"):
+        ald.combine(bare, ["384"], config=cfg)
+    old = json.loads(cdms.with_suffix(".json").read_text(encoding="utf-8"))
+    del old["cdms"]["quanta"]
+    bare.with_suffix(".json").write_text(json.dumps(old), encoding="utf-8")
+    with pytest.raises(CombineError, match="--db cdms --force"):
+        ald.combine(bare, ["384"], config=cfg)
+    out = ald.combine(bare, ["384"], cdms_quanta=("N", "J"), output=cfg.output_dir / "d.dat", config=cfg)
+    c = json.loads(out.with_suffix(".json").read_text(encoding="utf-8"))["combined"]
+    assert c["cdms_quanta"] == {"names": ["N", "J"], "source": "--cdms-quanta"}
+    # warnings go to the logger
+    unit = json.loads(cdms.with_suffix(".json").read_text(encoding="utf-8"))
+    unit["cdms"].update(unit_dipole=True, dipole_factor=1.0)
+    bare.with_suffix(".json").write_text(json.dumps(unit), encoding="utf-8")
+    with caplog.at_level(logging.WARNING, logger="astrolinedata"):
+        ald.combine(bare, ["384"], allow_unit_dipole=True, output=cfg.output_dir / "e.dat", config=cfg)
+    assert any("unit dipole" in r.getMessage() for r in caplog.records if r.levelno == logging.WARNING)
+
+
+@pytest.fixture
+def cli_env(co_plus, seeded_cache, monkeypatch):
+    """Environment of the command line: the directories of the test configuration."""
+    monkeypatch.setenv("ASTROLINEDATA_CACHE_DIR", str(seeded_cache.cache_dir))
+    monkeypatch.setenv("ASTROLINEDATA_OUTPUT_DIR", str(seeded_cache.output_dir))
+    return cdms_dat(co_plus[3]), seeded_cache
+
+
+def test_cli_combine(cli_env, capsys):
+    from astrolinedata.cli import main
+
+    cdms, cfg = cli_env
+    assert main(["combine", str(cdms), "384"]) == 0
+    out = capsys.readouterr().out
+    expected = cfg.output_dir / "combined" / "CO_p" / "12C-16O_p__cdms28513__basecol384.dat"
+    assert expected.is_file() and out.strip().splitlines()[-1] == str(expected)
+    assert "CDMS: CO+" in out and "BASECOL 384 (e)" in out  # the report lines
+    # existing output: error, exit status 2; --force overwrites
+    assert main(["combine", str(cdms), "384"]) == 2
+    captured = capsys.readouterr()
+    assert captured.err.startswith("error:") and "--force" in captured.err and captured.out == ""
+    assert main(["combine", str(cdms), "384", "--force"]) == 0
+    # unknown set
+    assert main(["combine", str(cdms), "999", "-o", str(cfg.output_dir / "z.dat")]) == 2
+    err = capsys.readouterr().err
+    assert err.strip().splitlines()[-1].startswith("error:") and "999" in err
+    assert not (cfg.output_dir / "z.dat").exists()
+
+
+def test_cli_combine_options(cli_env, capsys, caplog):
+    import logging
+
+    from astrolinedata.cli import main
+
+    cdms, cfg = cli_env
+    out = cfg.output_dir / "co.dat"
+    # a comma-separated argument is accepted; the same set twice is an error (one set per partner)
+    assert main(["combine", str(cdms), "384,", "-o", str(out), "--numax", "500", "--cdms-quanta", "N,J"]) == 0
+    c = json.loads(out.with_suffix(".json").read_text(encoding="utf-8"))["combined"]
+    assert c["numax"] == 500.0 and c["cdms_quanta"] == {"names": ["N", "J"], "source": "--cdms-quanta"}
+    capsys.readouterr()
+    assert main(["combine", str(cdms), "384", "384", "-o", str(out), "--force"]) == 2
+    assert "same collision partner" in capsys.readouterr().err
+    assert main(["combine", str(cdms), "384", "--all-levels", "--cdms-quanta", "J,F", "-o", str(out),
+                 "--force"]) == 2
+    assert "--cdms-quanta" in capsys.readouterr().err
+    # warnings are shown (logger at the default level, stderr), the report goes to stdout
+    capsys.readouterr()
+    meta_path = cdms.with_suffix(".json")
+    meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    meta["isotopologue"] = "13C-16O_p"
+    meta_path.write_text(json.dumps(meta), encoding="utf-8")
+    with caplog.at_level(logging.INFO, logger="astrolinedata"):
+        assert main(["combine", str(cdms), "384", "-o", str(out), "--force"]) == 0
+    assert any(r.levelno == logging.WARNING and "13C-16O_p" in r.getMessage() for r in caplog.records)
+    assert "warning" not in capsys.readouterr().out  # warnings are not mixed into the report
+
+
+def test_set_specs_comma_or_space():
+    """Set IDs separated by commas or by spaces give the same list of sets."""
+    from astrolinedata.api import _set_specs
+
+    assert _set_specs(["384,526"]) == ["384", "526"]
+    assert _set_specs(["384", "526"]) == ["384", "526"]
+    assert _set_specs(["384, 526", "", "17,"]) == ["384", "526", "17"]
+    assert _set_specs([384, Path("/x/384_e.json")]) == ["384", Path("/x/384_e.json")]

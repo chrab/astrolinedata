@@ -22,6 +22,7 @@ Every problem that would give wrong rates is a :class:`CombineError` that names 
 
 from __future__ import annotations
 
+import copy
 import json
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -664,3 +665,118 @@ def _select(
         notes=notes,
         source_map=None,
     )
+
+
+# ------------------------------------------------------------------ writing
+def write_combined(
+    data: LamdaData,
+    report: CombineReport,
+    cdms_path: Path,
+    cdms_meta: dict,
+    sets: list[SetInput],
+    options: dict,
+    output: Path,
+) -> Path:
+    """Write the combined data as ``.dat`` (pylamda), ``.json`` and ``.kv``.
+
+    The ``.json`` holds the metadata of the CDMS file with ``dataset`` =
+    ``<cdms dataset>+basecol<id>-<id>``, the NLTE summary of ``data``, the record of the
+    inputs (``combined``) and the references: those of the CDMS file, BASECOL
+    (``Dubernet2024``), the DOIs of the sets and, if rates were split, ``Faure2012``.
+    The record is for the user; it is not an interface to rebuild the file.
+
+    Parameters
+    ----------
+    data : pylamda.LamdaData
+        Result of :func:`combine_data`.
+    report : CombineReport
+        Its report (the warnings are stored in the ``.json``).
+    cdms_path : pathlib.Path
+        The CDMS ``.dat`` file that was combined (only its name is stored).
+    cdms_meta : dict
+        Metadata of the CDMS file (not changed).
+    sets : list of SetInput
+        The BASECOL sets that were combined.
+    options : dict
+        The options of :func:`combine_data`: ``split``, ``numax``, ``all_levels``,
+        ``allow_unit_dipole`` and ``cdms_quanta`` (all optional).
+    output : pathlib.Path
+        The ``.dat`` file to write; the directory is created, existing files are replaced.
+
+    Returns
+    -------
+    pathlib.Path
+        The ``.dat`` file written.
+
+    Raises
+    ------
+    OSError
+        If a file cannot be written.
+    """
+    from pylamda import write as write_lamda
+
+    from .backends.nlte import nlte_metadata
+    from .metadata import now_iso, write_kv, write_metadata
+    from .references import reference
+
+    output = Path(output)
+    cmeta = cdms_meta.get("cdms") if isinstance(cdms_meta.get("cdms"), dict) else {}
+    names, source = _cdms_names(cmeta, options.get("cdms_quanta"), cdms_meta.get("molecule") or data.molecule)
+    ordered = sorted(sets, key=_id_key)
+    ids = set_id_text(sets)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    write_lamda(data, output)
+
+    meta = copy.deepcopy(cdms_meta)
+    meta["created"] = now_iso()
+    if meta.get("dataset"):
+        meta["dataset"] = f"{meta['dataset']}+basecol{ids}"
+    meta.update(nlte_metadata(data))
+    meta["combined"] = {
+        "cdms_file": Path(cdms_path).name,
+        "cdms_tag": cmeta.get("tag"),
+        "cdms_version": cmeta.get("version"),
+        "cdms_quanta": {"names": list(names), "source": source},
+        "sets": [{"id": _numeric_id(s), "version_date": s.basecol.get("version_date"),
+                  "partner": s.basecol.get("partner"), "record": s.record_path.name} for s in ordered],
+        "split": options.get("split", "statistical"),
+        "collider_level": "lowest",
+        "numax": options.get("numax"),
+        "all_levels": bool(options.get("all_levels", False)),
+        "allow_unit_dipole": bool(options.get("allow_unit_dipole", False)),
+        "warnings": list(report.warnings),
+    }
+    refs = list(meta.get("references", []))
+    wanted = [reference("Dubernet2024")]
+    for s in ordered:
+        wanted += [r for r in s.record.get("references", []) if r.get("key") != "Dubernet2024"]
+    if any(SPLIT_NOTE in c.reference for c in data.collisions):
+        wanted.append(reference("Faure2012"))
+    keys = {r.get("key") for r in refs}
+    for ref in wanted:
+        if ref.get("key") not in keys:
+            refs.append(ref)
+            keys.add(ref.get("key"))
+    meta["references"] = refs
+    meta["files"] = {ext: output.with_suffix(f".{ext}").name for ext in ("dat", "json", "kv")}
+    write_kv(output.with_suffix(".kv"), meta)
+    write_metadata(output.with_suffix(".json"), meta)
+    return output
+
+
+def _id_key(s: SetInput) -> tuple[bool, int, str]:
+    """Sort key of a set: numeric IDs first, in numeric order."""
+    return (not s.set_id.isdigit(), int(s.set_id) if s.set_id.isdigit() else 0, s.set_id)
+
+
+def set_id_text(sets: list[SetInput]) -> str:
+    """BASECOL IDs of the sets, sorted and joined by ``-`` (``"384-526"``)."""
+    return "-".join(s.set_id for s in sorted(sets, key=_id_key))
+
+
+def _numeric_id(s: SetInput) -> int | str:
+    """BASECOL ID of a set as an integer (the text if it is not a number)."""
+    try:
+        return int(s.set_id)
+    except ValueError:
+        return s.set_id

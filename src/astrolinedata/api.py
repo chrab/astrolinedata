@@ -42,6 +42,7 @@ from .references import export_bibtex
 from .species import Isotopologue, formula_composition, isotope_formula_readings, slug_composition, slug_isotopes
 
 if TYPE_CHECKING:
+    from .combine import CombineReport
     from .formats.fits import FitsCheck
 
 
@@ -983,6 +984,177 @@ def add_partner(
     logger.info("added %d %s transitions from %s to %s: %s", added.n_transitions, added.partner, source.name,
                 target.name, out)
     return out
+
+
+def _set_specs(sets: list[str | os.PathLike | int]) -> list[str | Path]:
+    """Flatten the sets of :func:`combine`: IDs may be separated by commas or spaces.
+
+    Text with a comma (``"384,526"``) is split and empty parts are dropped; paths and
+    integers are kept (integers as text).
+    """
+    out: list[str | Path] = []
+    for item in sets:
+        if isinstance(item, os.PathLike):
+            out.append(Path(item))
+        else:
+            out.extend(part.strip() for part in str(item).split(",") if part.strip())
+    return out
+
+
+def combine_with_report(
+    cdms: str | os.PathLike,
+    sets: list[str | os.PathLike | int],
+    *,
+    split: str = "statistical",
+    numax: float | None = None,
+    all_levels: bool = False,
+    allow_unit_dipole: bool = False,
+    cdms_quanta: tuple[str, ...] | None = None,
+    output: str | os.PathLike | None = None,
+    force: bool = False,
+    config: Config | None = None,
+) -> tuple[Path, CombineReport]:
+    """As :func:`combine`, but also return the report; nothing is logged.
+
+    Parameters
+    ----------
+    cdms, sets, split, numax, all_levels, allow_unit_dipole, cdms_quanta, output, force, config
+        See :func:`combine`.
+
+    Returns
+    -------
+    path : pathlib.Path
+        The ``.dat`` file written.
+    report : astrolinedata.combine.CombineReport
+        The summary lines and the warnings of the combination.
+
+    Raises
+    ------
+    astrolinedata.combine.CombineError
+        See :func:`combine`.
+    FileExistsError
+        If an output file exists and ``force`` is false.
+    ValueError
+        If ``output`` is the CDMS file.
+    OSError
+        If a file cannot be read or written.
+    """
+    from pylamda import read as read_lamda
+
+    from .combine import CombineError, combine_data, read_set, set_id_text, write_combined
+    from .metadata import read_metadata
+    from .species import molecule_dirname
+
+    cfg = _config(config)
+    cdms = Path(cdms)
+    cdms_json = cdms.with_suffix(".json")
+    if not cdms.is_file():
+        raise CombineError(f"CDMS file {cdms} not found")
+    if not cdms_json.is_file():
+        raise CombineError(
+            f"CDMS file {cdms}: the metadata file {cdms_json.name} is missing; combine needs the names of the "
+            "quantum numbers. Convert the entry again: ald download <molecule> --db cdms --force")
+    cdms_meta = read_metadata(cdms_json)
+    molecule = cdms_meta.get("molecule") or cdms.parent.name
+    sets_dir = cfg.output_dir / "basecol" / molecule_dirname(molecule)
+    inputs = [read_set(spec, sets_dir) for spec in _set_specs(sets)]
+    ids = set_id_text(inputs)
+    if output is None:
+        cmeta = cdms_meta.get("cdms") if isinstance(cdms_meta.get("cdms"), dict) else {}
+        name = f"{cdms_meta.get('isotopologue') or cdms.stem}__cdms{cmeta.get('tag', '')}__basecol{ids}.dat"
+        out = cfg.output_dir / "combined" / molecule_dirname(molecule) / name
+    else:
+        out = Path(output)
+    if out.resolve() == cdms.resolve():
+        raise ValueError(f"output {out} must differ from the CDMS file")
+    existing = [out.with_suffix(f".{ext}") for ext in ("dat", "json", "kv") if out.with_suffix(f".{ext}").exists()]
+    if existing and not force:
+        raise FileExistsError(f"{existing[0]} exists; use force=True (--force) to overwrite it")
+    data, report = combine_data(
+        read_lamda(cdms), cdms_meta, inputs, split=split, numax=numax, all_levels=all_levels,
+        allow_unit_dipole=allow_unit_dipole, cdms_quanta=cdms_quanta)
+    options = {"split": split, "numax": numax, "all_levels": all_levels,
+               "allow_unit_dipole": allow_unit_dipole, "cdms_quanta": cdms_quanta}
+    return write_combined(data, report, cdms, cdms_meta, inputs, options, out), report
+
+
+def combine(
+    cdms: str | os.PathLike,
+    sets: list[str | os.PathLike | int],
+    *,
+    split: str = "statistical",
+    numax: float | None = None,
+    all_levels: bool = False,
+    allow_unit_dipole: bool = False,
+    cdms_quanta: tuple[str, ...] | None = None,
+    output: str | os.PathLike | None = None,
+    force: bool = False,
+    config: Config | None = None,
+) -> Path:
+    """Combine a CDMS file (levels, lines) with downloaded BASECOL collision rates.
+
+    The step is run by the user; no command calls it. The inputs are local files:
+    the ``.dat`` and ``.json`` written by ``download(..., database="cdms")`` and the
+    sets written by ``download(..., database="basecol")``. The levels are matched by
+    their quantum numbers and the rates of a coarse BASECOL level are split over the
+    CDMS levels (statistical weights). Only the rates of the lowest collider level
+    are used, one set per collision partner. See ``docs/design_basecol.md`` and
+    :func:`astrolinedata.combine.combine_data`. The result is written as ``.dat``
+    (LAMDA format), ``.json`` (inputs, options, warnings, references) and ``.kv``.
+    The report lines are logged at info level and the warnings as warnings.
+
+    Parameters
+    ----------
+    cdms : str or os.PathLike
+        The CDMS ``.dat`` file (its ``.json`` must exist).
+    sets : list of str, int or os.PathLike
+        BASECOL sets: IDs (looked up in ``<output_dir>/basecol/<molecule>``; text with
+        commas such as ``"384,526"`` is split), set directories or record ``.json`` files.
+    split : str, optional
+        Split method of coarse levels; only ``"statistical"``.
+    numax : float or None, optional
+        Drop the levels above this energy [cm-1].
+    all_levels : bool, optional
+        Keep all CDMS levels; default: only those with collision rates.
+    allow_unit_dipole : bool, optional
+        Accept a CDMS entry with an unfixed unit dipole moment (the A values are wrong).
+    cdms_quanta : tuple of str or None, optional
+        Names of the CDMS quantum numbers, e.g. ``("N", "J")``; replaces the names in
+        the ``.json``. Needed if the CDMS format has several meanings (QNFMT 112: N, J
+        or J, F). The names are stored in the ``.json`` of the result.
+    output : str or os.PathLike or None, optional
+        Output ``.dat`` file. Default: ``<output_dir>/combined/<molecule_dir>/
+        <iso_slug>__cdms<tag>__basecol<ids>.dat`` (IDs sorted, joined by ``-``).
+    force : bool, optional
+        Replace existing output files. Default: stop if one exists.
+    config : Config or None, optional
+        Configuration. Default: from :func:`~astrolinedata.config.load_config`.
+
+    Returns
+    -------
+    pathlib.Path
+        The ``.dat`` file written.
+
+    Raises
+    ------
+    astrolinedata.combine.CombineError
+        If the inputs cannot be combined (a ValueError; the message names the problem).
+    FileExistsError
+        If an output file exists and ``force`` is false.
+    ValueError
+        If ``output`` is the CDMS file.
+    OSError
+        If a file cannot be read or written.
+    """
+    path, report = combine_with_report(
+        cdms, sets, split=split, numax=numax, all_levels=all_levels, allow_unit_dipole=allow_unit_dipole,
+        cdms_quanta=cdms_quanta, output=output, force=force, config=config)
+    for line in report.lines:
+        logger.info("%s", line)
+    for warning in report.warnings:
+        logger.warning("%s", warning)
+    logger.info("combined file: %s", path)
+    return path
 
 
 def clear_cache(databases: str | list[str] | None = None, *, config: Config | None = None) -> None:
