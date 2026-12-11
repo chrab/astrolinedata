@@ -849,6 +849,37 @@ def check_updates(
     return reports
 
 
+def _combined_metadata(cfg: Config) -> list[dict]:
+    """Return the metadata of the files made by :func:`combine`.
+
+    Reads every ``<output_dir>/combined/<molecule>/*.json`` file. Files that cannot be
+    read, and JSON files that are not a metadata object, are skipped (the first with a
+    logged warning). No network access.
+
+    Parameters
+    ----------
+    cfg : Config
+        Configuration.
+
+    Returns
+    -------
+    list of dict
+        The contents of the ``.json`` files, each with an added key ``"_path"``.
+    """
+    from .metadata import read_metadata
+
+    out = []
+    for path in sorted((cfg.output_dir / "combined").glob("*/*.json")):
+        try:
+            meta = read_metadata(path)
+        except (OSError, ValueError) as exc:
+            logger.warning("cannot read %s: %s", path, exc)
+            continue
+        if isinstance(meta, dict):
+            out.append({**meta, "_path": str(path)})
+    return out
+
+
 def export_references(
     path: str | os.PathLike,
     databases: str | list[str] | None = None,
@@ -858,15 +889,18 @@ def export_references(
     """Write the references of all local species to one BibTeX file.
 
     Collects the ``references`` entries of the metadata of all converted
-    isotopologues (see :func:`local_species`), removes duplicates (by BibTeX key) and
-    writes them to ``path``. An existing file is overwritten.
+    isotopologues (see :func:`local_species`) and of the files made by
+    :func:`combine`, removes duplicates (by BibTeX key) and writes them to ``path``.
+    An existing file is overwritten.
 
     Parameters
     ----------
     path : str or os.PathLike
         Output ``.bib`` file.
     databases : str, list of str or None, optional
-        Database(s) to include. Default: all databases.
+        Database(s) to include. ``"combined"`` selects the files made by
+        :func:`combine` (in ``<output_dir>/combined``). Default: all databases and the
+        combined files.
     config : Config or None, optional
         Configuration. Default: from :func:`~astrolinedata.config.load_config`.
 
@@ -875,7 +909,17 @@ def export_references(
     int
         Number of references written.
     """
-    return export_bibtex(local_species(databases, config=config), path)
+    cfg = _config(config)
+    if databases is None:
+        names, with_combined = None, True
+    else:
+        names = _databases(databases)
+        with_combined = "combined" in names
+        names = [d for d in names if d != "combined"]
+    metadata = local_species(names, config=cfg)
+    if with_combined:
+        metadata += _combined_metadata(cfg)
+    return export_bibtex(metadata, path)
 
 
 def add_partner(

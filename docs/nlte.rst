@@ -405,7 +405,8 @@ Option                    Meaning
    lines after the data). The ``.json`` keeps ``database = "cdms"`` and the CDMS data; the
    record of the step is under ``combined`` (CDMS file, tag and version, quantum-number
    names, IDs, versions, collider levels and records of the sets, options, warnings). The references are
-   those of CDMS, BASECOL, each set, and Faure & Lique 2012 if rates were split. The
+   those of CDMS, BASECOL, each set, and Faure & Lique 2012 if rates were split.
+   ``astrolinedata refs`` includes the combined files (``--db combined``: only these). The
    record documents the inputs; it is not an interface to build the file again. The
    result passes the pylamda checks (``pylamda check``).
 

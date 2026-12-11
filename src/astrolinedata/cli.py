@@ -16,8 +16,8 @@ The CLI is a thin layer over :mod:`astrolinedata.api`. Sub-commands:
 ``updates``
     Show database updates since the local downloads (:func:`~astrolinedata.api.check_updates`).
 ``refs``
-    Write the references of all local data to a BibTeX file
-    (:func:`~astrolinedata.api.export_references`).
+    Write the references of all local data, including the files made by ``combine``,
+    to a BibTeX file (:func:`~astrolinedata.api.export_references`).
 ``compare``
     Compare two LAMDA/RADEX files (NLTE data) and print what differs
     (``pylamda.compare``).
@@ -358,7 +358,7 @@ def cmd_updates(args, cfg: Config) -> int:
 
 
 def cmd_refs(args, cfg: Config) -> int:
-    """Run ``astrolinedata refs``: write the BibTeX file of all local data."""
+    """Run ``astrolinedata refs``: write the BibTeX file of all local data and combined files."""
     n = api.export_references(args.output, args.db, config=cfg)
     if n == 0:
         print(f"no references found (no local data?); {args.output} not written")
@@ -572,9 +572,16 @@ def build_parser(prog: str = "astrolinedata") -> argparse.ArgumentParser:
     s.add_argument("--db", action="append", choices=dbs, help="only this database (repeatable)")
     s.set_defaults(func=cmd_updates)
 
-    s = sub.add_parser("refs", help="write the references of all local data to a BibTeX file")
+    s = sub.add_parser(
+        "refs", help="write the references of all local data (also of combined files) to a BibTeX file"
+    )
     s.add_argument("output", type=Path, help="output BibTeX file (overwritten if it exists)")
-    s.add_argument("--db", action="append", choices=dbs, help="only this database (repeatable)")
+    s.add_argument(
+        "--db",
+        action="append",
+        choices=[*dbs, "combined"],
+        help="only this database, or 'combined' for the files made by combine (repeatable)",
+    )
     s.set_defaults(func=cmd_refs)
 
     s = sub.add_parser(

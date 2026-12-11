@@ -857,3 +857,59 @@ def test_set_specs_comma_or_space():
     assert _set_specs(["384", "526"]) == ["384", "526"]
     assert _set_specs(["384, 526", "", "17,"]) == ["384", "526", "17"]
     assert _set_specs([384, Path("/x/384_e.json")]) == ["384", Path("/x/384_e.json")]
+
+
+# ------------------------------------------------------------------ references export
+def test_export_references_includes_combined(co_plus, seeded_cache, tmp_path):
+    """Without a database, the references of the combined files are exported too."""
+    _, _, _, mol_dir = co_plus
+    cfg = seeded_cache
+    ald.combine(cdms_dat(mol_dir), ["384"], config=cfg)
+    # a file that is not metadata (e.g. the review list of pylamda) is skipped
+    (cfg.output_dir / "combined" / "CO_p" / "references_review.json").write_text("[]", encoding="utf-8")
+    (cfg.output_dir / "combined" / "CO_p" / "broken.json").write_text("{", encoding="utf-8")
+
+    out = tmp_path / "all.bib"
+    n = ald.export_references(out, config=cfg)
+    bib = out.read_text(encoding="utf-8")
+    assert n >= 3 and "@article{Faure2012," in bib and "@article{Dubernet2024," in bib
+    assert "Muller2005" in bib  # the CDMS references are still there once
+    assert bib.count("@article{Muller2005,") == 1
+
+    only = tmp_path / "combined.bib"
+    assert ald.export_references(only, "combined", config=cfg) == n
+    assert "@article{Faure2012," in only.read_text(encoding="utf-8")
+
+    # a backend name selects only that backend: no combined files (unchanged behaviour)
+    cdms_only = tmp_path / "cdms.bib"
+    ald.export_references(cdms_only, "cdms", config=cfg)
+    text = cdms_only.read_text(encoding="utf-8")
+    assert "@article{Muller2005," in text and "Faure2012" not in text and "Dubernet2024" not in text
+    both = tmp_path / "both.bib"
+    assert ald.export_references(both, ["cdms", "combined"], config=cfg) == n
+
+
+def test_export_references_without_combined_files(co_plus, seeded_cache, tmp_path):
+    """No combined file: the default export is the export of the backends."""
+    out = tmp_path / "all.bib"
+    ald.export_references(out, config=seeded_cache)
+    assert "Faure2012" not in out.read_text(encoding="utf-8")
+    assert not ald.export_references(tmp_path / "none.bib", "combined", config=seeded_cache)
+    assert not (tmp_path / "none.bib").exists()
+
+
+def test_cli_refs_combined(cli_env, tmp_path, capsys):
+    from astrolinedata.cli import main
+
+    cdms, _ = cli_env
+    assert main(["combine", str(cdms), "384"]) == 0
+    out = tmp_path / "refs.bib"
+    assert main(["refs", str(out)]) == 0
+    bib = out.read_text(encoding="utf-8")
+    assert "@article{Faure2012," in bib and "@article{Dubernet2024," in bib
+    out_cdms = tmp_path / "cdms.bib"
+    assert main(["refs", str(out_cdms), "--db", "cdms"]) == 0
+    assert "Faure2012" not in out_cdms.read_text(encoding="utf-8")
+    out_c = tmp_path / "c.bib"
+    assert main(["refs", str(out_c), "--db", "combined"]) == 0
+    assert "@article{Faure2012," in out_c.read_text(encoding="utf-8")
