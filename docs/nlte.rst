@@ -265,16 +265,20 @@ scheme, number of levels, temperature range, year, "recommended", "downloaded", 
 
 .. code-block:: text
 
-   384_e/information.json     the answer of the BASECOL API, unchanged
+   384_e/information.json     the answer of the BASECOL API (same content, JSON layout of astrolinedata)
    384_e/rates.txt            the rate coefficients, as BASECOL writes them
    384_e/levels_target.txt    levels of the target
    384_e/levels_collider.txt  levels of the collider
-   384_e.json                 record: set summary, URLs, download date, references
+   384_e.json                 record: set summary, URLs, date of the download, references
 
 The directory is ``<set ID>_<partner>`` (``526_p-H2``). The record ``.json`` is next to
 the directory, as for the other databases. The files are the product of this step, not a
 cache. A set whose directory is incomplete (interrupted download) is completed by the
-next ``download``; ``--force`` downloads all files again.
+next ``download``; ``--force`` downloads all files again. astrolinedata reads each rate
+and level file before it stores it: an answer that is not a BASECOL table (for example an
+HTML error page) stops the download with an error that names the URL, and nothing is
+stored. The date in the record is the date of the download of the files; a ``download``
+that has nothing to fetch does not change it.
 
 ``astrolinedata updates`` reports downloaded sets that are no longer current (and the set
 that replaces them), and new recommended sets of the downloaded molecules.
@@ -313,8 +317,10 @@ clear. You are responsible for the result.
 
 ``SET`` is the BASECOL ID (looked up in ``<output_dir>/basecol/<molecule>/``), a set
 directory or its record ``.json``. IDs are separated by spaces or commas. The CDMS
-``.json`` must be next to the ``.dat``. An existing output is not replaced without
-``--force``, also with ``-o``. In ``basecol<ids>``, the IDs are sorted and joined by
+``.json`` must be next to the ``.dat``. The input must be a CDMS file (``database = "cdms"``
+in the ``.json``), not a LAMDA file and not a file made by ``combine``. An existing output
+is not replaced without ``--force``, also with ``-o``. An output whose ``.dat``, ``.json``
+or ``.kv`` would replace a file of the CDMS input is refused, also with ``--force``. In ``basecol<ids>``, the IDs are sorted and joined by
 ``-``:
 
 .. code-block:: text
@@ -351,7 +357,12 @@ Option                    Meaning
 3. **Level matching.** BASECOL levels and CDMS levels are matched by the quantum numbers
    they share. Equal quantum numbers match 1:1. If BASECOL is coarser (N only; CDMS has N
    and J), the rates are split. If BASECOL is finer than CDMS, or has a level that CDMS
-   does not have, ``combine`` stops with the level and the set.
+   does not have, ``combine`` stops with the level and the set. ``combine`` also stops if
+   the CDMS levels of one BASECOL level are spread in energy by more than half the gap to
+   the nearest other BASECOL level. Then a CDMS quantum number that BASECOL does not have
+   separates other states (for example ``v`` in ``--cdms-quanta v,J`` with a BASECOL set in
+   J only: v = 0 and v = 1 in one group). Fine and hyperfine structure is much smaller
+   (CO\ :sup:`+` N = 4: 0.04 cm\ :sup:`-1`, half the gap: 7.7 cm\ :sup:`-1`).
    The energies of CDMS are used. A difference to the BASECOL energy larger than
    max(0.1 cm\ :sup:`-1`, 1 %) gives a warning per level (BASECOL energies are often
    theoretical; CO\ :sup:`+` N=4: 38.64 against 39.35 cm\ :sup:`-1`).
@@ -368,7 +379,10 @@ Option                    Meaning
 5. **Rates and detailed balance.** The file has downward rates. A set that gives only
    upward rates gets its downward rates from detailed balance (with the CDMS energies and
    weights). If a set gives both, they are compared: a warning is given above 5 %, and
-   the downward rates are used. The upper level of a pair is decided by the CDMS energies,
+   the downward rates are used. If an upward-only set has the rate 0 at some
+   temperatures (BASECOL prints ``0.0000e+00``), the downward rate is 0 there too; a
+   warning gives the number of these points. Points with an upward rate of 0 are not
+   checked against detailed balance (the report gives their number). The upper level of a pair is decided by the CDMS energies,
    and by the CDMS level number if these are equal (the hyperfine levels of one J of HCN
    have the same BASECOL energy). If this order disagrees with the direction in BASECOL,
    the rate is converted by detailed balance and a warning says how many rates this
@@ -383,10 +397,11 @@ Option                    Meaning
    (``backends/cdms_dipoles.json``) fixed A when the CDMS file was made, or you give
    ``--allow-unit-dipole`` (a warning is stored in the file).
 8. **Output.** The ``.dat`` has partner lines that name the BASECOL set and, for split
-   rates, the splitting method, and notes with the inputs and all warnings (as comment
+   rates, the splitting method, and notes with the inputs (CDMS entry and version, BASECOL
+   IDs and version dates, collider level, level selection) and all warnings (as comment
    lines after the data). The ``.json`` keeps ``database = "cdms"`` and the CDMS data; the
    record of the step is under ``combined`` (CDMS file, tag and version, quantum-number
-   names, IDs, versions and records of the sets, options, warnings). The references are
+   names, IDs, versions, collider levels and records of the sets, options, warnings). The references are
    those of CDMS, BASECOL, each set, and Faure & Lique 2012 if rates were split. The
    record documents the inputs; it is not an interface to build the file again. The
    result passes the pylamda checks (``pylamda check``).
@@ -399,12 +414,14 @@ and the warnings. The exit status is 2 if the inputs cannot be combined.
    **Collider levels: only the lowest level is used.** BASECOL rates can depend on the
    rotational level of the collider (p-H2 j = 0, 2, ...; o-H2 j = 1, 3, ...). ``combine``
    uses only the rows where the collider stays in the lowest level of the collider table
-   (p-H2 j = 0, o-H2 j = 1). Rates with the collider in a higher level are **not** used.
+   (p-H2 j = 0, o-H2 j = 1); ``combine`` stops if level 1 of the collider table is not its
+   lowest level. Rates with the collider in a higher level are **not** used.
    At temperatures where H2 is rotationally excited, the rates can be incomplete.
    The result can then be a poor approximation. Sets with thermalised rates have only
    one collider level and are used as they are. A set that has no rows for the lowest collider level
    (e.g. rates only for p-H2 j = 2) stops ``combine`` with a message. The collider level
-   is written in the notes and in the ``.json`` (``combined.collider_level``).
+   (for example ``p-H2 J=0``) is written in the notes and in the ``.json``
+   (``combined.sets[].collider_level``).
 
 Other limits of the first version: only linear molecules (no symmetric or asymmetric tops,
 no ortho/para H2O or NH3); CDMS as the source of levels and lines (not JPL); the split
