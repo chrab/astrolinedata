@@ -141,6 +141,36 @@ def test_download_convert(seeded_cache, served):
     assert len(served["requests"]) == n
 
 
+def test_cdms_json_quanta(seeded_cache, served):
+    import astrolinedata as ald
+
+    (path,) = ald.download("CO+", database="cdms", config=seeded_cache)
+    meta = json.loads(path.read_text())
+    assert meta["cdms"]["quanta"] == ["N", "J"] and meta["cdms"]["qnfmt"] == 112
+
+
+def test_dipole_table(seeded_cache, monkeypatch):
+    be = get_backend("cdms", seeded_cache)
+    iso = be.find("CO+")
+    doc = parse_entry_doc((DATA / "e028513.cat").read_text())
+    doc.unit_dipole = True
+    monkeypatch.setattr(cdms_mod, "dipole_table", lambda: {})
+    assert be.dipole_factor(iso, doc)[0] == 1.0  # no entry: unfixed
+    monkeypatch.setattr(cdms_mod, "dipole_table", lambda: {"28513": {"mu": 2.5, "reference": "test"}})
+    factor, notes = be.dipole_factor(iso, doc)
+    assert factor == pytest.approx(6.25)
+    assert any("2.5" in n and "test" in n for n in notes)
+    doc.unit_dipole = False  # the intensities use the true dipole moment: the table is not needed
+    assert be.dipole_factor(iso, doc)[0] == 1.0
+
+
+def test_dipole_table_file():
+    """The shipped table is valid: tag -> mu [D] and a reference."""
+    table = cdms_mod.dipole_table()
+    for tag, entry in table.items():
+        assert tag.isdigit() and entry["mu"] > 0 and entry["reference"]
+
+
 def test_numax_level_limit(seeded_cache, served):
     import astrolinedata as ald
 

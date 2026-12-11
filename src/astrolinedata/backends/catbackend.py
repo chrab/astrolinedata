@@ -34,7 +34,7 @@ from ..log import logger
 from ..metadata import now_iso
 from ..net import TIMEOUT, USER_AGENT, DownloadError, polite_download
 from ..species import Isotopologue, molecule_matches_casefold
-from ..spectro.catfile import cat_to_lamda, read_cat
+from ..spectro.catfile import cat_to_lamda, quanta_names, read_cat
 from .base import DatasetChoiceError, NotFoundError, NuRange, UpdateInfo
 from .nlte import DatasetOption, NlteBackend, format_options, is_main_slug, parse_spin_isomer, split_spin_isomer
 
@@ -360,8 +360,11 @@ class CatalogueBackend(NlteBackend):
         factor, dipole_notes = self.dipole_factor(iso, doc)
         tag = iso.extra["tag"]
         mass = float(tag // 1000)
-        data = cat_to_lamda(read_cat(cat.read_text(encoding="utf-8")), iso.extra.get("formula") or iso.molecule,
+        lines = read_cat(cat.read_text(encoding="utf-8"))
+        data = cat_to_lamda(lines, iso.extra.get("formula") or iso.molecule,
                             mass, q300, dipole_factor=factor, e_max=e_max)
+        qnfmt = lines[0].qnfmt
+        names = quanta_names(qnfmt)
         data.title = iso.extra.get("state", "")
         when = f"version {doc.version}" + (f", {doc.date}" if doc.date else "") if doc.version else ""
         data.level_reference = f"{self.title} {iso.formula} (tag {tag}{', ' + when if when else ''})"
@@ -379,6 +382,7 @@ class CatalogueBackend(NlteBackend):
             self.name: {"tag": tag, "name": iso.formula, "state": iso.extra.get("state", ""),
                         "version": doc.version, "date": doc.date, "q300": q300, "dipole": doc.dipole,
                         "unit_dipole": doc.unit_dipole, "dipole_factor": factor, "e_max": e_max,
+                        "qnfmt": qnfmt, "quanta": list(names) if names else None,
                         "documentation": doc.text},
         }
         return self._write_nlte(iso, data, extra)

@@ -208,6 +208,45 @@ def degeneracy_position(qnfmt: int) -> int:
     return nqn - 1 if nqn > q % 5 else 0
 
 
+#: Names of the quantum numbers (in the order of the catalogue) per QNFMT, for linear
+#: molecules only. A format that is not listed has no names (:func:`quanta_names`).
+#:
+#: Source: Pickett et al. (1998, JQSRT 60, 883), JPL ``catdoc.pdf`` (``catintro.pdf``),
+#: Sect. 5, Table 1: Q = 1 (linear, Sigma) has the order ``N, (J), (F1), (F2), (F)``;
+#: NQN is the number of quantum numbers, H the half-integer flags. The CDMS description
+#: (https://cdms.astro.uni-koeln.de/classic/predictions/description.html) says that
+#: ``J = N`` for singlet molecules and that the order is "J (or N); ...; F1 ... F".
+#:
+#: - 101: one quantum number, no half-integer: ``J`` (singlet, J = N; e.g. CO, tag 28503).
+#: - 112: two quantum numbers, the last (J = N +- 1/2) half-integer: ``N, J`` (e.g. CO+,
+#:   tag 28513). A molecule with a singlet ground state and one nucleus of half-integer
+#:   spin (``J, F``) also has 112; the name table cannot tell these apart.
+#:
+#: Hyperfine formats (NQN >= 3) are not listed: the last quantum number can be F1 or F
+#: depending on the number of nuclear spins, and Table 1 does not say which.
+QNFMT_NAMES: dict[int, tuple[str, ...]] = {
+    101: ("J",),
+    112: ("N", "J"),
+}
+
+
+def quanta_names(qnfmt: int) -> tuple[str, ...] | None:
+    """Names of the quantum numbers of a catalogue format.
+
+    Parameters
+    ----------
+    qnfmt : int
+        Quantum number format Q*100 + H*10 + NQN.
+
+    Returns
+    -------
+    tuple of str or None
+        The names in the order of the catalogue (``("N", "J")``); None if the format
+        is not in :data:`QNFMT_NAMES`.
+    """
+    return QNFMT_NAMES.get(qnfmt)
+
+
 def build_levels(lines: list[CatLine], tol: float = 0.01) -> Levels:
     """Build the level list of a catalogue entry from its lines.
 
