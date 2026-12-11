@@ -219,7 +219,7 @@ def _parent_molecules(be: Backend, entries: list[Isotopologue], name: str) -> li
     ``name`` itself if the database knows it, else all catalogue molecules with the same
     elements and counts (``CH2CH2`` -> ``C2H4``).
     """
-    if be.list_species(name):
+    if be.knows(name):
         return [name]
     composition = formula_composition(name)
     if composition is None:
@@ -304,7 +304,7 @@ def _isotope_formula(be: Backend, molecule: str, isotopologue) -> tuple[str, obj
     if isotopologue is not None:
         return molecule, isotopologue
     text = molecule.strip()
-    if be.list_species(text):
+    if be.knows(text):
         return molecule, isotopologue
     if _SLUG_RE.fullmatch(text):
         parent = _slug_molecule(be, text)

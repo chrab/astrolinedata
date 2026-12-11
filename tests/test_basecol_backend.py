@@ -335,3 +335,35 @@ def test_download_all_refused(seeded_cache):  # noqa: F811
 
     with pytest.raises(ValueError, match="per molecule"):
         ald.download_all("basecol", config=seeded_cache)
+
+
+def _information_requests(state: dict) -> set[str]:
+    """IDs of the sets whose ``information`` was requested."""
+    return {r.split("/")[-2] for r in state["requests"] if r.endswith("/information")}
+
+
+def test_download_requests_information_of_selected_sets_only(seeded_cache, served):  # noqa: F811
+    """api.download asks for the information of the selected sets, not of the other current sets (45)."""
+    import astrolinedata as ald
+
+    be = get_backend("basecol", seeded_cache)
+    assert 45 in {e["collisionID"] for e in json.loads(
+        (Path(__file__).parent / "data/basecol_web/search_HCN.json").read_text())
+        if e["isVisible"] and e["isLastVersion"] and not e["isRecommended"]}  # the premise of the test
+    served["requests"].clear()
+    # only the files of 526 are stored, so the other sets fail later: look at the requests until then
+    (path,) = ald.download("HCN", database="basecol", dataset="526", config=seeded_cache)
+    assert path.name == "526_" + be.select("HCN", dataset="526")[0].extra["set"].partner + ".json"
+    assert _information_requests(served) == {"526"}
+
+
+def test_download_default_requests_information_of_recommended_sets_only(seeded_cache, served):  # noqa: F811
+    import astrolinedata as ald
+
+    entries = json.loads((Path(__file__).parent / "data/basecol_web/search_HCN.json").read_text())
+    recommended = {str(e["collisionID"]) for e in entries if e["isVisible"] and e["isLastVersion"] and e["isRecommended"]}
+    served["requests"].clear()
+    with pytest.raises(DownloadError):  # rates of the other sets are not stored; the requests before count
+        ald.download("HCN", database="basecol", config=seeded_cache)
+    asked = _information_requests(served)
+    assert asked and asked <= recommended and "45" not in asked  # 45: current, not recommended

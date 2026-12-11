@@ -199,6 +199,21 @@ class BasecolBackend(NlteBackend):
             raise NotFoundError("BASECOL targets have no spin isomers")
         return slug
 
+    def knows(self, molecule: str) -> bool:
+        """Whether BASECOL has the target (catalogue only, no request per set).
+
+        Parameters
+        ----------
+        molecule : str
+            Molecule or atom.
+
+        Returns
+        -------
+        bool
+            True if the catalogue has the target.
+        """
+        return bool(super().list_species(molecule))
+
     def search(self, query: str) -> list[Isotopologue]:
         """Targets matching a molecule or iso slug (no request per target).
 
