@@ -96,3 +96,23 @@ def test_completion_marks_paths():
     assert found[("refs", "output")] == shtab.FILE
     assert found[("fortran", "directory")] == shtab.DIRECTORY
     assert found[("ald", "config")] == shtab.FILE
+
+
+@pytest.mark.parametrize("name", PROG_NAMES)
+def test_stored_bash_completion_is_current(monkeypatch, capsys, name):
+    """The bash scripts in ``completions/bash`` (installed with the package) match the CLI.
+
+    If this fails, write them again: ``pixi run completions``.
+    """
+    stored = Path(__file__).parents[1] / "completions" / "bash" / name
+    monkeypatch.setattr("sys.argv", [f"/env/bin/{name}", "--print-completion", "bash"])
+    with pytest.raises(SystemExit):
+        main(["--print-completion", "bash"])
+    assert stored.read_text(encoding="utf-8") == capsys.readouterr().out, "run: pixi run completions"
+
+
+def test_bash_completion_is_installed_with_the_package():
+    """pyproject.toml installs the bash scripts to share/bash-completion/completions."""
+    shared = tomllib.loads((Path(__file__).parents[1] / "pyproject.toml").read_text())["tool"]["hatch"]["build"][
+        "targets"]["wheel"]["shared-data"]
+    assert shared == {f"completions/bash/{n}": f"share/bash-completion/completions/{n}" for n in PROG_NAMES}

@@ -25,20 +25,32 @@ For development, pixi creates an environment with everything (see :doc:`developm
 Shell completion
 ----------------
 
-``astrolinedata`` and ``ald`` can complete sub-commands, options, database names and
-file names when you press Tab. ``--print-completion`` prints the completion script
-for bash, zsh or tcsh (made with shtab). The script is for the name that you call,
-so make one for each name that you use. For bash:
+``astrolinedata`` and ``ald`` complete sub-commands, options, database names and file
+names when you press Tab (scripts made with shtab).
+
+**bash: no setup.** The installation writes the scripts to
+``<environment>/share/bash-completion/completions/``. bash-completion 2.9 or newer
+(current Linux distributions) finds them there for every command on the ``PATH``. Open a
+new terminal or activate the environment, then press Tab after ``ald``.
+
+**zsh, tcsh and older bash-completion: one line.** zsh finds completion scripts only in
+the directories of ``$fpath``, not next to the commands, so the installation cannot add
+them. Load the script in your shell start file. ``--print-completion`` prints the script
+for the name that you call:
 
 .. code-block:: bash
 
-   mkdir -p ~/.local/share/bash-completion/completions
-   ald --print-completion bash > ~/.local/share/bash-completion/completions/ald
-   astrolinedata --print-completion bash > ~/.local/share/bash-completion/completions/astrolinedata
+   # ~/.zshrc (after compinit)
+   eval "$(ald --print-completion zsh)"
+   eval "$(astrolinedata --print-completion zsh)"
 
-Open a new terminal to use it. For zsh, write the script to a directory in your
-``fpath`` with the name ``_ald`` (``ald --print-completion zsh > ~/.zfunc/_ald``).
-The script is static: after an update with new commands or options, write it again.
+   # ~/.bashrc, only with bash-completion older than 2.9
+   eval "$(ald --print-completion bash)"
+
+Each ``eval`` line runs the command once when the shell starts (about 0.3 s). To avoid
+this, write the script to a file once, e.g. ``ald --print-completion zsh > ~/.zfunc/_ald``
+with ``~/.zfunc`` in ``fpath``; write it again after an update with new commands or
+options.
 
 Optional requirements
 ---------------------

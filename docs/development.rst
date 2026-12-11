@@ -33,7 +33,8 @@ To work with a local clone of pylamda instead of the released package:
    pip install -e ".[all,dev]"
 
 The build backend is hatchling. The sdist holds only what pip needs to build and install
-astrolinedata (``src/astrolinedata``, ``README.md``, ``LICENSE``, ``pyproject.toml``).
+astrolinedata (``src/astrolinedata``, ``completions/bash``, ``README.md``, ``LICENSE``,
+``pyproject.toml``).
 
 Tests
 -----
@@ -44,6 +45,7 @@ Tests
    pixi run test --network   # also tests against hitran.org, exomol.com, LAMDA, EMAA, CDMS
    pixi run lint             # ruff check src tests
    pixi run build            # sdist and wheel in dist/
+   pixi run completions      # bash completion scripts in completions/bash (after CLI changes)
 
 The Fortran tests need ``gfortran``; the Fortran FITS reader test also needs CFITSIO
 (found via ``ASTROLINEDATA_CFITSIO_LIBDIR`` or the ``lib`` directory of the Python

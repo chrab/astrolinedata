@@ -61,10 +61,17 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
 packages = ["src/astrolinedata"]
 
+# bash completion scripts (made by "pixi run completions"), installed to
+# <env>/share/bash-completion/completions/, where bash-completion >= 2.9 finds them
+# for every command on the PATH. No step for the user in bash.
+[tool.hatch.build.targets.wheel.shared-data]
+"completions/bash/astrolinedata" = "share/bash-completion/completions/astrolinedata"
+"completions/bash/ald" = "share/bash-completion/completions/ald"
+
 # The sdist holds only what pip needs to build and install astrolinedata (pyproject.toml is
 # always included): no tests, docs or refs.
 [tool.hatch.build.targets.sdist]
-include = ["/src/astrolinedata", "/README.md", "/LICENSE"]
+include = ["/src/astrolinedata", "/completions/bash", "/README.md", "/LICENSE"]
 
 # Development environment: "pixi install", then "pixi run <task>" (test, lint, docs, build).
 # The extras become pixi features; the default environment has all of them (dev, exomol,
@@ -106,6 +113,7 @@ test = { cmd = "pytest", description = "Run the offline tests (add --network, --
 lint = { cmd = "ruff check src tests", description = "Lint the code" }
 docs = { cmd = "sphinx-build -W -b html docs docs/_build/html", description = "Build the docs (warnings are errors)" }
 build = { cmd = "python -m build", description = "Build the sdist and the wheel into dist/" }
+completions = { cmd = "astrolinedata --print-completion bash > completions/bash/astrolinedata && ald --print-completion bash > completions/bash/ald", description = "Write the bash completion scripts (after CLI changes)" }
 
 # The classic ruff default rules (newer ruff versions select more by default).
 [tool.ruff.lint]
