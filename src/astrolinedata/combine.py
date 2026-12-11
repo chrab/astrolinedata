@@ -229,7 +229,8 @@ def combine_data(
     numax : float or None, optional
         Drop the levels above this energy [cm-1], with their lines and rates.
     all_levels : bool, optional
-        Keep all CDMS levels; default: only the levels of the BASECOL levels.
+        Keep all CDMS levels; default: only the CDMS levels with a collision rate of at
+        least one set.
     allow_unit_dipole : bool, optional
         Accept a CDMS entry with a unit dipole moment that is not fixed (warning only).
     cdms_quanta : tuple of str or None, optional
@@ -322,16 +323,20 @@ def _check_partners(sets: list[SetInput]) -> None:
     """One set per LAMDA partner, no H2 together with p-H2 or o-H2 (rule 2)."""
     by_partner: dict[int, SetInput] = {}
     for s in sets:
-        pid = s.basecol.get("partner_id")
-        if pid is None:
+        raw = s.basecol.get("partner_id")
+        if raw is None:
             raise CombineError(f"BASECOL set {s.set_id}: the collider {s.basecol.get('partner', '?')} is not "
                                "a LAMDA collision partner")
+        try:
+            pid = int(raw)
+        except (TypeError, ValueError) as exc:
+            raise CombineError(f"BASECOL set {s.set_id}: partner ID {raw!r} is not an integer") from exc
         if pid in by_partner:
             other = by_partner[pid]
             raise CombineError(
                 f"BASECOL sets {other.set_id} and {s.set_id} have the same collision partner "
                 f"{s.basecol.get('partner', '?')} (ID {pid}); give one set per partner")
-        by_partner[int(pid)] = s
+        by_partner[pid] = s
     if 1 in by_partner and (2 in by_partner or 3 in by_partner):
         h2 = by_partner[1]
         other = by_partner.get(2) or by_partner[3]
@@ -342,7 +347,7 @@ def _check_partners(sets: list[SetInput]) -> None:
 
 def _check_dipole(cmeta: dict, molecule: str, allow: bool, report: CombineReport) -> None:
     """Stop for a unit dipole moment that is not fixed (rule 3)."""
-    if not cmeta.get("unit_dipole") or float(cmeta.get("dipole_factor", 1.0)) != 1.0:
+    if not cmeta.get("unit_dipole") or float(cmeta.get("dipole_factor") or 1.0) != 1.0:
         return
     text = (f"CDMS {molecule}: the entry uses a unit dipole moment (mu = 1 D) and it is not fixed "
             "(no entry in cdms_dipoles.json): the Einstein A values are wrong by mu^2")
@@ -594,10 +599,10 @@ def _select(
 ) -> LamdaData:
     """Select and renumber the levels, keep lines and rates between kept levels (rules 8, 9)."""
     n = cdms.n_levels
-    with_rates = np.zeros(n, bool)
-    for _, groups, _ in results:
-        for grp in groups:
-            with_rates[grp] = True
+    with_rates = np.zeros(n, bool)  # CDMS levels with a rate of at least one set (design 3.3 step 6)
+    for _, _, rates in results:
+        for u, lo in rates:
+            with_rates[[u, lo]] = True
     keep = np.ones(n, bool) if all_levels else with_rates.copy()
     selected = int(keep.sum())
     lines_selected = int((keep[cdms.line_up - 1] & keep[cdms.line_low - 1]).sum())
@@ -631,7 +636,7 @@ def _select(
         ))
         report.lines.append(f"BASECOL {s.set_id} ({s.basecol.get('partner', '?')}): {len(pairs)} rates written")
     collisions.sort(key=lambda c: c.partner_id)
-    what = "all CDMS levels" if all_levels else "the levels of the BASECOL sets"
+    what = "all CDMS levels" if all_levels else "the levels with collision rates"
     report.lines.append(f"Levels: {int(keep.sum())} of {n} CDMS levels ({what}); "
                         f"{int(line_keep.sum())} of {cdms.n_lines} lines")
     if numax is not None:

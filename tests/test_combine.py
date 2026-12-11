@@ -368,8 +368,8 @@ def test_equal_energies_hyperfine(hcn_set):
     assert c.partner_id == 2 and "statistical split" not in c.reference
     rows = coarse_rates(hcn_set)
     assert all(i > f for i, f in rows)  # set 526 has downward rows only
-    # level k of the output = BASECOL level k (same order, all levels have a group)
-    assert data.n_levels == 34
+    # level k of the output = BASECOL level k (same order; the rates use levels 1-9)
+    assert data.n_levels == 9
     got = {(int(u), int(lo)): c.rates[k] for k, (u, lo) in enumerate(zip(c.up, c.low))}
     assert set(got) == set(rows)  # none dropped, none reversed: upper = higher CDMS index
     for key, k in rows.items():
@@ -389,7 +389,9 @@ def test_equal_energies_cdms_order_differs(hcn_set):
     data, report = combine_data(cdms, meta, [hcn_set])
     (c,) = data.collisions
     pos = {b: k for k, b in enumerate(order)}  # BASECOL index -> CDMS index (0-based)
-    got = {(int(u), int(lo)): c.rates[k] for k, (u, lo) in enumerate(zip(c.up, c.low))}
+    # by CDMS level number (the output is renumbered: only levels with rates)
+    old = [cdms.level_quanta.index(q) + 1 for q in data.level_quanta]
+    got = {(old[u - 1], old[lo - 1]): c.rates[k] for k, (u, lo) in enumerate(zip(c.up, c.low))}
     rows = coarse_rates(hcn_set)
     assert len(got) == len(rows)
     n_reversed = 0
@@ -455,3 +457,28 @@ def test_downward_by_cdms_energy_not_basecol_number(co_plus):
     assert rate_dict(data).keys() == rate_dict(ref).keys()
     for key, k in rate_dict(ref).items():
         np.testing.assert_array_equal(rate_dict(data)[key], k)
+
+
+def test_levels_without_rates(hcn_set):
+    """Table 423 has 34 levels, the stored rates of 526 use levels 1-9 only: the default output
+    keeps the 9 levels with rates; all_levels keeps all 34 and warns about the other 25."""
+    used = set(hcn_set.rates.initial.tolist()) | set(hcn_set.rates.final.tolist())
+    assert len(hcn_set.levels.energy) == 34 and used == set(range(1, 10))  # the premise
+    cdms, meta = hcn_cdms()
+    data, report = combine_data(cdms, meta, [hcn_set])
+    assert data.n_levels == 9 and data.level_quanta == cdms.level_quanta[:9]
+    assert not any("without collision rates" in w for w in report.warnings)
+    data, report = combine_data(cdms, meta, [hcn_set], all_levels=True)
+    assert data.n_levels == 34 and data.collisions[0].n_transitions == 30
+    assert any("25 levels without collision rates" in w for w in report.warnings)
+
+
+def test_partner_id_and_dipole_factor_types(co_plus):
+    """A partner ID stored as a string counts as the same partner; dipole_factor null is 1."""
+    cdms, meta, s, _ = co_plus
+    with pytest.raises(CombineError, match="384.*385|same collision partner"):
+        combine_data(cdms, meta, [s, with_record(s, id=385, partner_id="4")])
+    unit = copy.deepcopy(meta)
+    unit["cdms"].update(unit_dipole=True, dipole_factor=None)
+    with pytest.raises(CombineError, match="--allow-unit-dipole"):
+        combine_data(cdms, unit, [s])
