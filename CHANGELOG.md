@@ -11,6 +11,7 @@
   Only the lowest collider level is used. Options `--numax`, `--all-levels`,
   `--cdms-quanta`, `--allow-unit-dipole`, `--force`, `-o`.
   The rates are rounded to the significant digits of the BASECOL rate file.
+  The partner line has the DOI of the BASECOL set and, for split rates, of Faure & Lique 2012.
 - Feature: CDMS conversions store the names of the quantum numbers (`cdms.quanta`) and use
   a reviewed dipole table (`cdms_dipoles.json`, empty so far) for unit-dipole entries.
 - Bugfix: ExoMol conversions use the PyExoCross Parquet range cache (new option

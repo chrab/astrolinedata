@@ -36,6 +36,7 @@ import numpy as np
 from pylamda import CollisionSet, LamdaData
 
 from .basecol.files import BasecolLevels, BasecolRates, read_levels_text, read_rates_text
+from .references import reference
 from .rounding import round_significant
 from .species import formula_composition, slug_composition
 
@@ -56,7 +57,8 @@ ENERGY_TIE = 1e-9
 #: Largest relative deviation of a downward rate from detailed balance without a warning.
 DB_TOLERANCE = 0.05
 #: Text of the partner reference for split rates.
-SPLIT_NOTE = "statistical split (Faure & Lique 2012)"
+# The DOI is in the partner line, because ``pylamda bib`` finds references by DOI only.
+SPLIT_NOTE = f"statistical split (Faure & Lique 2012, {reference('Faure2012')['doi']})"
 
 #: Files of a downloaded set (as written by the ``basecol`` backend).
 _SET_FILES = {
@@ -822,7 +824,6 @@ def write_combined(
 
     from .backends.nlte import nlte_metadata
     from .metadata import now_iso, write_kv, write_metadata
-    from .references import reference
 
     output = Path(output)
     cmeta = cdms_meta.get("cdms") if isinstance(cdms_meta.get("cdms"), dict) else {}

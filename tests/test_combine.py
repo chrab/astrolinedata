@@ -32,6 +32,7 @@ from pylamda import read as read_lamda
 
 DATA = Path(__file__).parent / "data"
 C2 = 1.4387769  # hc/k [cm K]
+FAURE_DOI = "10.1111/j.1365-2966.2012.21601.x"  # Faure & Lique 2012
 ROUND_RTOL = 0.5 * 10 ** (1 - 5)  # rates are rounded to the 5 digits of the BASECOL sets 384 and 526
 
 
@@ -171,7 +172,7 @@ def test_co_plus_statistical_matches_handmade(co_plus):
     for key, k in theirs.items():
         np.testing.assert_allclose(ours[key], k, rtol=1e-4, err_msg=str(key))
     assert c.reference.startswith("BASECOL 384: Faure 2001, 10.1046/j.1365-8711.2001.04480.x")
-    assert c.reference.endswith("statistical split (Faure & Lique 2012)")
+    assert c.reference.endswith("statistical split (Faure & Lique 2012, 10.1111/j.1365-2966.2012.21601.x)")
     text = "\n".join(report.lines)
     assert "N, J" in text and "CDMS QNFMT 112" in text
 
@@ -530,7 +531,7 @@ def test_hyperfine_split_from_rotational(hcn_set):
     cdms, meta = hcn_cdms(offsets=np.linspace(0, 1e-4, len(levels.energy)))
     data, report = combine_data(cdms, meta, [coarse])
     (c,) = data.collisions
-    assert "statistical split (Faure & Lique 2012)" in c.reference
+    assert "statistical split (Faure & Lique 2012, 10.1111/j.1365-2966.2012.21601.x)" in c.reference
     j_of = [float(q.split("_")[0]) for q in data.level_quanta]
     g = data.level_g
     for (a, b), k in pairs.items():
@@ -618,6 +619,9 @@ def test_write_combined(co_plus, tmp_path):
     faure = next(r for r in j["references"] if r["key"] == "Faure2012")
     assert faure["doi"] == "10.1111/j.1365-2966.2012.21601.x" and "statistical split" in faure["note"]
     assert j["files"] == {"dat": "co.dat", "json": "co.json", "kv": "co.kv"}
+    # the partner line has the DOIs of set 384 and of the split reference
+    partner_line = next(x for x in out.read_text(encoding="utf-8").splitlines() if "-- Ref: BASECOL 384" in x)
+    assert FAURE_DOI in partner_line and "10.1046/j.1365-8711.2001.04480.x" in partner_line
     assert [p["name"] for p in j["collision_partners"]] == ["e"]
     assert read_kv(out.with_suffix(".kv"))["partners"] == "e"
     assert str(tmp_path) not in out.read_text(encoding="utf-8")  # no local paths in the data file
@@ -643,6 +647,16 @@ def test_write_combined_options(co_plus, tmp_path):
     out2 = write_combined(plain, report, cdms_dat(mol_dir), meta, [s], options, tmp_path / "plain.dat")
     keys = [r["key"] for r in json.loads(out2.with_suffix(".json").read_text(encoding="utf-8"))["references"]]
     assert "Dubernet2024" in keys and "Faure2012" not in keys
+    assert FAURE_DOI not in out2.read_text(encoding="utf-8")
+
+
+def test_partner_reference_identifiers(co_plus, tmp_path):
+    """pylamda finds both DOIs in the partner reference (the input of ``pylamda bib``)."""
+    find_identifiers = pytest.importorskip("pylamda.references").find_identifiers
+    cdms, meta, s, _ = co_plus
+    data, _ = combine_data(cdms, meta, [s])
+    ids = find_identifiers(data.collisions[0].reference)
+    assert sorted(ids) == sorted([f"doi:{FAURE_DOI}", "doi:10.1046/j.1365-8711.2001.04480.x"])
 
 
 def test_api_combine_default_output(co_plus, seeded_cache):
