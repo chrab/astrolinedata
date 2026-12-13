@@ -23,6 +23,9 @@ The CLI is a thin layer over :mod:`astrolinedata.api`. Sub-commands:
     (``pylamda.compare``).
 ``cache-clear``
     Delete the raw-data cache of a database (:func:`~astrolinedata.api.clear_cache`).
+``chianti install``
+    Download and install the CHIANTI database astrolinedata is tested with
+    (:func:`~astrolinedata.api.install_chianti`).
 ``fortran``
     Copy the Fortran reader modules into a directory
     (:func:`~astrolinedata.fortran.write_fortran_module`).
@@ -45,6 +48,7 @@ from pathlib import Path
 from . import api
 from ._version import __version__
 from .backends import BACKENDS, BasecolBackend, NotFoundError, get_backend
+from .backends.chianti import CHIANTI_RELEASE
 from .config import OUTPUT_FORMATS, USER_CONFIG_PATH, Config, load_config
 from .log import logger, setup_logging
 from .net import DownloadError
@@ -379,6 +383,13 @@ def cmd_cache_clear(args, cfg: Config) -> int:
     return 0
 
 
+def cmd_chianti_install(args, cfg: Config) -> int:
+    """Run ``astrolinedata chianti install``: download and install the pinned CHIANTI database."""
+    path = api.install_chianti(force=args.force, config=cfg)
+    print(f"CHIANTI {CHIANTI_RELEASE.version} database: {path}")
+    return 0
+
+
 def cmd_to_fits(args, cfg: Config) -> int:
     """Run ``astrolinedata to-fits``: convert downloaded .par/.pf/.json files to FITS."""
     failed = 0
@@ -651,9 +662,24 @@ def build_parser(prog: str = "astrolinedata") -> argparse.ArgumentParser:
     s.set_defaults(func=cmd_combine)
 
     s = sub.add_parser("cache-clear", help="delete a raw-data cache (converted files are kept)")
-    s.add_argument("database", choices=[*dbs, "all"], help="database to clear, or all")
+    s.add_argument("database", choices=[*dbs, "all"],
+                   help="database to clear, or all (chianti: also the database installed by 'chianti install')")
     s.add_argument("-y", "--yes", action="store_true", help="do not ask for confirmation")
     s.set_defaults(func=cmd_cache_clear)
+
+    s = sub.add_parser("chianti", help="manage the local CHIANTI database")
+    chianti_sub = s.add_subparsers(dest="chianti_command", required=True)
+    c = chianti_sub.add_parser(
+        "install",
+        help=f"download CHIANTI {CHIANTI_RELEASE.version} ({CHIANTI_RELEASE.size / 1e6:.0f} MB) into the cache "
+             "directory",
+        description=f"Download the CHIANTI {CHIANTI_RELEASE.version} database (the version astrolinedata is "
+                    f"tested with; {CHIANTI_RELEASE.size / 1e6:.0f} MB from Zenodo, doi:{CHIANTI_RELEASE.doi}) "
+                    "and unpack it into <cache_dir>/chianti/database. It is used if neither [chianti] xuvtop "
+                    "nor XUVTOP is set.",
+    )
+    c.add_argument("--force", action="store_true", help="install again if it is already installed")
+    c.set_defaults(func=cmd_chianti_install)
 
     s = sub.add_parser("to-fits", help="convert downloaded line lists (.par/.pf/.json) to FITS files")
     s.add_argument("files", nargs="+", type=Path,

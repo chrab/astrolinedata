@@ -91,14 +91,23 @@ CHIANTI (atoms and atomic ions)
 -------------------------------
 
 CHIANTI has energy levels, radiative data and electron and proton collision data for the
-ions of H to Zn. It is not downloaded: install the database once (about 1 GB, see the
-`CHIANTI user guide <https://www.chiantidatabase.org/chianti_user_guide.html>`_) and give
-its directory as ``[chianti] xuvtop`` in the configuration or in the environment
-variable ``XUVTOP``. The conversion needs ChiantiPy (``pip install
-"astrolinedata[chianti]"``); listing and searching do not.
+ions of H to Zn. The backend reads a local copy of the database. astrolinedata is tested
+with one CHIANTI version (11.0.2); ``astrolinedata chianti install`` downloads it once
+(607 MB from `Zenodo <https://doi.org/10.5281/zenodo.25105774>`_, 3.4 GB unpacked)
+into ``<cache_dir>/chianti/database/11.0.2``. ``cache-clear chianti`` deletes it again.
+
+To use a database that is already installed (for example from SolarSoft), give its
+directory as ``[chianti] xuvtop`` in the configuration or in the environment variable
+``XUVTOP``. The database directory is, in this order: ``[chianti] xuvtop``, ``XUVTOP``,
+the database installed by ``chianti install``. Without any of them, ``search --db
+chianti`` says so in an INFO message (a search of all databases stays silent), and
+``list`` and ``download`` stop with that message as an error.
+``updates`` reports a database version other than 11.0.2. The conversion needs ChiantiPy
+(``pip install "astrolinedata[chianti]"``); listing and searching do not.
 
 .. code-block:: bash
 
+   astrolinedata chianti install                 # once: download CHIANTI 11.0.2
    astrolinedata list chianti                    # all ions with level data
    astrolinedata download "Ne III" --db chianti  # also Ne++, Ne_p2 or ne_3
    astrolinedata download Si+ --db chianti
@@ -108,7 +117,8 @@ with the iso slug of the main isotope (``20Ne_p2``) and the CHIANTI name as data
 ``chianti/Ne_p2/20Ne_p2__ne_3.dat``. The ``[chianti]`` settings choose the content
 (:doc:`configuration`):
 
-- ``e_max`` [K]: only levels with E/k up to this value (default 10\ :sup:`5` K). The
+- ``e_max`` [K]: only levels with E/k up to this value (default 1.5 × 10\ :sup:`5` K,
+  about 104 000 cm\ :sup:`-1`). The
   levels are numbered 1..N in CHIANTI's order; the ``.json`` lists the CHIANTI number of
   each level (``chianti.chianti_levels``).
 

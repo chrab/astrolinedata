@@ -365,6 +365,17 @@ Local database (version 11.0.2 checked, read with ChiantiPy 0.16.1); user guide
 71, doi:10.3847/1538-4357/ad6765 (not local). Facts found in the files and in ChiantiPy
 (2026-11-17):
 
+- Distribution (checked 2026-12-13): the download page
+  <https://www.chiantidatabase.org/chianti_download.html> links the database tarball on
+  Zenodo, record 25105774 ("CHIANTI database files (11.0.2)", doi:10.5281/zenodo.25105774,
+  CC BY 4.0, published 2025-05-05). File `CHIANTI_11.0.2_database.tar.gz`, 607 363 221
+  bytes, MD5 `d7c16c6dc0d50f9b5c091150675ccb40`, from
+  `https://zenodo.org/api/records/25105774/files/CHIANTI_11.0.2_database.tar.gz/content`.
+  The Zenodo API (`https://zenodo.org/api/records/<id>`) gives size and checksum. The
+  tarball has no top-level directory (`abundance/`, `masterlist/`, `VERSION`, ... at the
+  root). Unpacked: 3.4 GB in 4234 files. `download.chiantidatabase.org` lists only the IDL procedure tarballs (11.0.6 on
+  2026-12-08), not the database.
+
 - Layout: `$XUVTOP/VERSION`, `masterlist/masterlist.ions` (285 entries: `ne_3` = Ne III;
   `fe_13d` = dielectronic, not an ion), `<el>/<ion>/<ion>.elvlc` (levels), `.wgfa`
   (lines), `.scups` (electron collisions, Burgess-Tully fits), `.psplups` (protons).

@@ -25,6 +25,7 @@ Examples
 from __future__ import annotations
 
 import dataclasses
+import logging
 import math
 import os
 import re
@@ -33,6 +34,7 @@ from typing import TYPE_CHECKING
 
 from .backends import BACKENDS, Backend, DatasetChoiceError, NotFoundError, UpdateInfo, get_backend
 from .backends.base import make_nu_range, make_smin
+from .backends.chianti import NoDatabaseError
 from .backends.exomol import DatasetInfo
 from .config import Config, load_config
 from .fortran import write_fortran_module
@@ -142,7 +144,9 @@ def search(
     -------
     dict of str to list of Isotopologue
         The matching isotopologues per database name. A database that cannot be
-        reached gives an empty list and a logged warning.
+        reached gives an empty list and a logged warning. A local database that is
+        not installed (CHIANTI) gives an empty list and an INFO message if the
+        database was named in ``databases``, else only a DEBUG message.
 
     Raises
     ------
@@ -155,19 +159,19 @@ def search(
     """
     cfg = _config(config)
     results: dict[str, list[Isotopologue]] = {}
+    explicit = databases is not None
     for db in _databases(databases):
         be = get_backend(db, cfg)
         try:
             hits = be.search(query)
             if not hits:  # a formula with mass numbers: H13CO+, 13CO, HDO, 12CH213CH2
-                try:
-                    matches = _formula_matches(be, query)
-                except FileNotFoundError:  # no local database (CHIANTI); be.search() warned
-                    matches = []
-                for molecule, slug in matches:
+                for molecule, slug in _formula_matches(be, query):
                     hits += [e for e in be.list_species(molecule) if e.iso_slug == slug and e not in hits]
         except DownloadError as exc:
             logger.warning("%s: %s", db, exc)
+            hits = []
+        except NoDatabaseError as exc:  # local database not installed (CHIANTI)
+            logger.log(logging.INFO if explicit else logging.DEBUG, "%s: %s", db, exc)
             hits = []
         results[db] = hits
     return results
@@ -1229,6 +1233,38 @@ def clear_cache(databases: str | list[str] | None = None, *, config: Config | No
     cfg = _config(config)
     for db in _databases(databases):
         get_backend(db, cfg).clear_cache()
+
+
+def install_chianti(force: bool = False, *, config: Config | None = None) -> Path:
+    """Download and install the CHIANTI database astrolinedata is tested with.
+
+    Downloads the tarball of :data:`~astrolinedata.backends.chianti.CHIANTI_RELEASE`
+    (about 600 MB, from Zenodo) and unpacks it into
+    ``<cache_dir>/chianti/database/<version>`` (3.4 GB). The CHIANTI backend uses
+    this database if neither ``[chianti] xuvtop`` nor ``XUVTOP`` is set. ``clear_cache("chianti")``
+    deletes it.
+
+    Parameters
+    ----------
+    force : bool, optional
+        Install again if the database is already installed. Default: False.
+    config : Config or None, optional
+        Configuration. Default: from :func:`~astrolinedata.config.load_config`.
+
+    Returns
+    -------
+    pathlib.Path
+        The database directory.
+
+    Raises
+    ------
+    ~astrolinedata.net.DownloadError
+        If the download fails or the size or checksum does not match.
+    RuntimeError
+        If there is not enough free disk space or the tarball is not the expected
+        CHIANTI database.
+    """
+    return get_backend("chianti", _config(config)).install(force=force)
 
 
 

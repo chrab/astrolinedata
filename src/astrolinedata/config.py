@@ -36,8 +36,8 @@ Unknown sections or keys in a file are an error. Example file::
     pyexocross_cache = "parquet"  # PyExoCross cache mode: "parquet", "auto" or "none"
 
     [chianti]
-    xuvtop = ""           # CHIANTI database directory; "" = environment variable XUVTOP
-    e_max = 100000.0      # highest level energy to keep [K]
+    xuvtop = ""           # CHIANTI database directory; "" = XUVTOP, else "chianti install"
+    e_max = 150000.0      # highest level energy to keep [K]
     temperatures = [10.0, 100.0, 1000.0, 10000.0]   # rate-coefficient grid [K]
 
     [network]
@@ -158,10 +158,13 @@ class Config:
         Default: ``"parquet"``.
     chianti_xuvtop : pathlib.Path or None
         Directory of the CHIANTI database (``[chianti] xuvtop``). Default: None, the
-        environment variable ``XUVTOP`` (:data:`ENV_XUVTOP`); see :meth:`xuvtop`.
+        environment variable ``XUVTOP`` (:data:`ENV_XUVTOP`); see :meth:`xuvtop`. If
+        neither is set, the CHIANTI backend uses the database installed by
+        ``astrolinedata chianti install``
+        (:meth:`~astrolinedata.backends.chianti.ChiantiBackend.xuvtop`).
     chianti_e_max : float
         Highest level energy E/k [K] kept when converting CHIANTI data
-        (``[chianti] e_max``). Default: 1e5.
+        (``[chianti] e_max``). Default: 1.5e5 (about 104 000 cm-1).
     chianti_temperatures : list of float
         Temperatures [K] at which the CHIANTI rate coefficients are computed, increasing
         (``[chianti] temperatures``). Default: :data:`DEFAULT_CHIANTI_TEMPERATURES`
@@ -195,7 +198,7 @@ class Config:
     exomol_max_transitions: int = 1_000_000
     exomol_pyexocross_cache: str = "parquet"
     chianti_xuvtop: Path | None = None
-    chianti_e_max: float = 1e5
+    chianti_e_max: float = 1.5e5
     chianti_temperatures: list[float] = field(default_factory=lambda: list(DEFAULT_CHIANTI_TEMPERATURES))
     download_delay: float = 0.5
     output_format: str = "par"

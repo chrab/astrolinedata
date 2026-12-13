@@ -1,12 +1,17 @@
 """CHIANTI backend: NLTE data of atoms and atomic ions from a local CHIANTI database.
 
 CHIANTI (https://www.chiantidatabase.org) holds energy levels, radiative data and
-electron and proton collision data of atoms and ions from H to Zn. It is installed
-locally (about 1 GB; see the CHIANTI user guide); nothing is downloaded. The database
-directory comes from ``[chianti] xuvtop`` or the environment variable ``XUVTOP``
-(:meth:`~astrolinedata.config.Config.xuvtop`). The data are converted into the LAMDA
-format, as for the LAMDA and EMAA backends (:class:`~astrolinedata.backends.nlte.NlteBackend`).
-Adapted from ``chianti_to_lamda.py`` (W.-F. Thi, C. Rab) of the ProDiMo data directory.
+electron and proton collision data of atoms and ions from H to Zn. The data are
+converted into the LAMDA format, as for the LAMDA and EMAA backends
+(:class:`~astrolinedata.backends.nlte.NlteBackend`). Adapted from ``chianti_to_lamda.py``
+(W.-F. Thi, C. Rab) of the ProDiMo data directory.
+
+The backend reads a local CHIANTI database (3.4 GB). astrolinedata is tied to one
+tested CHIANTI version, :data:`CHIANTI_RELEASE`: :func:`install_database`
+(``astrolinedata chianti install``) downloads it from Zenodo into
+``<cache_dir>/chianti/database/<version>``. The database directory is, in this order
+(:meth:`ChiantiBackend.xuvtop`): ``[chianti] xuvtop``, the environment variable
+``XUVTOP`` (:meth:`~astrolinedata.config.Config.xuvtop`), the installed database.
 
 Data flow:
 
@@ -58,7 +63,9 @@ from __future__ import annotations
 import importlib
 import os
 import re
+import shutil
 import sys
+import tarfile
 import warnings
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -67,6 +74,7 @@ import numpy as np
 
 from pylamda import PARTNER_IDS, CollisionSet, LamdaData
 
+from .. import net
 from ..log import captured_output, logger
 from ..rounding import round_significant
 from ..species import DEFAULT_MASS_NUMBER, STANDARD_ATOMIC_WEIGHT, Isotopologue, molecule_matches
@@ -86,7 +94,60 @@ C_ANGSTROM_GHZ = 2.99792458e9
 #: digits) and E_up [K].
 SIGNIFICANT_DIGITS = {"rate": 5, "a": 5, "freq": 9, "eup": 8}
 
-_ROMAN = [(10, "X"), (9, "IX"), (5, "V"), (4, "IV"), (1, "I")]
+
+@dataclass(frozen=True)
+class ChiantiRelease:
+    """A CHIANTI database release that :func:`install_database` can download.
+
+    Attributes
+    ----------
+    version : str
+        CHIANTI version, as in the database's ``VERSION`` file.
+    url : str
+        URL of the database tarball (``.tar.gz`` without a top-level directory).
+    size : int
+        Size of the tarball [bytes].
+    md5 : str
+        MD5 checksum of the tarball (hex digest).
+    doi : str
+        DOI of the release.
+    """
+
+    version: str
+    url: str
+    size: int
+    md5: str
+    doi: str
+
+
+#: The CHIANTI release astrolinedata is tested with (Zenodo record of the CHIANTI team,
+#: CC BY 4.0, linked from https://www.chiantidatabase.org/chianti_download.html).
+CHIANTI_RELEASE = ChiantiRelease(
+    version="11.0.2",
+    url="https://zenodo.org/api/records/25105774/files/CHIANTI_11.0.2_database.tar.gz/content",
+    size=607_363_221,
+    md5="d7c16c6dc0d50f9b5c091150675ccb40",
+    doi="10.5281/zenodo.25105774",
+)
+#: Free disk space [bytes] needed by :func:`install_database`: the tarball and the
+#: unpacked database (3.4 GB for 11.0.2) at the same time, with a margin.
+INSTALL_SPACE = 5_000_000_000
+class NoDatabaseError(FileNotFoundError):
+    """No CHIANTI database is installed or configured, or the configured directory is none.
+
+    Subclass of :class:`FileNotFoundError`. :func:`~astrolinedata.api.search` reports it
+    only if CHIANTI was named explicitly.
+    """
+
+
+#: Hint given when no CHIANTI database is found.
+INSTALL_HINT = (
+    f'run "ald chianti install" (CHIANTI {CHIANTI_RELEASE.version}, '
+    f"{CHIANTI_RELEASE.size / 1e6:.0f} MB download), or set [chianti] xuvtop in the config file "
+    "or the environment variable XUVTOP"
+)
+
+_ROMAN =[(10, "X"), (9, "IX"), (5, "V"), (4, "IV"), (1, "I")]
 _CHIANTI_NAME = re.compile(r"([a-z]{1,2})_(\d+)")
 _SPECTROSCOPIC = re.compile(r"([A-Z][a-z]?)\s*([IVXL]+)")
 _CHEMICAL = re.compile(r"([A-Z][a-z]?)(\+*|_p\d*)")
@@ -635,6 +696,94 @@ def read_masterlist(xuvtop: Path) -> list[str]:
     return out
 
 
+def is_database(path: Path) -> bool:
+    """Whether a directory is a CHIANTI database (``VERSION`` and ``masterlist/masterlist.ions``)."""
+    return (path / "VERSION").is_file() and (path / "masterlist" / "masterlist.ions").is_file()
+
+
+def installed_xuvtop(cache_dir: Path, release: ChiantiRelease | None = None) -> Path:
+    """Directory of a database installed by :func:`install_database` (not checked).
+
+    Parameters
+    ----------
+    cache_dir : pathlib.Path
+        Cache directory of the CHIANTI backend (``<cache_dir>/chianti``).
+    release : ChiantiRelease or None, optional
+        The release. Default: :data:`CHIANTI_RELEASE`.
+
+    Returns
+    -------
+    pathlib.Path
+        ``cache_dir / "database" / release.version``.
+    """
+    release = release or CHIANTI_RELEASE
+    return Path(cache_dir) / "database" / release.version
+
+
+def install_database(cache_dir: Path, force: bool = False, release: ChiantiRelease | None = None) -> Path:
+    """Download a CHIANTI database release and unpack it into the cache directory.
+
+    The tarball is downloaded into ``cache_dir`` (size and MD5 checked), unpacked into
+    a temporary directory next to the target, checked (``VERSION`` file and masterlist)
+    and then renamed to :func:`installed_xuvtop`. The tarball is deleted afterwards.
+
+    Parameters
+    ----------
+    cache_dir : pathlib.Path
+        Cache directory of the CHIANTI backend (``<cache_dir>/chianti``).
+    force : bool, optional
+        Install again if the database is already installed. Default: False.
+    release : ChiantiRelease or None, optional
+        The release. Default: :data:`CHIANTI_RELEASE`.
+
+    Returns
+    -------
+    pathlib.Path
+        The database directory.
+
+    Raises
+    ------
+    RuntimeError
+        If there is not enough free disk space (:data:`INSTALL_SPACE`), or the unpacked
+        tarball is not a CHIANTI database of ``release.version``.
+    ~astrolinedata.net.DownloadError
+        If the download fails or the size or checksum does not match.
+    """
+    release = release or CHIANTI_RELEASE
+    cache_dir = Path(cache_dir)
+    target = installed_xuvtop(cache_dir, release)
+    if is_database(target) and not force:
+        logger.info("CHIANTI %s is already installed in %s", release.version, target)
+        return target
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    free = shutil.disk_usage(cache_dir).free
+    if free < INSTALL_SPACE:
+        raise RuntimeError(f"not enough free disk space in {cache_dir}: {free / 1e9:.1f} GB, "
+                           f"the CHIANTI database needs {INSTALL_SPACE / 1e9:.1f} GB")
+    tarball = cache_dir / f"CHIANTI_{release.version}_database.tar.gz"
+    tmp = target.with_name(target.name + ".part")
+    try:
+        net.download_file(release.url, tarball, size=release.size, md5=release.md5)
+        if tmp.exists():
+            shutil.rmtree(tmp)
+        logger.info("unpacking %s", tarball.name)
+        with tarfile.open(tarball, "r:gz") as tar:
+            tar.extractall(tmp, filter="data")
+        if not is_database(tmp):
+            raise RuntimeError(f"{release.url} is not a CHIANTI database (no VERSION or masterlist/masterlist.ions)")
+        if (found := read_version(tmp)) != release.version:
+            raise RuntimeError(f"{release.url} holds CHIANTI {found}, not {release.version}")
+        if target.exists():
+            shutil.rmtree(target)
+        tmp.rename(target)
+    finally:
+        tarball.unlink(missing_ok=True)
+        if tmp.exists():
+            shutil.rmtree(tmp)
+    logger.info("CHIANTI %s installed in %s", release.version, target)
+    return target
+
+
 class ChiantiBackend(NlteBackend):
     """Backend for a local CHIANTI database (atoms and atomic ions; NLTE data).
 
@@ -660,23 +809,56 @@ class ChiantiBackend(NlteBackend):
     def xuvtop(self) -> Path:
         """The CHIANTI database directory.
 
+        In this order: ``[chianti] xuvtop`` or the environment variable ``XUVTOP``
+        (:meth:`~astrolinedata.config.Config.xuvtop`), else the database installed by
+        :meth:`install` (:func:`installed_xuvtop`), if there is one.
+
         Returns
         -------
         pathlib.Path
-            The directory from :meth:`~astrolinedata.config.Config.xuvtop`.
+            The database directory.
 
         Raises
         ------
         FileNotFoundError
-            If no directory is configured or it is not a CHIANTI database (no
-            ``VERSION`` file or masterlist).
+            If no directory is configured and no database is installed, or the
+            configured directory is not a CHIANTI database (no ``VERSION`` file or
+            masterlist).
         """
         path = self.config.xuvtop()
         if path is None:
-            raise FileNotFoundError("no CHIANTI database: set [chianti] xuvtop in the config file or the "
-                                    "environment variable XUVTOP (https://www.chiantidatabase.org)")
-        if not (path / "VERSION").is_file() or not (path / "masterlist" / "masterlist.ions").is_file():
-            raise FileNotFoundError(f"{path} is not a CHIANTI database (no VERSION or masterlist/masterlist.ions)")
+            installed = installed_xuvtop(self.cache_dir)
+            if not is_database(installed):
+                raise NoDatabaseError(f"no CHIANTI database: {INSTALL_HINT}")
+            logger.debug("chianti: using the installed database %s", installed)
+            return installed
+        if not is_database(path):
+            raise NoDatabaseError(f"{path} is not a CHIANTI database (no VERSION or masterlist/masterlist.ions)")
+        return path
+
+    def install(self, force: bool = False) -> Path:
+        """Download and install the CHIANTI release astrolinedata is tested with.
+
+        See :func:`install_database` (with :data:`CHIANTI_RELEASE`). A warning is logged
+        if ``[chianti] xuvtop`` or ``XUVTOP`` is set, because that directory is used
+        instead of the installed database.
+
+        Parameters
+        ----------
+        force : bool, optional
+            Install again if the database is already installed. Default: False.
+
+        Returns
+        -------
+        pathlib.Path
+            The database directory.
+        """
+        path = install_database(self.cache_dir, force=force)
+        self._catalogue = None
+        configured = self.config.xuvtop()
+        if configured is not None and configured.resolve() != path.resolve():
+            logger.warning("chianti: [chianti] xuvtop or XUVTOP is set to %s; that database is used, not "
+                           "the installed one in %s", configured, path)
         return path
 
     # ------------------------------------------------------------ catalogue
@@ -741,7 +923,7 @@ class ChiantiBackend(NlteBackend):
         return [e for e in entries if e.dataset == f"{parsed[0].lower()}_{parsed[1]}"]
 
     def search(self, query: str) -> list[Isotopologue]:
-        """As :meth:`Backend.search`, but empty (with a warning) without a CHIANTI database.
+        """Ions matching a name or an iso slug.
 
         Parameters
         ----------
@@ -752,15 +934,17 @@ class ChiantiBackend(NlteBackend):
         -------
         list of Isotopologue
             Matching entries.
+
+        Raises
+        ------
+        NoDatabaseError
+            If there is no CHIANTI database (see :meth:`xuvtop`);
+            :func:`~astrolinedata.api.search` turns it into a log message.
         """
-        try:
-            hits = self.list_species(query)
-            if not hits:
-                hits = [e for e in self.catalogue() if e.iso_slug.casefold() == query.strip().casefold()]
-            return hits
-        except FileNotFoundError as exc:
-            logger.warning("chianti: %s", exc)
-            return []
+        hits = self.list_species(query)
+        if not hits:
+            hits = [e for e in self.catalogue() if e.iso_slug.casefold() == query.strip().casefold()]
+        return hits
 
     def find(self, molecule, isotopologue=None, dataset=None, spin_isomer=None) -> Isotopologue:
         """Select one ion.
@@ -884,16 +1068,18 @@ class ChiantiBackend(NlteBackend):
 
     # ------------------------------------------------------------ updates
     def check_updates(self) -> list[UpdateInfo]:
-        """Compare the version of the local files with the installed CHIANTI database.
+        """Compare the version of the local files with the CHIANTI database in use.
 
-        Nothing is fetched: CHIANTI is installed by hand, so a new release shows up only
-        after it was installed. Empty if there is no local CHIANTI data.
+        Nothing is fetched. The database in use is also compared with the release
+        astrolinedata is tested with (:data:`CHIANTI_RELEASE`). Empty if there is no local
+        CHIANTI data.
 
         Returns
         -------
         list of UpdateInfo
-            One report naming the files converted from another CHIANTI version, or one
-            "Could not read the CHIANTI database" report.
+            A report naming the files converted from another CHIANTI version, a report if
+            the database in use is not :data:`CHIANTI_RELEASE`, or one "Could not read the
+            CHIANTI database" report.
         """
         local = self.local_metadata()
         if not local:
@@ -902,15 +1088,25 @@ class ChiantiBackend(NlteBackend):
             installed = read_version(self.xuvtop())
         except (FileNotFoundError, OSError) as exc:
             return [UpdateInfo(database=self.name, title="Could not read the CHIANTI database", details=str(exc))]
+        reports = []
+        if installed != CHIANTI_RELEASE.version:
+            reports.append(UpdateInfo(
+                database=self.name,
+                title=f"astrolinedata is tested with CHIANTI {CHIANTI_RELEASE.version}; the database in use "
+                      f"is CHIANTI {installed}",
+                details=f'install CHIANTI {CHIANTI_RELEASE.version} with "ald chianti install" and unset '
+                        "[chianti] xuvtop and XUVTOP",
+                local_version=installed, remote_version=CHIANTI_RELEASE.version,
+            ))
         old = {path.stem: meta.get("database_version") for path, meta in local
                if meta.get("database_version") != installed}
-        if not old:
-            return []
-        return [UpdateInfo(
-            database=self.name,
-            title=f"CHIANTI {installed} is installed; {len(old)} file(s) were converted from another version",
-            details="convert them again with download --force: "
-                    + ", ".join(f"{k} ({v})" for k, v in sorted(old.items())),
-            species=sorted(old), local_version=", ".join(sorted({str(v) for v in old.values()})),
-            remote_version=installed,
-        )]
+        if old:
+            reports.append(UpdateInfo(
+                database=self.name,
+                title=f"CHIANTI {installed} is installed; {len(old)} file(s) were converted from another version",
+                details="convert them again with download --force: "
+                        + ", ".join(f"{k} ({v})" for k, v in sorted(old.items())),
+                species=sorted(old), local_version=", ".join(sorted({str(v) for v in old.values()})),
+                remote_version=installed,
+            ))
+        return reports

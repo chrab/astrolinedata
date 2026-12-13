@@ -1,6 +1,9 @@
-"""HTTP helpers: the pause between downloads (no network needed)."""
+"""HTTP helpers: the pause between downloads, file downloads (no network needed)."""
+
+import hashlib
 
 import pytest
+import requests
 
 from astrolinedata import net
 
@@ -48,3 +51,65 @@ def test_polite_download_records_failures(clock):
     with net.polite_download(url, 1.0):
         pass
     assert clock["slept"] == [1.0]
+
+
+# ------------------------------------------------------------ download_file
+class StreamResponse:
+    """A streamed response: ``chunks`` of bytes, then optionally a connection error."""
+
+    def __init__(self, chunks, status=200, fail=False):
+        self.chunks, self.status, self.fail = chunks, status, fail
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def raise_for_status(self):
+        if self.status >= 400:
+            raise requests.HTTPError(f"{self.status} error")
+
+    def iter_content(self, size):
+        yield from self.chunks
+        if self.fail:
+            raise requests.ConnectionError("connection reset")
+
+
+@pytest.fixture
+def serve(monkeypatch):
+    """Answer requests.get in net with the StreamResponse in ``state["response"]``."""
+    state = {"response": None, "calls": []}
+
+    def get(url, stream=False, timeout=None, headers=None):
+        state["calls"].append((url, stream))
+        return state["response"]
+
+    monkeypatch.setattr(net.requests, "get", get)
+    return state
+
+
+def test_download_file(serve, tmp_path):
+    data = [b"abc", b"defg"]
+    serve["response"] = StreamResponse(data)
+    dest = tmp_path / "sub" / "file.tar.gz"
+    md5 = hashlib.md5(b"abcdefg").hexdigest()
+    assert net.download_file("https://example.org/f", dest, size=7, md5=md5.upper()) == dest
+    assert dest.read_bytes() == b"abcdefg" and serve["calls"] == [("https://example.org/f", True)]
+    assert sorted(p.name for p in dest.parent.iterdir()) == ["file.tar.gz"]
+    serve["response"] = StreamResponse(data)
+    net.download_file("https://example.org/f", dest)  # no checks
+
+
+@pytest.mark.parametrize("response, kwargs, message", [
+    (StreamResponse([b"abc"]), {"size": 7}, "incomplete download .* 3 of 7 bytes"),
+    (StreamResponse([b"abcdefg"]), {"size": 7, "md5": "0" * 32}, "wrong checksum"),
+    (StreamResponse([b"abc"], fail=True), {}, "cannot fetch .*connection reset"),
+    (StreamResponse([], status=404), {}, "cannot fetch .*404"),
+])
+def test_download_file_failures(serve, tmp_path, response, kwargs, message):
+    serve["response"] = response
+    dest = tmp_path / "file.tar.gz"
+    with pytest.raises(net.DownloadError, match=message):
+        net.download_file("https://example.org/f", dest, **kwargs)
+    assert list(tmp_path.iterdir()) == []  # no .part file left, no target

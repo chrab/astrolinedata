@@ -502,9 +502,24 @@ Added 2026-11-17 (`backends/chianti.py`), from ProDiMo's `data/chianti/chianti_t
 (W.-F. Thi 2023, C. Rab 2026). Findings on the files and ChiantiPy: `docs/sources.md`,
 CHIANTI.
 
-- **Source**: a local CHIANTI database (`[chianti] xuvtop` or `XUVTOP`); nothing is
-  downloaded, `download()` only checks the ion's files. ChiantiPy (extra `chianti`) is
-  needed only for the conversion; the catalogue reads `masterlist.ions` and `VERSION`.
+- **Source**: a local CHIANTI database; `download()` only checks the ion's files.
+  ChiantiPy (extra `chianti`) is needed only for the conversion; the catalogue reads
+  `masterlist.ions` and `VERSION`.
+- **Pinned version** (decided 2026-12-13, as fiasco does): astrolinedata is tied to one
+  tested CHIANTI release, `CHIANTI_RELEASE` (11.0.2: Zenodo record 25105774,
+  doi:10.5281/zenodo.25105774, 607 MB, MD5 checked). `ald chianti install [--force]`
+  (`api.install_chianti`) downloads it and unpacks it into
+  `<cache_dir>/chianti/database/<version>`; `cache-clear chianti` deletes it. Why not
+  "the latest": a new database can break ChiantiPy before ChiantiPy catches up, the
+  CHIANTI website has no machine-readable release information, and releases are rare.
+  No `--dir` option: a database elsewhere is given with `[chianti] xuvtop` or `XUVTOP`.
+  A new pinned version is a code change (constants, then the `--network --large` test).
+- **Lookup order** of the database directory (`ChiantiBackend.xuvtop()`): `[chianti]
+  xuvtop`, `XUVTOP`, the installed database. Nothing is written to a config file.
+  Without a database, the backend raises `NoDatabaseError` (a `FileNotFoundError`) with a
+  hint that names `ald chianti install`. `api.search` logs it at INFO only if CHIANTI was
+  named (`--db chianti`), else at DEBUG, so a search of all databases stays quiet;
+  `list` and `download` give it as the error.
 - **Identity**: molecule as in the LAMDA table (`C+`, `O++`), from charge 3 on ExoMol's
   `Fe_p12` (a `Fe12+` would read as a cluster Fe₁₂ with charge 1); iso slug of the main
   isotope (`20Ne_p2`); dataset = CHIANTI name (`ne_3`), so the file is
@@ -534,9 +549,8 @@ CHIANTI.
 - **Output**: computed values rounded (`SIGNIFICANT_DIGITS`: rates and computed A 5,
   ν 9, E_up 8 digits; the LAMDA writer itself stays lossless). No local paths in the
   files: `!SOURCE:` and `.json` name only the CHIANTI and ChiantiPy versions.
-- **Updates**: installed `VERSION` vs `database_version` of the local files; the website
-  is not checked (no machine-readable release information, and a new release must be
-  installed by hand anyway).
+- **Updates**: `VERSION` of the database in use vs `database_version` of the local files,
+  and vs the pinned version (a report if they differ). The website is not checked.
 - **Not done**: H and H₂ collisions (not in CHIANTI; ProDiMo's `*_plusH.dat` files add
   them by hand), keeping only observed levels (would need renumbering of all
   transitions; the theoretical energies are what CHIANTI uses itself).

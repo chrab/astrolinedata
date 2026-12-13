@@ -260,20 +260,137 @@ def test_find(backend):
 def test_no_database(config, monkeypatch, caplog):
     monkeypatch.delenv("XUVTOP", raising=False)
     be = get_backend("chianti", config)
-    with pytest.raises(FileNotFoundError, match="set \\[chianti\\] xuvtop"):
+    with pytest.raises(FileNotFoundError, match='set \\[chianti\\] xuvtop') as exc:
         be.catalogue()
-    with caplog.at_level(logging.WARNING, logger="astrolinedata"):
-        assert be.search("Ne++") == []
-    assert "no CHIANTI database" in caplog.text
+    assert 'run "ald chianti install" (CHIANTI 11.0.2, 607 MB download)' in str(exc.value)
+    with pytest.raises(chianti_mod.NoDatabaseError):
+        be.search("Ne++")
     monkeypatch.setenv("XUVTOP", str(config.cache_dir))  # exists but is no database
-    with pytest.raises(FileNotFoundError, match="is not a CHIANTI database"):
+    with pytest.raises(chianti_mod.NoDatabaseError, match="is not a CHIANTI database"):
         be.catalogue()
+
+
+@pytest.mark.parametrize("databases, level", [("chianti", logging.INFO), (["lamda", "chianti"], logging.INFO),
+                                              (None, logging.DEBUG)])
+def test_search_without_database(config, monkeypatch, caplog, databases, level):
+    """The hint is an INFO message only if CHIANTI was named, else a DEBUG message."""
+    from astrolinedata.backends import BACKENDS
+
+    for name, cls in BACKENDS.items():  # no network for the other databases
+        if name != "chianti":
+            monkeypatch.setattr(cls, "search", lambda self, query: [])
+    monkeypatch.setattr("astrolinedata.api._formula_matches", lambda be, query: [])
+    with caplog.at_level(logging.DEBUG, logger="astrolinedata"):
+        assert ald.search("Ne++", databases, config=config)["chianti"] == []
+    (record,) = [r for r in caplog.records if "no CHIANTI database" in r.getMessage()]
+    assert record.levelno == level and "ald chianti install" in record.getMessage()
 
 
 def test_xuvtop_from_environment(config, xuvtop, monkeypatch):
     monkeypatch.setenv("XUVTOP", str(xuvtop))
     assert config.xuvtop() == xuvtop
     assert [e.dataset for e in get_backend("chianti", config).catalogue()] == ["h_1", "ne_3", "co_2"]
+
+
+# ------------------------------------------------------------ install
+def _tarball(xuvtop: Path, dest: Path) -> chianti_mod.ChiantiRelease:
+    """Pack a database directory as CHIANTI does (no top-level directory); its release."""
+    import hashlib
+    import tarfile
+
+    with tarfile.open(dest, "w:gz") as tar:
+        for item in sorted(xuvtop.iterdir()):
+            tar.add(item, arcname=item.name)
+    data = dest.read_bytes()
+    return chianti_mod.ChiantiRelease(version="11.0.2", url=f"https://example.org/{dest.name}", size=len(data),
+                                      md5=hashlib.md5(data).hexdigest(), doi="10.0/test")
+
+
+@pytest.fixture
+def served_tarball(monkeypatch, xuvtop, tmp_path):
+    """Serve a tarball of the ``xuvtop`` fixture instead of Zenodo; records the downloads."""
+    release = _tarball(xuvtop, tmp_path / "served.tar.gz")
+    monkeypatch.setattr(chianti_mod, "CHIANTI_RELEASE", release)
+    calls = []
+
+    def download_file(url, dest, size=None, md5=None, timeout=None):
+        calls.append(url)
+        assert (url, size, md5) == (release.url, release.size, release.md5)
+        dest.write_bytes((tmp_path / "served.tar.gz").read_bytes())
+        return dest
+
+    monkeypatch.setattr(chianti_mod.net, "download_file", download_file)
+    return calls
+
+
+def test_install(config, served_tarball, caplog):
+    target = config.cache_dir / "chianti" / "database" / "11.0.2"
+    assert ald.install_chianti(config=config) == target
+    assert (target / "VERSION").read_text() == "11.0.2\n" and (target / "ne" / "ne_3" / "ne_3.elvlc").is_file()
+    assert sorted(p.name for p in target.parent.parent.iterdir()) == ["database"]  # tarball deleted
+    assert served_tarball == ["https://example.org/served.tar.gz"]
+    # the installed database is used when neither [chianti] xuvtop nor XUVTOP is set
+    assert [e.dataset for e in get_backend("chianti", config).catalogue()] == ["h_1", "ne_3", "co_2"]
+    # a second install does nothing; --force installs again
+    with caplog.at_level(logging.INFO, logger="astrolinedata"):
+        assert ald.install_chianti(config=config) == target
+    assert "already installed" in caplog.text and len(served_tarball) == 1
+    (target / "stale").write_text("")
+    ald.install_chianti(force=True, config=config)
+    assert len(served_tarball) == 2 and not (target / "stale").exists()
+
+
+def test_install_lookup_order(config, served_tarball, xuvtop, tmp_path, monkeypatch, caplog):
+    installed = ald.install_chianti(config=config)
+    other = tmp_path / "other_db"
+    other.mkdir()
+    for item in ("VERSION", "masterlist"):
+        os.symlink(xuvtop / item, other / item)
+    monkeypatch.setenv("XUVTOP", str(other))
+    assert get_backend("chianti", config).xuvtop() == other  # XUVTOP before the installed database
+    assert get_backend("chianti", replace(config, chianti_xuvtop=xuvtop)).xuvtop() == xuvtop  # config first
+    monkeypatch.delenv("XUVTOP")
+    assert get_backend("chianti", config).xuvtop() == installed
+    # installing while XUVTOP is set warns that XUVTOP wins
+    monkeypatch.setenv("XUVTOP", str(other))
+    with caplog.at_level(logging.WARNING, logger="astrolinedata"):
+        ald.install_chianti(config=config)
+    assert "that database is used, not the installed one" in caplog.text
+
+
+def _serve(monkeypatch, tarball: Path) -> None:
+    """Let net.download_file copy ``tarball`` (no checks)."""
+    monkeypatch.setattr(chianti_mod.net, "download_file",
+                        lambda url, dest, **kw: dest.write_bytes(tarball.read_bytes()))
+
+
+def test_install_wrong_version(config, xuvtop, monkeypatch, tmp_path):
+    (xuvtop / "VERSION").write_text("10.1\n")
+    release = _tarball(xuvtop, tmp_path / "served.tar.gz")  # claims 11.0.2
+    _serve(monkeypatch, tmp_path / "served.tar.gz")
+    cache = config.cache_dir / "chianti"
+    with pytest.raises(RuntimeError, match="holds CHIANTI 10.1, not 11.0.2"):
+        chianti_mod.install_database(cache, release=release)
+    assert [p.name for p in cache.iterdir()] == ["database"]  # tarball deleted
+    assert list((cache / "database").iterdir()) == []  # no target, no .part directory
+
+
+def test_install_not_a_database(config, monkeypatch, tmp_path):
+    empty = tmp_path / "empty"
+    (empty / "abundance").mkdir(parents=True)
+    release = _tarball(empty, tmp_path / "empty.tar.gz")
+    _serve(monkeypatch, tmp_path / "empty.tar.gz")
+    with pytest.raises(RuntimeError, match="is not a CHIANTI database"):
+        chianti_mod.install_database(config.cache_dir / "chianti", release=release)
+    assert not chianti_mod.installed_xuvtop(config.cache_dir / "chianti", release).exists()
+
+
+def test_install_needs_disk_space(config, monkeypatch):
+    monkeypatch.setattr(chianti_mod.shutil, "disk_usage", lambda path: type("U", (), {"free": 10**9})())
+    monkeypatch.setattr(chianti_mod.net, "download_file", lambda *a, **kw: pytest.fail("no download expected"))
+    with pytest.raises(RuntimeError, match="not enough free disk space .* 1.0 GB, the CHIANTI database needs 5.0 GB"):
+        ald.install_chianti(config=config)
+
 
 
 def test_download_checks_files(backend):
@@ -331,7 +448,7 @@ def test_numax_sets_level_limit(backend, fake_reader):
     assert meta["n_levels"] == 3  # level 5 (20000 cm-1) is above the limit now
     assert read_lamda(js.with_suffix(".dat")).source.endswith(f"levels up to E/k = {10000.0 * C2:g} K")
     assert js.name == "20Ne_p2__ne_3.json"  # no selection in the file name
-    assert backend.config.chianti_e_max == 1e5  # the configuration itself is unchanged
+    assert backend.config.chianti_e_max == 1.5e5  # the configuration itself is unchanged
     with pytest.raises(ValueError, match="only numax"):
         ald.download("Ne III", database="chianti", numin=100.0, config=backend.config)
     with pytest.raises(ValueError, match="intensity cutoff is not available for NLTE data"):
@@ -352,7 +469,10 @@ def test_check_updates(backend, fake_reader, xuvtop):
     backend.fetch(backend.find("Ne++"))
     assert backend.check_updates() == []
     (xuvtop / "VERSION").write_text("11.0.3\n")
-    (report,) = backend.check_updates()
+    pinned, report = backend.check_updates()
+    assert pinned.title == "astrolinedata is tested with CHIANTI 11.0.2; the database in use is CHIANTI 11.0.3"
+    assert (pinned.local_version, pinned.remote_version) == ("11.0.3", "11.0.2")
+    assert "ald chianti install" in pinned.details and pinned.species == []
     assert report.species == ["20Ne_p2__ne_3"] and (report.local_version, report.remote_version) == ("11.0.2", "11.0.3")
     assert "download --force" in report.details
 
@@ -362,7 +482,7 @@ def test_config_chianti(tmp_path, monkeypatch):
     monkeypatch.delenv("XUVTOP", raising=False)
     cfg = Config()
     assert cfg.chianti_xuvtop is None and cfg.xuvtop() is None
-    assert cfg.chianti_e_max == 1e5 and cfg.chianti_temperatures[0] == 10.0 and cfg.chianti_temperatures[-1] == 3e4
+    assert cfg.chianti_e_max == 1.5e5 and cfg.chianti_temperatures[0] == 10.0 and cfg.chianti_temperatures[-1] == 3e4
     f = tmp_path / "c.toml"
     f.write_text('[chianti]\nxuvtop = "~/chianti"\ne_max = 2e4\ntemperatures = [10, 100, 1000]\n')
     cfg = load_config(f)
