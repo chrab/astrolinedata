@@ -32,6 +32,7 @@ Python 3.12 is required (PyExoCross supports only 3.12).
 
 ```bash
 pip install -e ".[all]"    # all extras: exomol (PyExoCross), fits (astropy), chianti (ChiantiPy)
+ald chianti install        # optional: the CHIANTI 11.0.2 database (607 MB), unless XUVTOP is set
 ```
 
 For development: `pixi install`, then `pixi run test`, `pixi run lint`, `pixi run docs`.

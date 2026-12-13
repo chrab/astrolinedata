@@ -6,6 +6,7 @@ requests raise :class:`DownloadError`.
 
 from __future__ import annotations
 
+import hashlib
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -188,6 +189,67 @@ def content_length(url: str, timeout: float = TIMEOUT) -> int | None:
         raise DownloadError(f"cannot fetch {url}: {exc}") from exc
     value = resp.headers.get("Content-Length")
     return int(value) if value and value.isdigit() else None
+
+
+def download_file(url: str, dest: Path, size: int | None = None, md5: str | None = None,
+                  timeout: float = TIMEOUT) -> Path:
+    """Download a (large) file in chunks and check its size and MD5 checksum.
+
+    The data are written to ``<dest>.part`` and renamed to ``dest`` only after all
+    checks passed; on any failure the ``.part`` file is deleted. The directory of
+    ``dest`` is created if necessary. There is no resume: a new call starts again.
+
+    Parameters
+    ----------
+    url : str
+        The URL.
+    dest : pathlib.Path
+        Target file; an existing file is replaced.
+    size : int or None, optional
+        Expected size [bytes]; None = not checked.
+    md5 : str or None, optional
+        Expected MD5 checksum (hex digest, lower case); None = not checked.
+    timeout : float, optional
+        Timeout of the connection and of each read [s]. Default: :data:`TIMEOUT`.
+
+    Returns
+    -------
+    pathlib.Path
+        ``dest``.
+
+    Raises
+    ------
+    DownloadError
+        If the request fails, the server returns an HTTP error status, or the size or
+        the checksum does not match.
+    """
+    dest = Path(dest)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    part = dest.with_name(dest.name + ".part")
+    digest = hashlib.md5(usedforsecurity=False)
+    received = 0
+    logger.info("downloading %s%s", url, f" ({size / 1e6:.0f} MB)" if size else "")
+    try:
+        with requests.get(url, stream=True, timeout=timeout, headers={"User-Agent": USER_AGENT}) as resp:
+            resp.raise_for_status()
+            with open(part, "wb") as fh:
+                for chunk in resp.iter_content(1 << 20):
+                    fh.write(chunk)
+                    digest.update(chunk)
+                    received += len(chunk)
+        if size is not None and received != size:
+            raise DownloadError(f"incomplete download of {url}: {received} of {size} bytes")
+        if md5 is not None and digest.hexdigest() != md5.lower():
+            raise DownloadError(f"wrong checksum of {url}: MD5 {digest.hexdigest()}, expected {md5}")
+    except requests.RequestException as exc:
+        part.unlink(missing_ok=True)
+        raise DownloadError(f"cannot fetch {url}: {exc}") from exc
+    except BaseException:
+        part.unlink(missing_ok=True)
+        raise
+    part.replace(dest)
+    logger.info("downloaded %s (%.0f MB)", dest, received / 1e6)
+    return dest
 
 
 def cached_text(url: str, path: Path, max_age_days: float, refresh: bool = False, fallback: bool = True) -> str:

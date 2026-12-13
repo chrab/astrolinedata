@@ -116,3 +116,12 @@ def test_cdms_download_and_convert(config):
     data = pylamda.read(meta_path.with_suffix(".dat"))
     assert data.collisions == [] and data.n_lines == meta["n_lines"] > 50
     assert ald.check_updates("cdms", config=config) == []
+
+
+@pytest.mark.large
+def test_chianti_install(config):
+    """CHIANTI: download the pinned database from Zenodo (about 600 MB), then read its catalogue."""
+    path = ald.install_chianti(config=config)
+    assert path == config.cache_dir / "chianti" / "database" / "11.0.2"
+    assert (path / "VERSION").read_text().strip() == "11.0.2"
+    assert {"ne_3", "fe_13", "o_1"} <= {e.dataset for e in ald.list_species("chianti", config=config)}

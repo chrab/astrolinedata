@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Feature: `ald chianti install [--force]` (`ald.install_chianti`) downloads the CHIANTI
+  database astrolinedata is tested with (11.0.2, 607 MB from Zenodo, MD5 checked) into
+  `<cache_dir>/chianti/database/11.0.2`. The CHIANTI backend uses it if neither
+  `[chianti] xuvtop` nor `XUVTOP` is set. `cache-clear chianti` deletes it.
+- Change: without a CHIANTI database, `search --db chianti` logs an INFO message that names
+  `ald chianti install`; a search of all databases no longer warns (before: a warning in
+  both cases). `list` and `download` give the same hint in the error.
+- Feature: `updates` reports when the CHIANTI database in use is not version 11.0.2.
+- Feature: `net.download_file` downloads large files in chunks and checks size and MD5.
 - Feature: BASECOL backend (`--db basecol`): `list` shows the collision sets of a molecule
   (`--all-versions` also old ones); `download` stores the original files of the
   recommended current sets (`--dataset 384,526` or `all` choose sets) and a record `.json`.

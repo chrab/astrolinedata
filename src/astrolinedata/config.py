@@ -36,7 +36,7 @@ Unknown sections or keys in a file are an error. Example file::
     pyexocross_cache = "parquet"  # PyExoCross cache mode: "parquet", "auto" or "none"
 
     [chianti]
-    xuvtop = ""           # CHIANTI database directory; "" = environment variable XUVTOP
+    xuvtop = ""           # CHIANTI database directory; "" = XUVTOP, else "chianti install"
     e_max = 100000.0      # highest level energy to keep [K]
     temperatures = [10.0, 100.0, 1000.0, 10000.0]   # rate-coefficient grid [K]
 
@@ -158,7 +158,10 @@ class Config:
         Default: ``"parquet"``.
     chianti_xuvtop : pathlib.Path or None
         Directory of the CHIANTI database (``[chianti] xuvtop``). Default: None, the
-        environment variable ``XUVTOP`` (:data:`ENV_XUVTOP`); see :meth:`xuvtop`.
+        environment variable ``XUVTOP`` (:data:`ENV_XUVTOP`); see :meth:`xuvtop`. If
+        neither is set, the CHIANTI backend uses the database installed by
+        ``astrolinedata chianti install``
+        (:meth:`~astrolinedata.backends.chianti.ChiantiBackend.xuvtop`).
     chianti_e_max : float
         Highest level energy E/k [K] kept when converting CHIANTI data
         (``[chianti] e_max``). Default: 1e5.
