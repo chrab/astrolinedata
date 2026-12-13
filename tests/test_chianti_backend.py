@@ -448,7 +448,7 @@ def test_numax_sets_level_limit(backend, fake_reader):
     assert meta["n_levels"] == 3  # level 5 (20000 cm-1) is above the limit now
     assert read_lamda(js.with_suffix(".dat")).source.endswith(f"levels up to E/k = {10000.0 * C2:g} K")
     assert js.name == "20Ne_p2__ne_3.json"  # no selection in the file name
-    assert backend.config.chianti_e_max == 1e5  # the configuration itself is unchanged
+    assert backend.config.chianti_e_max == 1.5e5  # the configuration itself is unchanged
     with pytest.raises(ValueError, match="only numax"):
         ald.download("Ne III", database="chianti", numin=100.0, config=backend.config)
     with pytest.raises(ValueError, match="intensity cutoff is not available for NLTE data"):
@@ -482,7 +482,7 @@ def test_config_chianti(tmp_path, monkeypatch):
     monkeypatch.delenv("XUVTOP", raising=False)
     cfg = Config()
     assert cfg.chianti_xuvtop is None and cfg.xuvtop() is None
-    assert cfg.chianti_e_max == 1e5 and cfg.chianti_temperatures[0] == 10.0 and cfg.chianti_temperatures[-1] == 3e4
+    assert cfg.chianti_e_max == 1.5e5 and cfg.chianti_temperatures[0] == 10.0 and cfg.chianti_temperatures[-1] == 3e4
     f = tmp_path / "c.toml"
     f.write_text('[chianti]\nxuvtop = "~/chianti"\ne_max = 2e4\ntemperatures = [10, 100, 1000]\n')
     cfg = load_config(f)

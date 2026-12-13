@@ -117,7 +117,8 @@ with the iso slug of the main isotope (``20Ne_p2``) and the CHIANTI name as data
 ``chianti/Ne_p2/20Ne_p2__ne_3.dat``. The ``[chianti]`` settings choose the content
 (:doc:`configuration`):
 
-- ``e_max`` [K]: only levels with E/k up to this value (default 10\ :sup:`5` K). The
+- ``e_max`` [K]: only levels with E/k up to this value (default 1.5 × 10\ :sup:`5` K,
+  about 104 000 cm\ :sup:`-1`). The
   levels are numbered 1..N in CHIANTI's order; the ``.json`` lists the CHIANTI number of
   each level (``chianti.chianti_levels``).
 

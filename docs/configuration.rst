@@ -44,7 +44,7 @@ Configuration file
 
    [chianti]
    xuvtop = ""        # CHIANTI database directory; "" = XUVTOP, else "chianti install"
-   e_max = 100000.0   # [K] highest level energy E/k to keep
+   e_max = 150000.0   # [K] highest level energy E/k to keep
    temperatures = [10.0, 20.0, 30.0, 50.0, 75.0, 100.0, 200.0, 300.0, 400.0, 500.0, 750.0,
                    1000.0, 1500.0, 2000.0, 3000.0, 4000.0, 5000.0, 7500.0, 10000.0,
                    15000.0, 20000.0, 25000.0, 30000.0]   # [K] rate-coefficient grid

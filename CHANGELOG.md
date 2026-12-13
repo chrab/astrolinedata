@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Change: the default of `[chianti] e_max` is 150 000 K (about 104 000 cm⁻¹; before:
+  100 000 K), so CHIANTI conversions keep more high levels. Set `e_max = 100000.0` for the
+  old limit.
 - Feature: `ald chianti install [--force]` (`ald.install_chianti`) downloads the CHIANTI
   database astrolinedata is tested with (11.0.2, 607 MB from Zenodo, MD5 checked) into
   `<cache_dir>/chianti/database/11.0.2`. The CHIANTI backend uses it if neither
