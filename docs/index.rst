@@ -111,10 +111,7 @@ Examples
    :caption: Reference
 
    api/index
-   design
-   design_nlte
-   design_basecol
-   design_extend
+   design_documents
    sources
 
 .. toctree::
