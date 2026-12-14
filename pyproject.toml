@@ -1,7 +1,7 @@
 [project]
 name = "astrolinedata"
 version = "0.2.2"
-description = "Download, cache and convert molecular line data (HITRAN, ExoMol) and NLTE data (LAMDA, EMAA, CHIANTI) for astrophysical codes"
+description = "Download, cache and convert atomic and molecular line data (HITRAN, ExoMol) and NLTE data (LAMDA, EMAA, CHIANTI, CDMS, BASECOL) for astrophysical codes"
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]

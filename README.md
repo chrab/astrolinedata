@@ -24,7 +24,8 @@ one or two common formats and keeps track of versions, updates and references. I
 `ald combine` builds a LAMDA file from CDMS levels and lines and BASECOL collision
 rates. The user runs this step and selects the sets; nothing is combined automatically.
 
-Fortran reader modules for all formats are included, e.g. for ProDiMo.
+Fortran reader modules for the line-list formats (`.par`/`.pf`/`.kv`, FITS) are included.
+NLTE codes such as RADEX and ProDiMo read LAMDA files directly.
 
 ## Installation
 

@@ -4,7 +4,9 @@
 ExoMol and writes them in one common format: line lists as HITRAN 160-character
 ``.par`` files, partition functions as two-column ``.pf`` files with a line-count
 header, and metadata as ``.json`` and ``.kv`` files. With ``output_format="fits"``
-everything of one isotopologue goes into one FITS file instead.
+everything of one isotopologue goes into one FITS file instead. NLTE data from LAMDA,
+EMAA, CHIANTI and CDMS is written as LAMDA/RADEX ``.dat`` files;
+:func:`~astrolinedata.api.combine` adds BASECOL collision rates to a CDMS file.
 
 The package namespace re-exports the high-level functions of
 :mod:`astrolinedata.api`, the configuration (:class:`~astrolinedata.config.Config`,

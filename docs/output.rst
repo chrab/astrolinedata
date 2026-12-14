@@ -4,8 +4,9 @@ Output files
 Directory layout
 ----------------
 
-This page describes the line-list output (HITRAN, ExoMol). NLTE data from LAMDA, EMAA
-and CHIANTI is written as LAMDA-format ``.dat`` files: see :doc:`nlte`.
+This page describes the line-list output (HITRAN, ExoMol). NLTE data from LAMDA, EMAA,
+CHIANTI and CDMS, and files made by ``combine``, is written as LAMDA-format ``.dat``
+files: see :doc:`nlte`.
 
 .. code-block:: text
 

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Docs: the index page covers all databases, the two output formats (with references)
+  and `combine`.
 - Feature: shell completion: `ald --print-completion bash|zsh|tcsh` prints a completion
   script for the sub-commands, options, database names and files (new dependency `shtab`).
   The bash scripts are installed to `<environment>/share/bash-completion/completions/`,
