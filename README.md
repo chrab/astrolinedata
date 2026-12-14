@@ -37,8 +37,10 @@ ald chianti install        # optional: the CHIANTI 11.0.2 database (607 MB), unl
 
 For development: `pixi install`, then `pixi run test`, `pixi run lint`, `pixi run docs`.
 
-Shell completion: works in bash after the installation (bash-completion 2.9 or newer).
-zsh: add `eval "$(ald --print-completion zsh)"` to `~/.zshrc`.
+Shell completion: works in bash after the installation (bash-completion 2.12 or newer),
+when the environment is active (`ald` on the `PATH`).
+zsh: add `eval "$(ald --print-completion zsh)"` to `~/.zshrc`. Older bash-completion and
+tcsh: see the installation page of the documentation.
 
 ## Quick start
 
