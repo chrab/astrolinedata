@@ -40,8 +40,8 @@ Databases
      - collision rates (original files)
      - input for ``combine``
 
-Line lists are in :doc:`output`, NLTE data (LAMDA, EMAA, CHIANTI, CDMS, BASECOL) in
-:doc:`nlte`.
+Line lists (HITRAN, ExoMol) are described in :doc:`lte`, NLTE data (LAMDA, EMAA, CHIANTI,
+CDMS, BASECOL) in :doc:`nlte`.
 
 Output formats
 --------------
@@ -102,7 +102,7 @@ Examples
    quickstart
    cli
    configuration
-   output
+   lte
    nlte
    fortran
 

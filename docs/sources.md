@@ -12,7 +12,7 @@ L. S. Rothman et al., "The HITRAN 2004 molecular spectroscopic database", JQSRT 
 (2005) 139–204, doi:[10.1016/j.jqsrt.2004.10.008](https://doi.org/10.1016/j.jqsrt.2004.10.008).
 Local: `refs/hitran_rothman_2005.pdf` (PDF page n = journal page 138 + n).
 Used for: the `.par` record (`formats/par.py` `PAR_FIELDS`, Fortran readers,
-`docs/output.rst`).
+`docs/lte.rst`).
 
 Table 1 (p. 142), columns 1-based:
 

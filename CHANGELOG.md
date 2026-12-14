@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Docs: the user guide has "LTE data" (HITRAN, ExoMol, output files) and "NLTE data"
+  (one page per database, combine); new section on the ExoMol → HITRAN conversion.
 - Docs: the index page covers all databases, the two output formats (with references)
   and `combine`.
 - Feature: shell completion: `ald --print-completion bash|zsh|tcsh` prints a completion

@@ -1,12 +1,101 @@
+LTE data (line lists)
+=====================
+
+Line lists and partition functions are for codes that compute level populations in LTE
+and their own spectra from ν, A, g′, g″, E″ and Q(T). ``astrolinedata`` downloads them
+from two databases:
+
+* **HITRAN** (https://hitran.org, database ``hitran``): the native HITRAN line lists and
+  TIPS partition functions (:doc:`hitran`).
+* **ExoMol** (https://www.exomol.com, database ``exomol``): line lists for hot
+  atmospheres, converted to the HITRAN format with PyExoCross (:doc:`exomol`).
+
+**Output format.** The line list of one isotopologue is written in the HITRAN
+160-character ``.par`` format (`Rothman et al. 2005
+<https://doi.org/10.1016/j.jqsrt.2004.10.008>`_), the partition function Q(T) as a
+``.pf`` text file, both from the same source, plus the metadata files ``.json`` and
+``.kv``. As an alternative, everything of one isotopologue goes into one FITS file
+(full or reduced). Details: `Output files`_ below.
+
+.. toctree::
+   :maxdepth: 1
+
+   HITRAN <hitran>
+   ExoMol <exomol>
+
+Conventions
+-----------
+
+``.par`` and ``.pf`` of one isotopologue always come from the same source, so the
+statistical weights and Q(T) use the same nuclear-spin convention.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 18 41 41
+
+   * -
+     - HITRAN
+     - ExoMol
+   * - line list
+     - native HITRAN records, unchanged
+     - converted by PyExoCross, unchanged
+   * - intensity S
+     - includes the natural abundance
+     - per molecule of the isotopologue
+   * - M/I ids
+     - HITRAN ids
+     - dummy ``99`` / ``1``
+   * - quanta fields
+     - HITRAN layout per molecule class
+     - states-file labels, e.g. ``X2SIGMA+  8`` / ``20.5  0.5-f`` (layout in the
+       ``.json``, ``line_list.quanta``)
+   * - Q(T)
+     - HAPI TIPS_2025 (or q file), grid cut at the TIPS T\ :sub:`max`
+     - PyExoCross, 5–10000 K
+
+The metadata records which intensity convention applies (``abundance_scaled``).
+Missing broadening values are blank fields in the ``.par`` file and NaN in the FITS
+file and in :func:`~astrolinedata.formats.par.read_par`.
+
+Wavenumber ranges and intensity cutoff
+--------------------------------------
+
+With ``--numin``/``--numax`` (Python: ``numin=``, ``numax=``) only the lines in that
+wavenumber range [cm\ :sup:`-1`] are converted:
+
+- ExoMol datasets split into wavenumber segments (``…__00000-01000.trans.bz2``) are
+  downloaded only for the segments that overlap the range; PyExoCross cuts the lines.
+- HITRAN downloads the whole (small) line list into the cache and selects the range.
+- The files get the range in their name, e.g. ``12C-1H3__AYYJ__0-2000.par`` (an open
+  upper limit is written ``inf``), so a selection never replaces the full line list.
+  The ``.json`` records it as ``nu_range`` (null for the full line list); the actual
+  wavelength range of the lines in the file is always given as ``wl_min``/``wl_max``
+  [µm] (also in the ``.kv`` file and as ``WLMIN``/``WLMAX`` in the FITS header).
+
+With ``--smin`` (``smin=``) only lines with an intensity S >= ``smin``
+[cm\ :sup:`-1`/(molecule cm\ :sup:`-2`)] at 296 K are converted. S is compared as the
+line list gives it: HITRAN intensities include the natural abundance, ExoMol
+intensities do not.
+
+- ExoMol: PyExoCross computes S at 296 K and drops the weaker lines while converting.
+  The output is small, but the download and the reading of the states and transition
+  files need about the same time and memory as without a cutoff (CH\ :sub:`3` AYYJ
+  0–200 cm\ :sup:`-1`: 16 min, 9 GB peak, 1420 instead of 5.4 million lines).
+- HITRAN: the lines are selected from the cached full list.
+- The files get ``__Smin<smin>`` in their name, e.g.
+  ``12C-1H3__AYYJ__0-200__Smin1e-28.par``; the ``.json`` records ``smin``.
+
+A cutoff at 296 K drops lines that are weak at room temperature but strong in hot gas
+(lines from highly excited states). For CH\ :sub:`3` AYYJ in 0–200 cm\ :sup:`-1`,
+1420 lines have S(296 K) >= 9.9e-29 (HITRAN's CH\ :sub:`3` cutoff of 1e-28 times the
+abundance; HITRAN has 1140 lines there), but at 1500 K about 100 000 lines carry 99 % of the intensity.
+Choose the cutoff with the temperatures of your model in mind.
+
 Output files
-============
+------------
 
 Directory layout
-----------------
-
-This page describes the line-list output (HITRAN, ExoMol). NLTE data from LAMDA, EMAA,
-CHIANTI and CDMS, and files made by ``combine``, is written as LAMDA-format ``.dat``
-files: see :doc:`nlte`.
+~~~~~~~~~~~~~~~~
 
 .. code-block:: text
 
@@ -47,42 +136,10 @@ after a ``.par`` download adds the ``.fits`` file and keeps the ``.par``, ``.pf`
 directory always matches the ``files`` list in the ``.json``. To keep only the FITS file,
 use ``astrolinedata to-fits --remove-par``.
 
-Conventions
------------
-
-``.par`` and ``.pf`` of one isotopologue always come from the same source, so the
-statistical weights and Q(T) use the same nuclear-spin convention.
-
-.. list-table::
-   :header-rows: 1
-   :widths: 18 41 41
-
-   * -
-     - HITRAN
-     - ExoMol
-   * - line list
-     - native HITRAN records, unchanged
-     - converted by PyExoCross, unchanged
-   * - intensity S
-     - includes the natural abundance
-     - per molecule of the isotopologue
-   * - M/I ids
-     - HITRAN ids
-     - dummy ``99`` / ``1``
-   * - quanta fields
-     - HITRAN layout per molecule class
-     - states-file labels, e.g. ``X2SIGMA+  8`` / ``20.5  0.5-f`` (layout in the
-       ``.json``, ``line_list.quanta``)
-   * - Q(T)
-     - HAPI TIPS_2025 (or q file), grid cut at the TIPS T\ :sub:`max`
-     - PyExoCross, 5–10000 K
-
-The metadata records which intensity convention applies (``abundance_scaled``).
-Missing broadening values are blank fields in the ``.par`` file and NaN in the FITS
-file and in :func:`~astrolinedata.formats.par.read_par`.
+.. _par-format:
 
 ``.par``: line list
--------------------
+~~~~~~~~~~~~~~~~~~~
 
 The HITRAN 160-character format (one line per transition, sorted as delivered by the
 source):
@@ -185,7 +242,7 @@ Notes on the fields (details and sources in :doc:`sources`):
   (``abundance_scaled`` in the metadata).
 
 ``.pf``: partition function
----------------------------
+~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 The first line holds the number of data lines, then one ``T [K]  Q(T)`` pair per line,
 with increasing T, for example:
@@ -202,7 +259,7 @@ with increasing T, for example:
 (here ²⁹Si¹⁶O from ExoMol EBJT; the number format is that of the source).
 
 ``.kv`` and ``.json``: metadata
--------------------------------
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 The ``.json`` file holds the full metadata: database, dataset and version, download
 date and source URLs, species identifiers, mass, abundance, g\ :sub:`i`, the
@@ -217,7 +274,7 @@ The ``.kv`` file repeats the values a Fortran code needs as ``key = value`` line
 ``wl_max`` [µm], ``pf_tmin``, ``pf_tmax``.
 
 ``.fits``: one file per isotopologue
-------------------------------------
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 One uncompressed FITS file with the same layout for all databases (full specification
 in the section *FITS format* of :doc:`design`):
@@ -251,7 +308,7 @@ the same arrays as :func:`~astrolinedata.formats.par.read_par`, and
 FITS file is about half the size of the ``.par`` file.
 
 Reduced FITS file
------------------
+~~~~~~~~~~~~~~~~~
 
 ``<name>.red.fits`` (format ``fits-reduced``, or ``astrolinedata to-fits --reduced``) has
 the same HDUs as the full FITS file, but ``LINES`` has only the columns that ProDiMo uses:
@@ -281,7 +338,7 @@ reverse of ``to-fits``: it writes the ``.par``, ``.pf``, ``.kv`` and ``.json`` f
 again, next to the FITS file or into ``--outdir``.
 
 References
-----------
+~~~~~~~~~~
 
 Every ``.json`` file lists what to cite (HITRAN2024, TIPS_2025, HAPI; ExoMol 2024, the
 line-list DOI, PyExoCross). ``astrolinedata refs FILE`` /
