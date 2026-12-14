@@ -5,7 +5,8 @@
 #    source ~/.local/share/bash_completion/astrolinedata
 # See also: https://github.com/scop/bash-completion/blob/main/doc/configuration.md
 
-_shtab_astrolinedata_subparsers=(list search download datasets local updates refs compare add-partner combine cache-clear to-fits from-fits check-fits fortran config)
+_shtab_astrolinedata_chianti_subparsers=(install)
+_shtab_astrolinedata_subparsers=(list search download datasets local updates refs compare add-partner combine cache-clear chianti to-fits from-fits check-fits fortran config)
 
 _shtab_astrolinedata_list_option_strings=(-h --help --molecules --refresh --all-versions)
 _shtab_astrolinedata_search_option_strings=(-h --help --db)
@@ -18,6 +19,8 @@ _shtab_astrolinedata_compare_option_strings=(-h --help --rtol --atol --match --m
 _shtab_astrolinedata_add_partner_option_strings=(-h --help -o --output --match --atol --replace)
 _shtab_astrolinedata_combine_option_strings=(-h --help --split --numax --all-levels --allow-unit-dipole --cdms-quanta -o --output --force)
 _shtab_astrolinedata_cache_clear_option_strings=(-h --help -y --yes)
+_shtab_astrolinedata_chianti_install_option_strings=(-h --help --force)
+_shtab_astrolinedata_chianti_option_strings=(-h --help)
 _shtab_astrolinedata_to_fits_option_strings=(-h --help --remove-par --check --reduced)
 _shtab_astrolinedata_from_fits_option_strings=(-h --help --outdir --overwrite)
 _shtab_astrolinedata_check_fits_option_strings=(-h --help --par --pf)
@@ -57,7 +60,8 @@ _shtab_astrolinedata_compare___match_choices=(auto quanta energy index)
 _shtab_astrolinedata_add_partner___match_choices=(auto quanta energy index)
 _shtab_astrolinedata_combine___split_choices=(statistical)
 _shtab_astrolinedata_cache_clear_pos_0_choices=(hitran exomol lamda emaa chianti cdms basecol all)
-_shtab_astrolinedata_pos_0_choices=(list search download datasets local updates refs compare add-partner combine cache-clear to-fits from-fits check-fits fortran config)
+_shtab_astrolinedata_chianti_pos_0_choices=(install)
+_shtab_astrolinedata_pos_0_choices=(list search download datasets local updates refs compare add-partner combine cache-clear chianti to-fits from-fits check-fits fortran config)
 _shtab_astrolinedata___print_completion_choices=(bash zsh tcsh fish powershell)
 
 _shtab_astrolinedata_list__h_nargs=0
@@ -98,6 +102,12 @@ _shtab_astrolinedata_cache_clear__h_nargs=0
 _shtab_astrolinedata_cache_clear___help_nargs=0
 _shtab_astrolinedata_cache_clear__y_nargs=0
 _shtab_astrolinedata_cache_clear___yes_nargs=0
+_shtab_astrolinedata_chianti_install__h_nargs=0
+_shtab_astrolinedata_chianti_install___help_nargs=0
+_shtab_astrolinedata_chianti_install___force_nargs=0
+_shtab_astrolinedata_chianti_pos_0_nargs=A...
+_shtab_astrolinedata_chianti__h_nargs=0
+_shtab_astrolinedata_chianti___help_nargs=0
 _shtab_astrolinedata_to_fits_pos_0_nargs=+
 _shtab_astrolinedata_to_fits__h_nargs=0
 _shtab_astrolinedata_to_fits___help_nargs=0
