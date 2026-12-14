@@ -80,9 +80,8 @@ Command line
 
 All options are listed in :doc:`cli`. Add ``-v`` to see debug messages and the output
 of HAPI, PyExoCross and wget (otherwise it goes to log files in
-``<cache>/<database>/logs/``). During an ExoMol conversion, a status line on the
-terminal shows the elapsed time and the current PyExoCross step, e.g.
-``1:12  transitions: combining 40%``.
+``<cache>/<database>/logs/``). An ExoMol conversion shows a status line
+(:doc:`exomol`).
 
 Database and dataset
 --------------------
@@ -105,54 +104,18 @@ species is given:
    * - molecule only
      - HITRAN if it has the molecule, otherwise ExoMol
 
-The chosen database is printed. For ExoMol the recommended dataset is used by default.
-If an isotopologue has no recommended dataset, the only available one is used; if there
-are several, the command stops and lists them so you can pick one with ``--dataset``.
-The dataset list comes from the ExoMol API (the same one PyExoCross uses) and is cached
-for 7 days.
+The chosen database is printed. For ExoMol the recommended dataset is used by default
+(:doc:`exomol`).
 
 Large datasets, wavenumber ranges and intensity cutoff
 ------------------------------------------------------
 
-Some ExoMol datasets are huge: CH\ :sub:`3` AYYJ has 2 billion transitions in 10 files
-(18 GB to download, about 330 GB as ``.par``). Before downloading, the number of
-transitions is checked; above ``[exomol] max_transitions`` (default 1 million) the
-download stops and shows the size (``--allow-large`` overrides it). The limit counts the
-transitions that have to be read: with a wavenumber range, those of the transition files
-that overlap it. Converting a few million transitions already takes minutes and several
-GB of memory (CH\ :sub:`3` AYYJ, 0–200 cm\ :sup:`-1` from a file with 32 million
-transitions: 16 min, 9 GB).
+Large ExoMol datasets are refused before the download unless you give
+``--allow-large`` (:doc:`exomol`). ``--numin``/``--numax`` select a wavenumber range and
+``--smin`` an intensity cutoff at 296 K, for HITRAN and ExoMol (:doc:`lte`).
 
-With ``--numin``/``--numax`` (Python: ``numin=``, ``numax=``) only the lines in that
-wavenumber range [cm\ :sup:`-1`] are converted:
-
-- ExoMol datasets split into wavenumber segments (``…__00000-01000.trans.bz2``) are
-  downloaded only for the segments that overlap the range; PyExoCross cuts the lines.
-- HITRAN downloads the whole (small) line list into the cache and selects the range.
-- The files get the range in their name, e.g. ``12C-1H3__AYYJ__0-2000.par`` (an open
-  upper limit is written ``inf``), so a selection never replaces the full line list.
-  The ``.json`` records it as ``nu_range`` (null for the full line list); the actual
-  wavelength range of the lines in the file is always given as ``wl_min``/``wl_max``
-  [µm] (also in the ``.kv`` file and as ``WLMIN``/``WLMAX`` in the FITS header).
-
-With ``--smin`` (``smin=``) only lines with an intensity S >= ``smin``
-[cm\ :sup:`-1`/(molecule cm\ :sup:`-2`)] at 296 K are converted. S is compared as the
-line list gives it: HITRAN intensities include the natural abundance, ExoMol
-intensities do not.
-
-- ExoMol: PyExoCross computes S at 296 K and drops the weaker lines while converting.
-  The output is small, but the download and the reading of the states and transition
-  files need about the same time and memory as without a cutoff (CH\ :sub:`3` AYYJ
-  0–200 cm\ :sup:`-1`: 16 min, 9 GB peak, 1420 instead of 5.4 million lines).
-- HITRAN: the lines are selected from the cached full list.
-- The files get ``__Smin<smin>`` in their name, e.g.
-  ``12C-1H3__AYYJ__0-200__Smin1e-28.par``; the ``.json`` records ``smin``.
-
-A cutoff at 296 K drops lines that are weak at room temperature but strong in hot gas
-(lines from highly excited states). For CH\ :sub:`3` AYYJ in 0–200 cm\ :sup:`-1`,
-1420 lines have S(296 K) >= 9.9e-29 (HITRAN's CH\ :sub:`3` cutoff of 1e-28 times the
-abundance; HITRAN has 1140 lines there), but at 1500 K about 100 000 lines carry 99 % of the intensity.
-Choose the cutoff with the temperatures of your model in mind.
+Species names
+-------------
 
 Isotopologues are named in ExoMol style for all databases: ``1H2-16O``, ``12C-16O2``,
 ``14N-16O_p`` (the "iso slug").

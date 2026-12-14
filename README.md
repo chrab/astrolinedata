@@ -24,7 +24,8 @@ one or two common formats and keeps track of versions, updates and references. I
 `ald combine` builds a LAMDA file from CDMS levels and lines and BASECOL collision
 rates. The user runs this step and selects the sets; nothing is combined automatically.
 
-Fortran reader modules for all formats are included, e.g. for ProDiMo.
+Fortran reader modules for the line-list formats (`.par`/`.pf`/`.kv`, FITS) are included.
+NLTE codes such as RADEX and ProDiMo read LAMDA files directly.
 
 ## Installation
 
@@ -36,6 +37,11 @@ ald chianti install        # optional: the CHIANTI 11.0.2 database (607 MB), unl
 ```
 
 For development: `pixi install`, then `pixi run test`, `pixi run lint`, `pixi run docs`.
+
+Shell completion: works in bash after the installation (bash-completion 2.12 or newer),
+when the environment is active (`ald` on the `PATH`).
+zsh: add `eval "$(ald --print-completion zsh)"` to `~/.zshrc`. Older bash-completion and
+tcsh: see the installation page of the documentation.
 
 ## Quick start
 

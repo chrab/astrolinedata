@@ -33,7 +33,8 @@ The CLI is a thin layer over :mod:`astrolinedata.api`. Sub-commands:
     Show the effective configuration or write a default config file.
 
 Global options: ``-c FILE`` reads an additional config file, ``-v`` shows debug
-messages and third-party output. The exit status is 0 on success, 1 on errors,
+messages and third-party output. ``--print-completion bash|zsh|tcsh`` prints a shell
+completion script (:func:`add_completion`). The exit status is 0 on success, 1 on errors,
 when nothing was found or when the user aborted, 2 for invalid arguments or an
 unreadable configuration, and 130 on keyboard interrupt. ``compare`` exits as
 ``diff(1)`` does: 0 if the data agree, 1 if they differ, 2 if a file cannot be read.
@@ -44,6 +45,8 @@ from __future__ import annotations
 import argparse
 import sys
 from pathlib import Path
+
+import shtab
 
 from . import api
 from ._version import __version__
@@ -474,6 +477,37 @@ def prog_name(argv0: str | None = None) -> str:
     return name if name in PROG_NAMES else PROG_NAMES[0]
 
 
+#: Destinations of ``Path`` arguments that name a directory (completed as directories).
+DIRECTORY_ARGS = frozenset({"directory", "outdir"})
+
+
+def add_completion(parser: argparse.ArgumentParser) -> None:
+    """Add shell completion to the parser (option ``--print-completion``, via shtab).
+
+    ``ald --print-completion bash`` prints a bash completion script for the
+    sub-commands, options and choices (e.g. the database names). Arguments of type
+    :class:`~pathlib.Path` and ``--config`` complete file names, those in
+    :data:`DIRECTORY_ARGS` directory names. The script is static: it does not run
+    Python when the user presses Tab.
+
+    Parameters
+    ----------
+    parser : argparse.ArgumentParser
+        The complete parser of :func:`build_parser` (with all sub-commands).
+    """
+
+    def mark(p: argparse.ArgumentParser) -> None:
+        for action in p._actions:
+            if isinstance(action, argparse._SubParsersAction):
+                for sub in dict.fromkeys(action.choices.values()):
+                    mark(sub)
+            elif action.type is Path or action.dest == "config":
+                action.complete = shtab.DIRECTORY if action.dest in DIRECTORY_ARGS else shtab.FILE  # type: ignore[attr-defined]
+
+    mark(parser)
+    shtab.add_argument_to(parser, ["--print-completion"], help="print a shell completion script (bash, zsh, tcsh)")
+
+
 def build_parser(prog: str = "astrolinedata") -> argparse.ArgumentParser:
     """Build the argument parser of the ``astrolinedata`` (or ``ald``) command.
 
@@ -716,6 +750,7 @@ def build_parser(prog: str = "astrolinedata") -> argparse.ArgumentParser:
         help=f"write a default config file to {USER_CONFIG_PATH} (an existing file is kept)",
     )
     s.set_defaults(func=cmd_config)
+    add_completion(p)
     return p
 
 

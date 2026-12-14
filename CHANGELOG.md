@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Docs: the user guide has "LTE data" (HITRAN, ExoMol, output files) and "NLTE data"
+  (one page per database, combine); new section on the ExoMol → HITRAN conversion.
+- Docs: the index page covers all databases, the two output formats (with references)
+  and `combine`.
+- Feature: shell completion: `ald --print-completion bash|zsh|tcsh` prints a completion
+  script for the sub-commands, options, database names and files (new dependency `shtab`).
+  The bash scripts are installed to `<environment>/share/bash-completion/completions/`,
+  where bash-completion 2.12 or newer finds them without setup.
 - Change: the default of `[chianti] e_max` is 150 000 K (about 104 000 cm⁻¹; before:
   100 000 K), so CHIANTI conversions keep more high levels. Set `e_max = 100000.0` for the
   old limit.

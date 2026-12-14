@@ -61,3 +61,58 @@ def test_console_scripts():
     scripts = pyproject["project"]["scripts"]
     assert set(scripts) == set(PROG_NAMES)
     assert set(scripts.values()) == {"astrolinedata.cli:main"}
+
+
+@pytest.mark.parametrize("shell, marker", [("bash", "complete -o"), ("zsh", "#compdef")])
+def test_print_completion(monkeypatch, capsys, shell, marker):
+    """``--print-completion SHELL`` prints a completion script for the called name and exits 0."""
+    monkeypatch.setattr("sys.argv", ["/env/bin/ald", "--print-completion", shell])
+    with pytest.raises(SystemExit) as exc:
+        main(["--print-completion", shell])
+    assert exc.value.code == 0
+    script = capsys.readouterr().out
+    assert marker in script
+    # the script completes the name the command was called with
+    assert ("complete -o bashdefault -F _shtab_ald ald" in script) if shell == "bash" else script.startswith("#compdef ald")
+    for command in ("download", "list", "combine", "refs", "compare"):
+        assert command in script
+    assert "basecol" in script  # the database choices of "list"
+
+
+def test_completion_marks_paths():
+    """Path arguments complete file names, directory arguments directory names."""
+    import shtab
+
+    def actions(parser):
+        for action in parser._actions:
+            yield parser, action
+            for sub in getattr(action, "choices", None) or {}:
+                if isinstance(action.choices, dict):
+                    yield from actions(action.choices[sub])
+
+    found = {(p.prog.split()[-1], a.dest): getattr(a, "complete", None) for p, a in actions(build_parser("ald"))}
+    assert found[("combine", "cdms")] == shtab.FILE
+    assert found[("compare", "a")] == shtab.FILE
+    assert found[("refs", "output")] == shtab.FILE
+    assert found[("fortran", "directory")] == shtab.DIRECTORY
+    assert found[("ald", "config")] == shtab.FILE
+
+
+@pytest.mark.parametrize("name", PROG_NAMES)
+def test_stored_bash_completion_is_current(monkeypatch, capsys, name):
+    """The bash scripts in ``completions/bash`` (installed with the package) match the CLI.
+
+    If this fails, write them again: ``pixi run completions``.
+    """
+    stored = Path(__file__).parents[1] / "completions" / "bash" / name
+    monkeypatch.setattr("sys.argv", [f"/env/bin/{name}", "--print-completion", "bash"])
+    with pytest.raises(SystemExit):
+        main(["--print-completion", "bash"])
+    assert stored.read_text(encoding="utf-8") == capsys.readouterr().out, "run: pixi run completions"
+
+
+def test_bash_completion_is_installed_with_the_package():
+    """pyproject.toml installs the bash scripts to share/bash-completion/completions."""
+    shared = tomllib.loads((Path(__file__).parents[1] / "pyproject.toml").read_text())["tool"]["hatch"]["build"][
+        "targets"]["wheel"]["shared-data"]
+    assert shared == {f"completions/bash/{n}": f"share/bash-completion/completions/{n}" for n in PROG_NAMES}
