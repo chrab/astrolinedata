@@ -530,8 +530,15 @@ CHIANTI.
   without ChiantiPy):
   - levels: observed energy, else theoretical (no gaps in the numbering; the old script
     dropped unobserved levels without renumbering, which gave invalid files);
-    `e_max` [K] cut, kept levels renumbered in CHIANTI order; CHIANTI numbers in the
-    `.json`; quanta = `<configuration>_<2S+1><L><J>`;
+    `e_max` [K] cut; CHIANTI numbers in the `.json`; quanta = `<configuration>_<2S+1><L><J>`;
+  - level order: **decided 2026-12-13**, the kept levels are sorted by energy with
+    `pylamda.fix(data, sort_levels=True, missing_columns=False)` (fix L01, stable sort, only a
+    renumbering) after the transitions are oriented. Before, they kept CHIANTI's order,
+    which follows the theoretical energies (Mg II 3d ²D5/2 below ²D3/2 observed; Fe II: 84
+    of 142 levels move). The LAMDA format lists levels by increasing energy, and ProDiMo
+    refuses rows with up < low. The level numbers in `chianti_levels`, `theoretical_levels`
+    and `swapped` are renumbered with the same stable sort; `levels_moved` counts the
+    moved levels, and pylamda's note (`! pylamda <version> fix: L01 …`) is the last note;
   - lines between kept levels, two-photon entries (wvl 0) dropped; ν from |wvl|;
   - e and H⁺ de-excitation rates at `[chianti] temperatures`; temperatures with a
     negative rate (among the written transitions) are left out; a partner without any

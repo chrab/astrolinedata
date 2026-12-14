@@ -30,6 +30,7 @@ from astrolinedata.backends.chianti import (
 )
 from astrolinedata.config import Config, load_config
 from pylamda import read as read_lamda
+from pylamda import verify as verify_lamda
 from pylamda import write as write_lamda
 from astrolinedata.metadata import read_kv
 
@@ -128,7 +129,7 @@ def _ion(**changes) -> ChiantiIon:
 
     CHIANTI levels: 1, 2 observed; 3 above e_max; 4 without observed energy (theoretical
     50 cm-1, below level 2, so CHIANTI's 2 -> 4 must be turned around); 5 observed.
-    Written levels: 1, 2, 4, 5.
+    Written levels, sorted by energy: CHIANTI 1, 4, 2, 5.
     """
     temps = np.array([10.0, 100.0, 1e4, 2e4])
     e = ChiantiRates("e", np.array([1, 1, 2, 1]), np.array([2, 3, 4, 5]), np.array([
@@ -156,37 +157,42 @@ def _ion(**changes) -> ChiantiIon:
 def test_chianti_to_lamda(tmp_path):
     data, info = chianti_to_lamda(_ion(), e_max=50000.0)
     assert data.molecule == "Ne++" and data.mass == 20.180
-    np.testing.assert_array_equal(data.level_energy, [0.0, 100.0, 50.0, 20000.0])  # theoretical for level 4
-    np.testing.assert_array_equal(data.level_g, [5, 3, 1, 5])
-    assert data.level_quanta == ["2p4_3P2", "2p4_3P1", "2p4_3P0", "2p4_1D2"]
-    assert info["chianti_levels"] == [1, 2, 4, 5] and info["theoretical_levels"] == [3]
-    assert info["n_levels_chianti"] == 5
+    # sorted by energy: CHIANTI's level 4 (theoretical 50 cm-1) comes before level 2 (100 cm-1)
+    np.testing.assert_array_equal(data.level_energy, [0.0, 50.0, 100.0, 20000.0])
+    np.testing.assert_array_equal(data.level_g, [5, 1, 3, 5])
+    assert data.level_quanta == ["2p4_3P2", "2p4_3P0", "2p4_3P1", "2p4_1D2"]
+    assert info["chianti_levels"] == [1, 4, 2, 5] and info["theoretical_levels"] == [2]
+    assert info["n_levels_chianti"] == 5 and info["levels_moved"] == 2
     # lines: 1-3 (level 3 not written) and the two-photon entry (wvl 0) are dropped;
-    # CHIANTI's 2 -> 4 has E(4) < E(2): turned around to 2 -> 3 (written numbers), A * g4/g2
-    assert list(zip(data.line_up, data.line_low)) == [(2, 1), (2, 3), (4, 1)]
+    # CHIANTI's 2 -> 4 has E(4) < E(2): turned around to 3 -> 2 (written numbers), A * g4/g2
+    assert list(zip(data.line_up, data.line_low)) == [(3, 1), (3, 2), (4, 1)]
+    assert all(data.line_up > data.line_low)
     np.testing.assert_array_equal(data.line_a, [1e-3, 6.6667e-05, 0.5])  # computed A: 5 digits
     np.testing.assert_allclose(data.line_freq, C_ANGSTROM_GHZ / np.array([1e6, 2e6, 5000.0]), rtol=1e-9)
     np.testing.assert_array_equal(data.line_eup, [143.87769, 143.87769, 28775.538])  # 8 digits
     assert all(data.level_energy[data.line_up - 1] > data.level_energy[data.line_low - 1])
     assert info["two_photon_dropped"] == 1
-    swap = {"up": 2, "low": 3, "chianti_lvl1": 2, "chianti_lvl2": 4, "factor": 1 / 3}
+    swap = {"up": 3, "low": 2, "chianti_lvl1": 2, "chianti_lvl2": 4, "factor": 1 / 3}
     assert info["swapped"] == {"lines": [swap], "e": [swap]}
     # electrons: three transitions between written levels, 2e4 K left out
     (e,) = data.collisions
     assert (e.partner, e.partner_id) == ("e", 4)
     np.testing.assert_array_equal(e.temperatures, [10.0, 100.0, 1e4])
-    assert list(zip(e.up, e.low)) == [(2, 1), (2, 3), (4, 1)]
+    assert list(zip(e.up, e.low)) == [(3, 1), (3, 2), (4, 1)]
+    assert all(e.up > e.low)
     # C Y/(g4 sqrt T) -> C Y/(g2 sqrt T), 5 significant digits
     np.testing.assert_array_equal(e.rates[1], [6.6667e-10, 1e-9, 1.3333e-09])
     assert all(data.level_energy[e.up - 1] > data.level_energy[e.low - 1])
     assert info["dropped_temperatures"] == {"e": [2e4]}
     # protons: usable only at T >= 1e4 K -> dropped
     assert info["dropped_partners"] == [{"name": "H+", "reason": "fits usable only at T >= 10000 K"}]
-    assert data.notes[0] == "! Levels with CHIANTI's theoretical energy (no observed value): 3"
+    assert data.notes[0] == "! Levels with CHIANTI's theoretical energy (no observed value): 2"
     assert data.notes[1].startswith("! Transitions turned around (lines 1, e 1): CHIANTI's upper level")
-    # the result is a valid LAMDA file
+    assert data.notes[2].endswith("fix: L01 levels sorted by energy (2 moved), transitions renumbered")
+    # the result is a valid LAMDA file without level-order or inverted-row issues
     write_lamda(data, tmp_path / "x.dat")
     back = read_lamda(tmp_path / "x.dat")
+    assert not {"L01", "C08"} & {i.code for i in verify_lamda(back)}
     assert back.partners == ["e"] and back.n_levels == 4 and back.level_reference == "CHIANTI 11.0.2: levels"
     assert back.line_reference == "CHIANTI 11.0.2: A values"  # on the NLIN line
     np.testing.assert_array_equal(back.collisions[0].rates, e.rates)
@@ -426,8 +432,9 @@ def test_convert(backend, fake_reader, xuvtop):
     assert [r["key"] for r in meta["references"]] == ["Dere1997", "Dufresne2024"]
     c = meta["chianti"]
     assert (c["ion"], c["spectroscopic"], c["version"], c["e_max"]) == ("ne_3", "Ne III", "11.0.2", 50000.0)
-    assert c["theoretical_levels"] == [3] and c["dropped_partners"][0]["name"] == "H+"
-    assert c["swapped"]["e"] == [{"up": 2, "low": 3, "chianti_lvl1": 2, "chianti_lvl2": 4, "factor": 1 / 3}]
+    assert c["theoretical_levels"] == [2] and c["dropped_partners"][0]["name"] == "H+"
+    assert c["chianti_levels"] == [1, 4, 2, 5] and c["levels_moved"] == 2
+    assert c["swapped"]["e"] == [{"up": 3, "low": 2, "chianti_lvl1": 2, "chianti_lvl2": 4, "factor": 1 / 3}]
     assert [p["name"] for p in meta["collision_partners"]] == ["e"]
     kv = read_kv(js.with_suffix(".kv"))
     assert kv["database"] == "chianti" and kv["partners"] == "e"

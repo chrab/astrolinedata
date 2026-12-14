@@ -27,8 +27,11 @@ Conversion rules (:func:`chianti_to_lamda`; design: ``docs/design_nlte.md``):
 
 * **Levels**: the observed energy, or CHIANTI's theoretical energy where there is no
   observed one (``ecm = -1``), as CHIANTI does for its own wavelengths. Levels above
-  ``[chianti] e_max`` (E/k [K]) are left out, the others are numbered 1..N in CHIANTI's
-  order. The quanta column is CHIANTI's label, ``<configuration>_<2S+1><L><J>``.
+  ``[chianti] e_max`` (E/k [K]) are left out. The others are sorted by energy and
+  numbered 1..N (pylamda's fix L01, a stable sort; CHIANTI's own order can differ where
+  observed energies are inverted), so every transition has up > low. The CHIANTI
+  number of each written level is in the metadata (``chianti.chianti_levels``). The
+  quanta column is CHIANTI's label, ``<configuration>_<2S+1><L><J>``.
 * **Lines**: all ``.wgfa`` entries between kept levels, except two-photon continua
   (wavelength 0). Frequency from CHIANTI's (vacuum) wavelength, E_up from the level
   energy.
@@ -50,8 +53,8 @@ Conversion rules (:func:`chianti_to_lamda`; design: ``docs/design_nlte.md``):
   from ChiantiPy) and the A value are multiplied by ``g(lvl2) / g(lvl1)``. For the
   rates this is exact (the effective collision strength Y is symmetric), for A it
   assumes that CHIANTI's line strength holds for the observed direction. Each turned
-  transition is listed in the metadata (``chianti.swapped``) and counted in a note in
-  the file.
+  transition is listed in the metadata (``chianti.swapped``, with the written level
+  numbers) and counted in a note in the file.
 * **Digits**: the computed values are rounded to a sensible number of significant
   digits (:data:`SIGNIFICANT_DIGITS`): rate coefficients and A values to 5, frequencies
   to 9, E_up to 8. Energies, weights and the A values taken from CHIANTI keep CHIANTI's
@@ -73,6 +76,7 @@ from pathlib import Path
 import numpy as np
 
 from pylamda import PARTNER_IDS, CollisionSet, LamdaData
+from pylamda import fix as pylamda_fix
 
 from .. import net
 from ..log import captured_output, logger
@@ -454,7 +458,8 @@ def chianti_to_lamda(ion: ChiantiIon, e_max: float) -> tuple[LamdaData, dict]:
     info : dict
         What was done, for the metadata: ``n_levels_chianti``, ``chianti_levels``
         (CHIANTI number of each written level), ``theoretical_levels`` (written level
-        numbers with a theoretical energy), ``two_photon_dropped``, ``swapped``
+        numbers with a theoretical energy), ``levels_moved`` (levels whose position changed
+        when they were sorted by energy), ``two_photon_dropped``, ``swapped``
         (per ``"lines"`` and partner: the transitions turned around, each with ``up``,
         ``low`` (written level numbers), ``chianti_lvl1``, ``chianti_lvl2`` and the
         ``factor`` g(lvl2)/g(lvl1) applied to A or the rates), ``dropped_temperatures``
@@ -540,16 +545,6 @@ def chianti_to_lamda(ion: ChiantiIon, e_max: float) -> tuple[LamdaData, dict]:
             round_significant(rates[:, good] * factor[:, None], SIGNIFICANT_DIGITS["rate"]), reference=c.reference))
     n_swapped = {k: len(v) for k, v in info["swapped"].items() if v}
 
-    notes = []
-    if info["theoretical_levels"]:
-        notes.append("! Levels with CHIANTI's theoretical energy (no observed value): "
-                     + " ".join(str(i) for i in info["theoretical_levels"]))
-    if n_swapped:
-        counts = ", ".join(f"{k} {v}" for k, v in n_swapped.items())
-        logger.info("CHIANTI %s: transitions turned around (CHIANTI's upper level has the lower observed "
-                    "energy), A and rates scaled by g(lvl2)/g(lvl1): %s", ion.name, counts)
-        notes.append(f"! Transitions turned around ({counts}): CHIANTI's upper level has the lower energy; "
-                     "A values and rates multiplied by g(lvl2)/g(lvl1); list in the .json (chianti.swapped)")
     data = LamdaData(
         molecule=ion_molecule(ion.element, ion.stage),
         mass=STANDARD_ATOMIC_WEIGHT[ion.element],
@@ -566,8 +561,37 @@ def chianti_to_lamda(ion: ChiantiIon, e_max: float) -> tuple[LamdaData, dict]:
         collisions=collisions,
         level_reference=ion.level_reference,
         line_reference=ion.line_reference,
-        notes=notes,
     )
+
+    # Sort the levels by energy (pylamda's fix L01, a pure renumbering): a LAMDA file lists
+    # the levels in increasing energy, and readers such as ProDiMo need up > low. CHIANTI's
+    # order (by theoretical energy) can differ where observed energies are inverted.
+    data, fixes = pylamda_fix(data, sort_levels=True, missing_columns=False)
+    sorting = next((r for r in fixes if r.code == "L01"), None)
+    if sorting is not None:
+        # the same stable sort as pylamda, to renumber the level numbers in ``info``
+        order = np.argsort(energy[keep], kind="stable")
+        sorted_number = np.empty(len(order), dtype=int)
+        sorted_number[order] = np.arange(1, len(order) + 1)
+        info["chianti_levels"] = [info["chianti_levels"][k] for k in order]
+        info["theoretical_levels"] = sorted(int(sorted_number[i - 1]) for i in info["theoretical_levels"])
+        for swaps in info["swapped"].values():
+            for s in swaps:
+                s["up"], s["low"] = int(sorted_number[s["up"] - 1]), int(sorted_number[s["low"] - 1])
+        logger.info("CHIANTI %s: %s", ion.name, sorting.message)
+    info["levels_moved"] = int(sorting.count) if sorting is not None else 0
+
+    notes = []
+    if info["theoretical_levels"]:
+        notes.append("! Levels with CHIANTI's theoretical energy (no observed value): "
+                     + " ".join(str(i) for i in info["theoretical_levels"]))
+    if n_swapped:
+        counts = ", ".join(f"{k} {v}" for k, v in n_swapped.items())
+        logger.info("CHIANTI %s: transitions turned around (CHIANTI's upper level has the lower observed "
+                    "energy), A and rates scaled by g(lvl2)/g(lvl1): %s", ion.name, counts)
+        notes.append(f"! Transitions turned around ({counts}): CHIANTI's upper level has the lower energy; "
+                     "A values and rates multiplied by g(lvl2)/g(lvl1); list in the .json (chianti.swapped)")
+    data.notes = [*notes, *data.notes]  # pylamda's note on the sorting comes last
     return data, info
 
 

@@ -31,9 +31,7 @@ with the iso slug of the main isotope (``20Ne_p2``) and the CHIANTI name as data
 (:doc:`configuration`):
 
 - ``e_max`` [K]: only levels with E/k up to this value (default 1.5 × 10\ :sup:`5` K,
-  about 104 000 cm\ :sup:`-1`). The
-  levels are numbered 1..N in CHIANTI's order; the ``.json`` lists the CHIANTI number of
-  each level (``chianti.chianti_levels``).
+  about 104 000 cm\ :sup:`-1`).
 
   For one download, ``--numax`` (Python: ``numax=``) sets the limit as a wavenumber
   [cm\ :sup:`-1`] instead: it is converted to E/k (``e_max = numax × 1.4387769`` K) and
@@ -54,6 +52,13 @@ applied to transitions that are turned around, see the last item):
   CHIANTI also uses for these wavelengths. Such levels are listed in a note in the file
   and in ``chianti.theoretical_levels``. The quanta column is CHIANTI's label
   (``2s2.2p4_3P2``).
+- **Level order**: the levels are sorted by energy and numbered 1..N, as the LAMDA
+  format requires, so every transition has up > low (ProDiMo checks this). CHIANTI's own
+  numbering follows the theoretical energies and can differ where observed energies are
+  inverted (Mg II 3d :sup:`2`\ D: J = 5/2 lies below J = 3/2). The sort is pylamda's fix
+  L01 (a stable sort, only a renumbering); a note in the file says how many levels moved
+  (``chianti.levels_moved``), and ``chianti.chianti_levels`` gives the CHIANTI number of
+  each written level.
 - **Lines**: all transitions between the kept levels; frequencies from CHIANTI's vacuum
   wavelengths. Two-photon continua (H and He sequences) are left out.
 - **Collision partners**: electrons (``e``) and protons (``H+``), the de-excitation rate
@@ -70,7 +75,8 @@ applied to transitions that are turned around, see the last item):
   the level with the higher energy, and their rate coefficients and A values are
   multiplied by g(lvl2)/g(lvl1). For the rates this is exact (the effective collision
   strength is symmetric). Every such transition is listed in ``chianti.swapped`` (written
-  and CHIANTI level numbers, factor), and a note in the file gives their number.
+  and CHIANTI level numbers, factor), and a note in the file gives their number. With the
+  sorted levels, such a transition then also has the higher level number as upper.
 
 The computed values are rounded to significant digits: rate coefficients (and the A
 values of turned-around transitions) to 5, frequencies to 9, E\ :sub:`up` to 8. The

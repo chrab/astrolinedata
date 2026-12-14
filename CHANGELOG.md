@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Bugfix: CHIANTI conversions sort the levels by energy (pylamda's fix L01) instead of
+  keeping CHIANTI's order. Where observed energies are inverted (e.g. Mg II 3d ²D, Fe II),
+  turned-around transitions had up < low, which ProDiMo refuses. The `.json` gives the
+  CHIANTI number of each level (`chianti.chianti_levels`) and the number of moved levels
+  (`chianti.levels_moved`). Convert existing CHIANTI files again with `download --force`.
+
 ## 0.3.0 (2026-12-14)
 
 - Docs: the user guide has "LTE data" (HITRAN, ExoMol, output files) and "NLTE data"
