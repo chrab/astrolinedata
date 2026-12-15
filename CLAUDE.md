@@ -41,7 +41,7 @@ pixi run astrolinedata --help
   `XDG_CACHE_HOME`; `~/.cache/rattler` is read-only there) and allow the hosts
   `conda.anaconda.org`, `pypi.org`, `files.pythonhosted.org`, `conda-mapping.prefix.dev`
   for `pixi lock`/`pixi install`.
-- pylamda comes from PyPI (`pylamda>=0.2.0`). To test with the local clone:
+- pylamda comes from PyPI (`pylamda>=0.2.2`). To test with the local clone:
   `pixi run python -m pip install --no-deps -e ../pylamda` (undone by the next `pixi install`).
 - The old conda env `LINEDATA` (with an astropy/numpy combination that breaks 12 FITS and
   PyExoCross tests) is no longer needed; the pixi environment passes all tests.
@@ -86,6 +86,8 @@ src/astrolinedata/
   fortran/astrolinedata_reader.f90        Fortran 2008 reader (.par/.pf/.kv), tested with gfortran
   fortran/astrolinedata_reader_fits.f90   FITS reader (CFITSIO), same derived type
 tests/              data/ holds real catalogue pages and sample files as fixtures
+skills/astrolinedata/SKILL.md  Claude skill for *using* ald in other projects (link it into
+                    ~/.claude/skills); update it when commands, options or outputs change
 docs/               Sphinx documentation (Read the Docs: .readthedocs.yaml, docs/requirements.txt);
                     user guide pages in .rst, api/ = autodoc pages, design.md via MyST
 ```
@@ -108,7 +110,8 @@ docs/               Sphinx documentation (Read the Docs: .readthedocs.yaml, docs
   Raises, Attributes for dataclasses); private helpers a short docstring. Constants users
   may need get a `#:` comment. The docs must build with `sphinx-build -W`, as on Read the
   Docs. A new module needs an `automodule` entry in `docs/api/`; a user-visible change
-  needs the matching user-guide page (`docs/*.rst`) updated, the Fortran page by hand.
+  needs the matching user-guide page (`docs/*.rst`) updated, the Fortran page by hand
+  (and `skills/astrolinedata/SKILL.md` if it names the changed command or output).
 - Tests must not write outside `tmp_path`; `conftest.py` isolates config and directories.
 - Filtering: wavenumber range and intensity cutoff at 296 K (`smin`), for ExoMol through
   PyExoCross (`conversion_min_freq/max_freq`, `conversion_threshold`), for HITRAN with
