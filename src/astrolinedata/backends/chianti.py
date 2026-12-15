@@ -27,8 +27,11 @@ Conversion rules (:func:`chianti_to_lamda`; design: ``docs/design_nlte.md``):
 
 * **Levels**: the observed energy, or CHIANTI's theoretical energy where there is no
   observed one (``ecm = -1``), as CHIANTI does for its own wavelengths. Levels above
-  ``[chianti] e_max`` (E/k [K]) are left out, the others are numbered 1..N in CHIANTI's
-  order. The quanta column is CHIANTI's label, ``<configuration>_<2S+1><L><J>``.
+  ``[chianti] e_max`` (E/k [K]) are left out. The others are sorted by energy and
+  numbered 1..N (pylamda's fix L01, a stable sort; CHIANTI's own order can differ where
+  observed energies are inverted), so every transition has up > low. The CHIANTI
+  number of each written level is in the metadata (``chianti.chianti_levels``). The
+  quanta column is CHIANTI's label, ``<configuration>_<2S+1><L><J>``.
 * **Lines**: all ``.wgfa`` entries between kept levels, except two-photon continua
   (wavelength 0). Frequency from CHIANTI's (vacuum) wavelength, E_up from the level
   energy.
@@ -38,11 +41,17 @@ Conversion rules (:func:`chianti_to_lamda`; design: ``docs/design_nlte.md``):
   ``.psplups`` references for the partners.
 * **Collisions**: electrons (``e``, ``.scups``) and protons (``H+``, ``.psplups``), the
   de-excitation rate coefficients of ChiantiPy at the temperatures of
-  ``[chianti] temperatures``. Temperatures at which a fit gives a negative rate for any
-  transition are left out; a partner without any temperature below
+  ``[chianti] temperatures``. Some fits give negative rates at low temperatures
+  (``[chianti] negative_rates``, :data:`~astrolinedata.config.NEGATIVE_RATE_MODES`):
+  with ``"zero-low-branch"`` (default) the rates of such a transition are set to 0 at all
+  temperatures up to the highest one with a negative value, the values above are kept,
+  and a transition negative at the highest temperature is left out (``chianti.zeroed_rates``,
+  ``chianti.dropped_transitions``); with ``"drop-temperatures"`` a temperature at which any
+  transition has a negative rate is left out for the whole partner
+  (``chianti.dropped_temperatures``). A partner without a usable rate below
   :data:`MIN_RELEVANT_TEMPERATURE` (or without transitions) is dropped.
-* Values are taken unchanged, with one exception. CHIANTI numbers the levels by their
-  theoretical energy and always treats ``lvl2`` as the upper level (so does ChiantiPy);
+* Values are taken unchanged, with two exceptions: the zeroed rates above, and this one.
+  CHIANTI numbers the levels by their theoretical energy and always treats ``lvl2`` as the upper level (so does ChiantiPy);
   where the observed energies have another order, ``lvl2`` has the lower energy. A LAMDA
   file needs the upper level to have the higher energy (readers compute the reverse
   rate by detailed balance with the energies in the file), so such transitions are
@@ -50,8 +59,8 @@ Conversion rules (:func:`chianti_to_lamda`; design: ``docs/design_nlte.md``):
   from ChiantiPy) and the A value are multiplied by ``g(lvl2) / g(lvl1)``. For the
   rates this is exact (the effective collision strength Y is symmetric), for A it
   assumes that CHIANTI's line strength holds for the observed direction. Each turned
-  transition is listed in the metadata (``chianti.swapped``) and counted in a note in
-  the file.
+  transition is listed in the metadata (``chianti.swapped``, with the written level
+  numbers) and counted in a note in the file.
 * **Digits**: the computed values are rounded to a sensible number of significant
   digits (:data:`SIGNIFICANT_DIGITS`): rate coefficients and A values to 5, frequencies
   to 9, E_up to 8. Energies, weights and the A values taken from CHIANTI keep CHIANTI's
@@ -73,8 +82,11 @@ from pathlib import Path
 import numpy as np
 
 from pylamda import PARTNER_IDS, CollisionSet, LamdaData
+from pylamda import fix as pylamda_fix
 
 from .. import net
+from .._version import __version__
+from ..config import NEGATIVE_RATE_MODES
 from ..log import captured_output, logger
 from ..rounding import round_significant
 from ..species import DEFAULT_MASS_NUMBER, STANDARD_ATOMIC_WEIGHT, Isotopologue, molecule_matches
@@ -433,7 +445,24 @@ def _level_label(term: str, spin: int, spd: str, j: float) -> str:
 
 
 # ------------------------------------------------------------- conversion
-def chianti_to_lamda(ion: ChiantiIon, e_max: float) -> tuple[LamdaData, dict]:
+def conversion_note(text: str) -> str:
+    """A note line of the CHIANTI conversion, in the form of pylamda's notes.
+
+    Parameters
+    ----------
+    text : str
+        What was done.
+
+    Returns
+    -------
+    str
+        ``! astrolinedata <version> chianti: <text>``.
+    """
+    return f"! astrolinedata {__version__} chianti: {text}"
+
+
+def chianti_to_lamda(ion: ChiantiIon, e_max: float,
+                     negative_rates: str = "zero-low-branch") -> tuple[LamdaData, dict]:
     """Convert the data of one CHIANTI ion into a LAMDA data set.
 
     The rules are given in the module docstring (:mod:`astrolinedata.backends.chianti`).
@@ -444,6 +473,12 @@ def chianti_to_lamda(ion: ChiantiIon, e_max: float) -> tuple[LamdaData, dict]:
         The ion.
     e_max : float
         Highest level energy E/k to keep [K].
+    negative_rates : str, optional
+        Treatment of negative (or non-finite) collision rates, one of
+        :data:`~astrolinedata.config.NEGATIVE_RATE_MODES`: ``"zero-low-branch"`` (default)
+        sets the rates of such a transition to 0 up to the highest temperature with a
+        negative value; ``"drop-temperatures"`` leaves out every temperature at which any
+        transition of the partner has a negative value.
 
     Returns
     -------
@@ -454,17 +489,25 @@ def chianti_to_lamda(ion: ChiantiIon, e_max: float) -> tuple[LamdaData, dict]:
     info : dict
         What was done, for the metadata: ``n_levels_chianti``, ``chianti_levels``
         (CHIANTI number of each written level), ``theoretical_levels`` (written level
-        numbers with a theoretical energy), ``two_photon_dropped``, ``swapped``
+        numbers with a theoretical energy), ``levels_moved`` (levels whose position changed
+        when they were sorted by energy), ``two_photon_dropped``, ``swapped``
         (per ``"lines"`` and partner: the transitions turned around, each with ``up``,
         ``low`` (written level numbers), ``chianti_lvl1``, ``chianti_lvl2`` and the
-        ``factor`` g(lvl2)/g(lvl1) applied to A or the rates), ``dropped_temperatures``
-        (per partner) and ``dropped_partners`` (``name``, ``reason``).
+        ``factor`` g(lvl2)/g(lvl1) applied to A or the rates), ``negative_rates`` (the
+        mode), ``zeroed_rates`` and ``dropped_transitions`` (per partner: ``up``, ``low``,
+        ``chianti_lvl1``, ``chianti_lvl2`` and ``t_zero``, the highest temperature with a
+        negative value [K]; the rates are 0 up to it, or the transition is left out),
+        ``dropped_temperatures`` (per partner) and ``dropped_partners`` (``name``,
+        ``reason``).
 
     Raises
     ------
     ValueError
-        If fewer than two levels are at or below ``e_max``.
+        If fewer than two levels are at or below ``e_max``, or ``negative_rates`` is not
+        one of :data:`~astrolinedata.config.NEGATIVE_RATE_MODES`.
     """
+    if negative_rates not in NEGATIVE_RATE_MODES:
+        raise ValueError(f"negative_rates must be one of {NEGATIVE_RATE_MODES}, not {negative_rates!r}")
     observed = ion.ecm >= 0
     energy = np.where(observed, ion.ecm, ion.ecmth).astype(float)
     keep = (energy >= 0) & (energy * C2 <= e_max)
@@ -508,23 +551,50 @@ def chianti_to_lamda(ion: ChiantiIon, e_max: float) -> tuple[LamdaData, dict]:
         "theoretical_levels": [int(new[i + 1]) for i in np.flatnonzero(keep & ~observed)],
         "two_photon_dropped": int(two_photon.sum()),
         "swapped": {"lines": line_swaps},
+        "negative_rates": negative_rates,
+        "zeroed_rates": {},
+        "dropped_transitions": {},
         "dropped_temperatures": {},
         "dropped_partners": [],
     }
 
+    def records(lvl1: np.ndarray, lvl2: np.ndarray, t_zero: np.ndarray) -> list[dict]:
+        """Metadata records of collisional transitions (written level numbers, oriented)."""
+        up, low, _, _ = orient(lvl1, lvl2)
+        return [{"up": int(new[u]), "low": int(new[lo]), "chianti_lvl1": int(a), "chianti_lvl2": int(b),
+                 "t_zero": float(t)} for u, lo, a, b, t in zip(up, low, lvl1, lvl2, t_zero)]
+
     collisions = []
     temps = np.asarray(ion.temperatures, dtype=float)
+    low_t = temps < MIN_RELEVANT_TEMPERATURE
     for c in ion.collisions:
         m = kept(c.lvl1) & kept(c.lvl2)
-        rates = np.asarray(c.rates, dtype=float)[m]
-        good = np.all(np.isfinite(rates) & (rates >= 0), axis=0)
+        lvl1, lvl2 = np.asarray(c.lvl1)[m], np.asarray(c.lvl2)[m]
+        rates = np.array(c.rates, dtype=float)[m]
+        valid = np.isfinite(rates) & (rates >= 0)
+        good = np.ones(len(temps), dtype=bool)  # temperatures written
+        rows = np.ones(len(rates), dtype=bool)  # transitions written
+        zeroed = dropped = None
         reason = None
         if not m.any():
             reason = "no transition between the kept levels"
-        elif not good.any():
-            reason = "negative rates at all temperatures"
-        elif not np.any(temps[good] < MIN_RELEVANT_TEMPERATURE):
-            reason = f"fits usable only at T >= {MIN_RELEVANT_TEMPERATURE:g} K"
+        elif negative_rates == "drop-temperatures":
+            good = valid.all(axis=0)
+            if not good.any():
+                reason = "negative rates at all temperatures"
+            elif not np.any(good & low_t):
+                reason = f"fits usable only at T >= {MIN_RELEVANT_TEMPERATURE:g} K"
+        else:
+            bad = ~valid.all(axis=1)
+            last = len(temps) - 1 - np.argmax(~valid[:, ::-1], axis=1)  # index of the highest bad temperature
+            rows = ~bad | (last < len(temps) - 1)  # usable: a valid value above the bad ones
+            for i in np.flatnonzero(bad & rows):
+                rates[i, : last[i] + 1] = 0.0
+            zeroed, dropped = bad & rows, ~rows
+            if not rows.any():
+                reason = "negative rates at all temperatures"
+            elif not np.any(rates[rows][:, low_t] > 0):
+                reason = f"fits usable only at T >= {MIN_RELEVANT_TEMPERATURE:g} K"
         if reason:
             info["dropped_partners"].append({"name": c.partner, "reason": reason})
             logger.info("CHIANTI %s: collision partner %s dropped: %s", ion.name, c.partner, reason)
@@ -533,23 +603,22 @@ def chianti_to_lamda(ion: ChiantiIon, e_max: float) -> tuple[LamdaData, dict]:
             info["dropped_temperatures"][c.partner] = [float(t) for t in temps[~good]]
             logger.info("CHIANTI %s: %s: %d temperature(s) left out (a fit gives negative rates there): %s",
                         ion.name, c.partner, int((~good).sum()), ", ".join(f"{t:g}" for t in temps[~good]))
-        up, low, factor, swaps = orient(c.lvl1[m], c.lvl2[m])
+        if zeroed is not None and zeroed.any():
+            info["zeroed_rates"][c.partner] = records(lvl1[zeroed], lvl2[zeroed], temps[last[zeroed]])
+            logger.info("CHIANTI %s: %s: rates of %d transition(s) set to 0 up to the highest temperature with "
+                        "a negative fit value", ion.name, c.partner, int(zeroed.sum()))
+        if dropped is not None and dropped.any():
+            info["dropped_transitions"][c.partner] = records(lvl1[dropped], lvl2[dropped], temps[last[dropped]])
+            logger.info("CHIANTI %s: %s: %d transition(s) left out (negative fit value at the highest "
+                        "temperature)", ion.name, c.partner, int(dropped.sum()))
+        up, low, factor, swaps = orient(lvl1[rows], lvl2[rows])
         info["swapped"][c.partner] = swaps
         collisions.append(CollisionSet(
             PARTNER_IDS[c.partner], temps[good], new[up], new[low],
-            round_significant(rates[:, good] * factor[:, None], SIGNIFICANT_DIGITS["rate"]), reference=c.reference))
+            round_significant(rates[rows][:, good] * factor[:, None], SIGNIFICANT_DIGITS["rate"]),
+            reference=c.reference))
     n_swapped = {k: len(v) for k, v in info["swapped"].items() if v}
 
-    notes = []
-    if info["theoretical_levels"]:
-        notes.append("! Levels with CHIANTI's theoretical energy (no observed value): "
-                     + " ".join(str(i) for i in info["theoretical_levels"]))
-    if n_swapped:
-        counts = ", ".join(f"{k} {v}" for k, v in n_swapped.items())
-        logger.info("CHIANTI %s: transitions turned around (CHIANTI's upper level has the lower observed "
-                    "energy), A and rates scaled by g(lvl2)/g(lvl1): %s", ion.name, counts)
-        notes.append(f"! Transitions turned around ({counts}): CHIANTI's upper level has the lower energy; "
-                     "A values and rates multiplied by g(lvl2)/g(lvl1); list in the .json (chianti.swapped)")
     data = LamdaData(
         molecule=ion_molecule(ion.element, ion.stage),
         mass=STANDARD_ATOMIC_WEIGHT[ion.element],
@@ -566,8 +635,47 @@ def chianti_to_lamda(ion: ChiantiIon, e_max: float) -> tuple[LamdaData, dict]:
         collisions=collisions,
         level_reference=ion.level_reference,
         line_reference=ion.line_reference,
-        notes=notes,
     )
+
+    # Sort the levels by energy (pylamda's fix L01, a pure renumbering): a LAMDA file lists
+    # the levels in increasing energy, and readers such as ProDiMo need up > low. CHIANTI's
+    # order (by theoretical energy) can differ where observed energies are inverted.
+    data, fixes = pylamda_fix(data, sort_levels=True, missing_columns=False)
+    sorting = next((r for r in fixes if r.code == "L01"), None)
+    if sorting is not None:
+        # the same stable sort as pylamda, to renumber the level numbers in ``info``
+        order = np.argsort(energy[keep], kind="stable")
+        sorted_number = np.empty(len(order), dtype=int)
+        sorted_number[order] = np.arange(1, len(order) + 1)
+        info["chianti_levels"] = [info["chianti_levels"][k] for k in order]
+        info["theoretical_levels"] = sorted(int(sorted_number[i - 1]) for i in info["theoretical_levels"])
+        for group in ("swapped", "zeroed_rates", "dropped_transitions"):
+            for entries in info[group].values():
+                for s in entries:
+                    s["up"], s["low"] = int(sorted_number[s["up"] - 1]), int(sorted_number[s["low"] - 1])
+        logger.info("CHIANTI %s: %s", ion.name, sorting.message)
+    info["levels_moved"] = int(sorting.count) if sorting is not None else 0
+
+    notes = []
+    if info["theoretical_levels"]:
+        notes.append(conversion_note("levels with CHIANTI's theoretical energy (no observed value): "
+                                     + " ".join(str(i) for i in info["theoretical_levels"])))
+    if n_swapped:
+        counts = ", ".join(f"{k} {v}" for k, v in n_swapped.items())
+        logger.info("CHIANTI %s: transitions turned around (CHIANTI's upper level has the lower observed "
+                    "energy), A and rates scaled by g(lvl2)/g(lvl1): %s", ion.name, counts)
+        notes.append(conversion_note(
+            f"transitions turned around ({counts}): CHIANTI's upper level has the lower energy; "
+            "A values and rates multiplied by g(lvl2)/g(lvl1); list in the .json (chianti.swapped)"))
+    for partner, entries in info["zeroed_rates"].items():
+        notes.append(conversion_note(
+            f"{partner}: rates of {len(entries)} transition(s) set to 0 up to the highest temperature "
+            "with a negative CHIANTI fit value; list in the .json (chianti.zeroed_rates)"))
+    for partner, entries in info["dropped_transitions"].items():
+        notes.append(conversion_note(
+            f"{partner}: {len(entries)} transition(s) left out (negative CHIANTI fit value at the "
+            "highest temperature); list in the .json (chianti.dropped_transitions)"))
+    data.notes = [*notes, *data.notes]  # pylamda's note on the sorting comes last
     return data, info
 
 
@@ -1053,7 +1161,7 @@ class ChiantiBackend(NlteBackend):
         xuvtop = self._check_ion(iso)
         e_max, temps = self.config.chianti_e_max, self.config.chianti_temperatures
         ion = read_chianti_ion(iso.dataset, temps, xuvtop, self.log_path(f"convert_{iso.dataset}"))
-        data, info = chianti_to_lamda(ion, e_max)
+        data, info = chianti_to_lamda(ion, e_max, self.config.chianti_negative_rates)
         chiantipy = _chiantipy_version()
         # no local paths in the output: the files may be passed on
         data.source = (f"CHIANTI {ion.version}, ion {ion.name}, read with ChiantiPy {chiantipy}; "

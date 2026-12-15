@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- Change: CHIANTI collision fits with negative rates no longer remove temperatures for the
+  whole partner. By default (`[chianti] negative_rates = "zero-low-branch"`) the rates of
+  such a transition are 0 up to the highest temperature with a negative value, and all
+  temperatures are kept (S II with `e_max = 300000`: 10–30 000 K instead of 4000–30 000 K).
+  The `.json` lists the transitions (`chianti.zeroed_rates`, `chianti.dropped_transitions`).
+  `"drop-temperatures"` keeps the old rule. Existing files change only when converted again
+  (`--force`).
+- Change: the notes that the CHIANTI conversion writes into the `.dat` file start with
+  `! astrolinedata <version> chianti:`, like the notes of pylamda (`! pylamda <version> fix:`).
+- Bugfix: CHIANTI conversions sort the levels by energy (pylamda's fix L01) instead of
+  keeping CHIANTI's order. Where observed energies are inverted (e.g. Mg II 3d ²D, Fe II),
+  turned-around transitions had up < low, which ProDiMo refuses. The `.json` gives the
+  CHIANTI number of each level (`chianti.chianti_levels`) and the number of moved levels
+  (`chianti.levels_moved`). Convert existing CHIANTI files again with `download --force`.
+
 ## 0.3.0 (2026-12-14)
 
 - Docs: the user guide has "LTE data" (HITRAN, ExoMol, output files) and "NLTE data"

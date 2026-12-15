@@ -39,6 +39,7 @@ Unknown sections or keys in a file are an error. Example file::
     xuvtop = ""           # CHIANTI database directory; "" = XUVTOP, else "chianti install"
     e_max = 150000.0      # highest level energy to keep [K]
     temperatures = [10.0, 100.0, 1000.0, 10000.0]   # rate-coefficient grid [K]
+    negative_rates = "zero-low-branch"   # or "drop-temperatures"
 
     [network]
     delay = 0.5           # pause between two datafile downloads from a server [s]
@@ -96,6 +97,12 @@ OUTPUT_FORMATS = ("par", "fits", "both", "fits-reduced")
 #: line lists, else Parquet, ``"none"`` = no cache. PyExoCross 1.1.22 can write wrong
 #: lines without the Parquet cache (see ``docs/sources.md``).
 PYEXOCROSS_CACHE_MODES = ("parquet", "auto", "none")
+#: Allowed values of ``[chianti] negative_rates``, the treatment of CHIANTI collision fits
+#: that give negative rates: ``"zero-low-branch"`` = the rates of such a transition are 0
+#: up to the highest temperature with a negative value (the values above are kept),
+#: ``"drop-temperatures"`` = every temperature at which any transition of the partner has
+#: a negative value is left out.
+NEGATIVE_RATE_MODES = ("zero-low-branch", "drop-temperatures")
 
 # TOML section/key -> Config attribute
 _KEYS = {
@@ -111,6 +118,7 @@ _KEYS = {
     ("chianti", "xuvtop"): "chianti_xuvtop",
     ("chianti", "e_max"): "chianti_e_max",
     ("chianti", "temperatures"): "chianti_temperatures",
+    ("chianti", "negative_rates"): "chianti_negative_rates",
     ("network", "delay"): "download_delay",
     ("output", "format"): "output_format",
     ("logging", "verbose"): "verbose",
@@ -169,6 +177,10 @@ class Config:
         Temperatures [K] at which the CHIANTI rate coefficients are computed, increasing
         (``[chianti] temperatures``). Default: :data:`DEFAULT_CHIANTI_TEMPERATURES`
         (10 K to 30 000 K).
+    chianti_negative_rates : str
+        Treatment of CHIANTI collision fits with negative rates, one of
+        :data:`NEGATIVE_RATE_MODES` (``[chianti] negative_rates``). Default:
+        ``"zero-low-branch"``.
     download_delay : float
         Pause between two datafile downloads from the same server [s]
         (``[network] delay``); LAMDA and EMAA datafiles, not catalogue pages. 0 = no
@@ -200,6 +212,7 @@ class Config:
     chianti_xuvtop: Path | None = None
     chianti_e_max: float = 1.5e5
     chianti_temperatures: list[float] = field(default_factory=lambda: list(DEFAULT_CHIANTI_TEMPERATURES))
+    chianti_negative_rates: str = "zero-low-branch"
     download_delay: float = 0.5
     output_format: str = "par"
     verbose: bool = False
@@ -230,7 +243,8 @@ class Config:
             ``0 < pf_tmin <= pf_tmax`` and ``pf_tstep > 0``, or
             ``exomol_max_transitions`` is negative, ``exomol_pyexocross_cache`` is
             not in :data:`PYEXOCROSS_CACHE_MODES`, ``chianti_e_max`` is not positive, or
-            ``chianti_temperatures`` is empty, not positive or not increasing, or
+            ``chianti_temperatures`` is empty, not positive or not increasing,
+            ``chianti_negative_rates`` is not in :data:`NEGATIVE_RATE_MODES`, or
             ``download_delay`` is negative or not finite.
         """
         if self.hitran_q_source not in Q_SOURCES:
@@ -260,6 +274,11 @@ class Config:
         temps = self.chianti_temperatures
         if not temps or temps[0] <= 0 or any(b <= a for a, b in zip(temps, temps[1:])):
             raise ValueError(f"chianti.temperatures must be positive and increasing [K], not {temps!r}")
+        if self.chianti_negative_rates not in NEGATIVE_RATE_MODES:
+            raise ValueError(
+                f"chianti.negative_rates must be one of {NEGATIVE_RATE_MODES}, "
+                f"not {self.chianti_negative_rates!r}"
+            )
         if not 0 <= self.download_delay < float("inf"):
             raise ValueError(f"network.delay must be >= 0 [s], not {self.download_delay!r}")
 
@@ -349,7 +368,8 @@ class Config:
             "[chianti]\n"
             f'xuvtop = "{self.chianti_xuvtop or ""}"\n'
             f"e_max = {self.chianti_e_max}\n"
-            f"temperatures = [{', '.join(str(t) for t in self.chianti_temperatures)}]\n\n"
+            f"temperatures = [{', '.join(str(t) for t in self.chianti_temperatures)}]\n"
+            f'negative_rates = "{self.chianti_negative_rates}"\n\n'
             "[network]\n"
             f"delay = {self.download_delay}\n\n"
             "[output]\n"

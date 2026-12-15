@@ -21,6 +21,7 @@ def test_file_and_environment(tmp_path, monkeypatch):
         '[hitran]\nq_source = "qfile"\n'
         '[output]\nformat = "fits"\n'
         '[exomol]\nmax_transitions = 5000\npyexocross_cache = "auto"\n'
+        '[chianti]\nnegative_rates = "drop-temperatures"\n'
     )
     cfg = load_config(path)
     assert cfg.cache_dir == Path("/tmp/c")
@@ -32,6 +33,9 @@ def test_file_and_environment(tmp_path, monkeypatch):
     assert load_config().exomol_max_transitions == 1_000_000
     assert cfg.exomol_pyexocross_cache == "auto" and 'pyexocross_cache = "auto"' in cfg.to_toml()
     assert load_config().exomol_pyexocross_cache == "parquet"
+    assert cfg.chianti_negative_rates == "drop-temperatures"
+    assert 'negative_rates = "drop-temperatures"' in cfg.to_toml()
+    assert load_config().chianti_negative_rates == "zero-low-branch"
     assert str(path) in cfg.sources
 
     monkeypatch.setenv("ASTROLINEDATA_OUTPUT_DIR", str(tmp_path / "env-out"))
@@ -78,3 +82,5 @@ def test_invalid_values():
         Config(exomol_max_transitions=-1)
     with pytest.raises(ValueError, match="pyexocross_cache"):
         Config(exomol_pyexocross_cache="memory")
+    with pytest.raises(ValueError, match="negative_rates"):
+        Config(chianti_negative_rates="clip")
