@@ -155,7 +155,7 @@ def _ion(**changes) -> ChiantiIon:
 
 
 def test_chianti_to_lamda(tmp_path):
-    data, info = chianti_to_lamda(_ion(), e_max=50000.0)
+    data, info = chianti_to_lamda(_ion(), e_max=50000.0, negative_rates="drop-temperatures")
     assert data.molecule == "Ne++" and data.mass == 20.180
     # sorted by energy: CHIANTI's level 4 (theoretical 50 cm-1) comes before level 2 (100 cm-1)
     np.testing.assert_array_equal(data.level_energy, [0.0, 50.0, 100.0, 20000.0])
@@ -186,8 +186,9 @@ def test_chianti_to_lamda(tmp_path):
     assert info["dropped_temperatures"] == {"e": [2e4]}
     # protons: usable only at T >= 1e4 K -> dropped
     assert info["dropped_partners"] == [{"name": "H+", "reason": "fits usable only at T >= 10000 K"}]
-    assert data.notes[0] == "! Levels with CHIANTI's theoretical energy (no observed value): 2"
-    assert data.notes[1].startswith("! Transitions turned around (lines 1, e 1): CHIANTI's upper level")
+    head = f"! astrolinedata {ald.__version__} chianti: "  # like pylamda's notes
+    assert data.notes[0] == head + "levels with CHIANTI's theoretical energy (no observed value): 2"
+    assert data.notes[1].startswith(head + "transitions turned around (lines 1, e 1): CHIANTI's upper level")
     assert data.notes[2].endswith("fix: L01 levels sorted by energy (2 moved), transitions renumbered")
     # the result is a valid LAMDA file without level-order or inverted-row issues
     write_lamda(data, tmp_path / "x.dat")
@@ -196,6 +197,40 @@ def test_chianti_to_lamda(tmp_path):
     assert back.partners == ["e"] and back.n_levels == 4 and back.level_reference == "CHIANTI 11.0.2: levels"
     assert back.line_reference == "CHIANTI 11.0.2: A values"  # on the NLIN line
     np.testing.assert_array_equal(back.collisions[0].rates, e.rates)
+
+
+def test_chianti_to_lamda_zero_low_branch(tmp_path):
+    """Default: rates of a bad fit are 0 up to its highest negative temperature."""
+    ion = _ion()
+    ion.collisions[0].rates[:] = [
+        [1e-8, -1e-9, 2e-8, 3e-8],     # 1 -> 2: negative at 100 K -> 0 at 10 and 100 K
+        [1e-8, 1e-8, -5e-9, 1e-8],     # to level 3 (not written): does not count
+        [-2e-9, 3e-9, 4e-9, 5e-9],     # 2 -> 4 (turned around): 0 at 10 K, the rest * g4/g2
+        [1e-10, 1e-10, 1e-10, -1e-10],  # 1 -> 5: negative at the highest temperature -> left out
+    ]
+    data, info = chianti_to_lamda(ion, e_max=50000.0)
+    (e,) = data.collisions
+    np.testing.assert_array_equal(e.temperatures, [10.0, 100.0, 1e4, 2e4])  # all kept
+    assert list(zip(e.up, e.low)) == [(3, 1), (3, 2)]
+    np.testing.assert_array_equal(e.rates, [[0.0, 0.0, 2e-8, 3e-8], [0.0, 1e-9, 1.3333e-09, 1.6667e-09]])
+    assert info["negative_rates"] == "zero-low-branch" and info["dropped_temperatures"] == {}
+    assert info["zeroed_rates"] == {"e": [
+        {"up": 3, "low": 1, "chianti_lvl1": 1, "chianti_lvl2": 2, "t_zero": 100.0},
+        {"up": 3, "low": 2, "chianti_lvl1": 2, "chianti_lvl2": 4, "t_zero": 10.0},
+    ]}
+    assert info["dropped_transitions"] == {"e": [
+        {"up": 4, "low": 1, "chianti_lvl1": 1, "chianti_lvl2": 5, "t_zero": 2e4}]}
+    assert info["swapped"]["e"] == [{"up": 3, "low": 2, "chianti_lvl1": 2, "chianti_lvl2": 4, "factor": 1 / 3}]
+    # protons: 0 below 1e4 K after zeroing -> still dropped by the 1e4 K rule
+    assert info["dropped_partners"] == [{"name": "H+", "reason": "fits usable only at T >= 10000 K"}]
+    head = f"! astrolinedata {ald.__version__} chianti: "
+    assert data.notes[2] == (head + "e: rates of 2 transition(s) set to 0 up to the highest temperature with a "
+                             "negative CHIANTI fit value; list in the .json (chianti.zeroed_rates)")
+    assert data.notes[3].startswith(head + "e: 1 transition(s) left out (negative CHIANTI fit value at the highest")
+    write_lamda(data, tmp_path / "x.dat")
+    np.testing.assert_array_equal(read_lamda(tmp_path / "x.dat").collisions[0].rates, e.rates)
+    with pytest.raises(ValueError, match="negative_rates must be one of"):
+        chianti_to_lamda(ion, e_max=50000.0, negative_rates="clip")
 
 
 def test_chianti_to_lamda_partner_rules():

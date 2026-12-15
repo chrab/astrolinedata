@@ -45,8 +45,9 @@ with the iso slug of the main isotope (``20Ne_p2``) and the CHIANTI name as data
 
 - ``temperatures`` [K]: the grid of the rate coefficients (default 10 K to 30 000 K).
 
-How the data are converted (the values are taken unchanged, except for the factor
-applied to transitions that are turned around, see the last item):
+How the data are converted (the values are taken unchanged, except for the negative
+rates set to 0 and the factor applied to transitions that are turned around, see the last
+two items):
 
 - **Levels**: the observed energy; where CHIANTI has none, its theoretical energy, which
   CHIANTI also uses for these wavelengths. Such levels are listed in a note in the file
@@ -62,10 +63,25 @@ applied to transitions that are turned around, see the last item):
 - **Lines**: all transitions between the kept levels; frequencies from CHIANTI's vacuum
   wavelengths. Two-photon continua (H and He sequences) are left out.
 - **Collision partners**: electrons (``e``) and protons (``H+``), the de-excitation rate
-  coefficients computed by ChiantiPy from CHIANTI's fits. Temperatures at which a fit
-  gives a negative rate are left out (``chianti.dropped_temperatures``). Proton data
-  that are usable only above 10\ :sup:`4` K are dropped (``chianti.dropped_partners``).
-  For neutral gas, other partners (H, H\ :sub:`2`) must come from elsewhere.
+  coefficients computed by ChiantiPy from CHIANTI's fits. Proton data that are usable
+  only above 10\ :sup:`4` K are dropped (``chianti.dropped_partners``). For neutral gas,
+  other partners (H, H\ :sub:`2`) must come from elsewhere.
+- **Negative rates.** For a few transitions, mostly between highly excited levels,
+  CHIANTI's fits give negative rates at low temperatures, and the values next to them
+  oscillate. ``[chianti] negative_rates`` chooses what happens:
+
+  - ``"zero-low-branch"`` (default): the rates of such a transition are set to 0 at all
+    temperatures up to the highest one with a negative value; the values above are kept.
+    0 means no collisional coupling of the two levels at these temperatures. A
+    transition with a negative value at the highest temperature is left out. The
+    ``.json`` lists them (``chianti.zeroed_rates``, ``chianti.dropped_transitions``, with
+    the highest negative temperature ``t_zero``), and a note in the file gives their
+    number. All other transitions keep all temperatures.
+  - ``"drop-temperatures"``: every temperature at which any transition of the partner
+    has a negative rate is left out for all transitions
+    (``chianti.dropped_temperatures``). One bad fit can remove a large part of the grid:
+    S II with ``e_max = 300000`` loses 10–3000 K for electrons because of 9 of 2415
+    transitions, Fe II loses 300–2000 K because of 3 of 4339.
 - **Transitions turned around.** CHIANTI numbers the levels by their theoretical energy
   and always takes the higher-numbered level as the upper one. Where the observed
   energies have another order (e.g. O II :sup:`2`\ D\ :sub:`3/2,5/2`, Fe II, Fe III),

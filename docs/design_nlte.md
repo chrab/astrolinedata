@@ -540,9 +540,19 @@ CHIANTI.
     and `swapped` are renumbered with the same stable sort; `levels_moved` counts the
     moved levels, and pylamda's note (`! pylamda <version> fix: L01 …`) is the last note;
   - lines between kept levels, two-photon entries (wvl 0) dropped; ν from |wvl|;
-  - e and H⁺ de-excitation rates at `[chianti] temperatures`; temperatures with a
-    negative rate (among the written transitions) are left out; a partner without any
-    temperature below 1e4 K is dropped (as in the script);
+  - e and H⁺ de-excitation rates at `[chianti] temperatures`; a partner without a usable
+    rate below 1e4 K is dropped (as in the script);
+  - negative rates: **decided 2026-12-14**, `[chianti] negative_rates`. Before, a
+    temperature with a negative rate (among the written transitions) was left out for the
+    whole partner; a few bad fits then removed much of the grid (`e_max = 300000`: S II
+    10–3000 K because of 9 of 2415 transitions, Fe II 300–2000 K because of 3 of 4339).
+    The fits oscillate (S II 53→58: 2.7e-5 at 10 K, −2.6e-5 at 500 K, 6e-7 at 4000 K), so
+    also the positive values below the negative ones are doubtful. Default
+    `"zero-low-branch"`: such a transition gets rate 0 up to its highest negative
+    temperature (`t_zero`), the values above are kept; negative at the highest
+    temperature → transition left out. Listed in `zeroed_rates` / `dropped_transitions`
+    (renumbered like `swapped`), counted in a note. `"drop-temperatures"` keeps the old
+    rule;
   - inverted pairs: CHIANTI numbers levels by theoretical energy and takes `lvl2` as
     upper, so `lvl2` can lie below `lvl1` in observed energy. Copied as they are, such
     a row is an excitation rate without the Boltzmann factor, and a LAMDA reader makes

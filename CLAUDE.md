@@ -177,7 +177,9 @@ docs/               Sphinx documentation (Read the Docs: .readthedocs.yaml, docs
   (`ecmth` used); negative `.wgfa` wavelength = from theoretical energies, 0 = two-photon.
   CHIANTI numbers levels by theoretical energy, so `lvl2` can lie below `lvl1` in
   observed energy (O II, Fe II/III): such transitions are turned around, A and rates
-  times g(lvl2)/g(lvl1), each listed in `chianti.swapped` (decided 2026-11-17). `tests/conftest.py` removes
+  times g(lvl2)/g(lvl1), each listed in `chianti.swapped` (decided 2026-11-17). Negative
+  fit rates: by default 0 up to the highest negative temperature (`chianti.zeroed_rates`;
+  `[chianti] negative_rates = "drop-temperatures"` = old rule; decided 2026-12-14). `tests/conftest.py` removes
   `XUVTOP`; `test_real_chianti_ne3` uses the user's database if set at collection time.
   Importing ChiantiPy also imports matplotlib (MPLCONFIGDIR warnings in the sandbox).
 - Inside the Claude Code sandbox, pyarrow prints harmless `sysctlbyname ... Operation not
