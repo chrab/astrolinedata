@@ -41,7 +41,7 @@ pixi run astrolinedata --help
   `XDG_CACHE_HOME`; `~/.cache/rattler` is read-only there) and allow the hosts
   `conda.anaconda.org`, `pypi.org`, `files.pythonhosted.org`, `conda-mapping.prefix.dev`
   for `pixi lock`/`pixi install`.
-- pylamda comes from PyPI (`pylamda>=0.2.0`). To test with the local clone:
+- pylamda comes from PyPI (`pylamda>=0.2.2`). To test with the local clone:
   `pixi run python -m pip install --no-deps -e ../pylamda` (undone by the next `pixi install`).
 - The old conda env `LINEDATA` (with an astropy/numpy combination that breaks 12 FITS and
   PyExoCross tests) is no longer needed; the pixi environment passes all tests.
