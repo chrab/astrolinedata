@@ -1,6 +1,6 @@
 [project]
 name = "astrolinedata"
-version = "0.3.0"
+version = "0.3.1"
 description = "Download, cache and convert atomic and molecular line data (HITRAN, ExoMol) and NLTE data (LAMDA, EMAA, CHIANTI, CDMS, BASECOL) for astrophysical codes"
 readme = "README.md"
 license = "MIT"
@@ -19,7 +19,7 @@ dependencies = [
     "requests>=2.31",
     "numpy>=1.26",
     "hitran-api>=1.3.0.0",
-    "pylamda>=0.2.2",  # LAMDA files (NLTE data)
+    "pylamda>=0.2.3",  # LAMDA files (NLTE data)
     "shtab>=1.14",     # shell completion scripts (ald --print-completion bash)
 ]
 
@@ -32,22 +32,22 @@ Changelog = "https://github.com/chrab/astrolinedata/blob/main/CHANGELOG.md"
 [project.optional-dependencies]
 # PyExoCross supports only numpy < 2 (and astropy < 7); the other databases work with numpy 2.
 # beautifulsoup4: PyExoCross imports bs4 but does not declare it.
-exomol = ["pyexocross>=1.1.21", "numpy>=1.26,<2.0", "beautifulsoup4>=4.4"]
-fits = ["astropy>=6.0"]
-chianti = ["ChiantiPy>=0.16"]
+exomol = ["pyexocross>=1.1.22,<2", "numpy>=1.26,<2.0", "beautifulsoup4>=4.15.0,<5"]
+fits = ["astropy>=6.1.7,<7"]
+chianti = ["chiantipy>=0.16.1,<0.17"]
 all = ["astrolinedata[exomol,fits,chianti]"]  # all optional features, without dev
 dev = [
     # tests and code style
-    "pytest>=8",
-    "pytest-cov>=5",
-    "ruff>=0.6",
+    "pytest>=9.2.0,<10",
+    "pytest-cov>=7.1.0,<8",
+    "ruff>=0.17.7,<0.18",
     # documentation (docs/requirements.txt has the exact versions Read the Docs uses)
-    "sphinx>=8",
-    "sphinx-rtd-theme>=3.0",
-    "sphinx-argparse>=0.5",
-    "sphinx-copybutton>=0.5",
-    "myst-parser>=4.0",
-    "sphinx-llms-txt>=0.7",
+    "sphinx>=9.1.1,<10",
+    "sphinx-rtd-theme>=3.1.0,<4",
+    "sphinx-argparse>=0.6.1,<0.7",
+    "sphinx-copybutton>=0.5.2,<0.6",
+    "myst-parser>=5.2.0,<6",
+    "sphinx-llms-txt>=0.8.0,<0.9",
 ]
 
 [project.scripts]
@@ -87,12 +87,12 @@ python = "3.12.*"
 astrolinedata = { path = ".", editable = true }
 
 [tool.pixi.feature.dev.dependencies]
-python-build = "*"  # "pixi run build"
-pip = "*"           # e.g. "pixi run python -m pip install --no-deps -e ../pylamda"
+python-build = ">=1.6.1,<2"  # "pixi run build"
+pip = ">=26.3.1,<27"           # e.g. "pixi run python -m pip install --no-deps -e ../pylamda"
 
 # PyExoCross downloads the ExoMol files with wget (conda-forge has no wget for Windows)
 [tool.pixi.feature.exomol.target.unix.dependencies]
-wget = "*"
+wget = ">=1.25.0,<2"
 
 # gfortran and CFITSIO only in the environment "fortran", for the Fortran reader tests
 # (pytest marker "fortran"): "pixi run -e fortran test". In the default environment these
@@ -101,8 +101,8 @@ wget = "*"
 platforms = ["linux-64", "osx-64", "osx-arm64"]
 
 [tool.pixi.feature.fortran.dependencies]
-gfortran = "*"
-cfitsio = "*"
+gfortran = ">=16.2.0,<16.3"
+cfitsio = ">=4.7.0,<5"
 
 [tool.pixi.environments]
 default = { features = ["dev", "exomol", "fits", "chianti"], solve-group = "default" }
@@ -141,3 +141,6 @@ exclude_also = [
     "if __name__ == .__main__.:",
     "raise NotImplementedError",
 ]
+
+[dependency-groups]
+all = ["pyexocross", "beautifulsoup4", "astropy", "chiantipy"]
