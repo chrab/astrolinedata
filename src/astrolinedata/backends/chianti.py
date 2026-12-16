@@ -4,7 +4,7 @@ CHIANTI (https://www.chiantidatabase.org) holds energy levels, radiative data an
 electron and proton collision data of atoms and ions from H to Zn. The data are
 converted into the LAMDA format, as for the LAMDA and EMAA backends
 (:class:`~astrolinedata.backends.nlte.NlteBackend`). Adapted from ``chianti_to_lamda.py``
-(W.-F. Thi, C. Rab) of the ProDiMo data directory.
+(W.-F. Thi 2023, C. Rab 2026) in ProDiMo's ``data/chianti`` directory.
 
 The backend reads a local CHIANTI database (3.4 GB). astrolinedata is tied to one
 tested CHIANTI version, :data:`CHIANTI_RELEASE`: :func:`install_database`
@@ -466,6 +466,13 @@ def chianti_to_lamda(ion: ChiantiIon, e_max: float,
     """Convert the data of one CHIANTI ion into a LAMDA data set.
 
     The rules are given in the module docstring (:mod:`astrolinedata.backends.chianti`).
+    Adapted from ProDiMo's ``data/chianti/chianti_to_lamda.py`` (W.-F. Thi 2023, C. Rab
+    2026): same approach (ChiantiPy de-excitation rates on a temperature grid, partners
+    without a usable rate below :data:`MIN_RELEVANT_TEMPERATURE` dropped). New here:
+    unobserved levels kept with their theoretical energy (the script dropped them without
+    renumbering), inverted transitions turned around, levels sorted by energy, negative
+    fit values handled per transition, rounding, and the record of all changes in
+    ``info``.
 
     Parameters
     ----------
