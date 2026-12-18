@@ -219,6 +219,26 @@ def test_size_limit_before_download(seeded_cache, monkeypatch):
             get_backend("exomol", cfg).download(iso)
 
 
+def test_charged_molecule_paths(seeded_cache, monkeypatch):
+    """exomol.all names the molecule CH+, ExoMol's paths (and PyExoCross's cache) use CH_p."""
+    from astrolinedata.backends import TooLargeError
+
+    assert exomol_mod.dataset_url("CH+", "12C-1H_p", "PYT") == f"{exomol_mod.DB_URL}/CH_p/12C-1H_p/PYT/"
+    assert exomol_mod.dataset_url("CH_p", "12C-1H_p", "PYT") == f"{exomol_mod.DB_URL}/CH_p/12C-1H_p/PYT/"
+    assert exomol_mod.dataset_url("SiO", "29Si-16O", "EBJT") == f"{exomol_mod.DB_URL}/SiO/29Si-16O/EBJT/"
+
+    be = get_backend("exomol", seeded_cache)
+    iso = dataclasses.replace(be.find("SiO", "29Si-16O"), molecule="CH+", iso_slug="12C-1H_p", dataset="PYT")
+    assert be._raw_dir(iso) == seeded_cache.cache_dir / "exomol" / "CH_p" / "12C-1H_p" / "PYT"
+
+    urls = []
+    definition = {"dataset": {"transitions": {"number_of_transitions": 10**12}}}
+    monkeypatch.setattr(exomol_mod, "get_json", lambda url: urls.append(url) or definition)
+    with pytest.raises(TooLargeError):
+        be._check_size(iso)
+    assert urls == [f"{exomol_mod.DB_URL}/CH_p/12C-1H_p/PYT/12C-1H_p__PYT.def.json"]
+
+
 def test_segments_for_a_wavenumber_range(seeded_cache, monkeypatch):
     """Only the transition files of the range are downloaded; the cache check follows the range."""
     import math

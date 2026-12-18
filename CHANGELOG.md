@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Bugfix: ExoMol downloads of ions (e.g. `ald download CH+ --db exomol`) failed. exomol.all
+  names the molecule `CH+`, ExoMol's paths use `CH_p`: the size check, the raw cache
+  directory, the PyExoCross conversion and `ald updates` used `CH+`.
 - Feature: Claude skill `skills/astrolinedata/SKILL.md` for using `ald` from Claude Code in
   other projects (link the folder into `~/.claude/skills/`).
 - Change: requires pylamda 0.2.2 (`pylamda info`, used by the skill).

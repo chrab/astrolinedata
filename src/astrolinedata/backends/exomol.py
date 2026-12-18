@@ -77,6 +77,30 @@ from .nlte import is_main_slug
 MASTER_URL = "https://www.exomol.com/db/exomol.all"
 #: Base URL of the ExoMol data files (``<DB_URL>/<molecule>/<iso_slug>/<dataset>/``).
 DB_URL = "https://www.exomol.com/db"
+
+
+def dataset_url(molecule: str, iso_slug: str, dataset: str) -> str:
+    """URL of the directory of an ExoMol dataset, ending with ``/``.
+
+    ExoMol writes a charge in its paths as ``_p``/``_m`` (``CH+`` -> ``CH_p``), as
+    :func:`~astrolinedata.species.molecule_dirname` does, while exomol.all names the
+    molecule ``CH+``.
+
+    Parameters
+    ----------
+    molecule : str
+        Molecule formula as in exomol.all (``CH+``) or as a directory name (``CH_p``).
+    iso_slug : str
+        Iso slug, e.g. ``12C-1H_p``.
+    dataset : str
+        Dataset name, e.g. ``PYT``.
+
+    Returns
+    -------
+    str
+        ``<DB_URL>/<molecule dir>/<iso_slug>/<dataset>/``.
+    """
+    return f"{DB_URL}/{molecule_dirname(molecule)}/{iso_slug}/{dataset}/"
 #: Bytes per line of a ``.par`` file (160 characters + newline), for size estimates.
 PAR_BYTES_PER_LINE = 161
 #: ExoMol API that lists all line-list datasets of a molecule.
@@ -1120,8 +1144,8 @@ class ExomolBackend(Backend):
 
     # ------------------------------------------------------------ download
     def _raw_dir(self, iso: Isotopologue) -> Path:
-        """Raw cache directory ``<cache_dir>/<molecule>/<iso_slug>/<dataset>``."""
-        return self.cache_dir / iso.molecule / iso.iso_slug / iso.dataset
+        """Raw cache directory ``<cache_dir>/<molecule dir>/<iso_slug>/<dataset>`` (``CH_p``, as PyExoCross)."""
+        return self.cache_dir / molecule_dirname(iso.molecule) / iso.iso_slug / iso.dataset
 
     def _raw_problem(self, iso: Isotopologue, nu_range: NuRange | None = None) -> str | None:
         """Why the cached raw data of ``iso`` is incomplete, or None if it is complete.
@@ -1200,7 +1224,7 @@ class ExomolBackend(Backend):
         limit = self.config.exomol_max_transitions
         if not limit:
             return
-        url = f"{DB_URL}/{iso.molecule}/{iso.iso_slug}/{iso.dataset}/{iso.name}.def.json"
+        url = f"{dataset_url(iso.molecule, iso.iso_slug, iso.dataset)}{iso.name}.def.json"
         try:
             n = int(get_json(url)["dataset"]["transitions"]["number_of_transitions"])
         except (DownloadError, KeyError, TypeError, ValueError) as exc:
@@ -1301,7 +1325,7 @@ class ExomolBackend(Backend):
         problem = self._raw_problem(iso, nu_range)
         if problem is not None:
             raise DownloadError(f"ExoMol download of {iso.name} incomplete: {problem} (log: {log})")
-        info = {"date": now_iso(), "url": f"{DB_URL}/{iso.molecule}/{iso.iso_slug}/{iso.dataset}/"}
+        info = {"date": now_iso(), "url": dataset_url(iso.molecule, iso.iso_slug, iso.dataset)}
         (raw / "astrolinedata_download.json").write_text(json.dumps(info, indent=2) + "\n", encoding="utf-8")
 
     # ------------------------------------------------------------ convert
@@ -1378,7 +1402,9 @@ class ExomolBackend(Backend):
         log = self.log_path(f"convert_{iso.name}")
         common = dict(
             database="ExoMol",
-            molecule=iso.molecule,
+            # the directory name (CH_p): PyExoCross reads <read_path>/<molecule>/..., while
+            # its download writes CH+ as CH_p
+            molecule=molecule_dirname(iso.molecule),
             isotopologue=iso.iso_slug,
             dataset=iso.dataset,
             species_id=SPECIES_ID,
@@ -1470,7 +1496,7 @@ class ExomolBackend(Backend):
                 "partition_function": {
                     "source": "ExoMol .pf file of the dataset (interpolated linearly onto the grid)",
                     "file": pf_file.name,
-                    "url": f"{DB_URL}/{iso.molecule}/{iso.iso_slug}/{iso.dataset}/{pf_file.name}",
+                    "url": f"{dataset_url(iso.molecule, iso.iso_slug, iso.dataset)}{pf_file.name}",
                     "tmin": float(temps[0]),
                     "tmax": float(temps[-1]),
                     "tstep": self.config.pf_tstep,
@@ -1531,7 +1557,7 @@ class ExomolBackend(Backend):
         for _, meta in local:
             molecule, slug, dataset = meta["molecule"], meta["isotopologue"], meta["dataset"]
             name = f"{slug}__{dataset}"
-            url = f"{DB_URL}/{molecule}/{slug}/{dataset}/{name}.def.json"
+            url = f"{dataset_url(molecule, slug, dataset)}{name}.def.json"
             try:
                 remote_version = str(get_json(url)["dataset"]["version"])
             except (DownloadError, KeyError, TypeError) as exc:
