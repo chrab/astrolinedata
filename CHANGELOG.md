@@ -2,12 +2,15 @@
 
 ## Unreleased
 
-- Bugfix: ExoMol downloads of ions (e.g. `ald download CH+ --db exomol`) failed. exomol.all
-  names the molecule `CH+`, ExoMol's paths use `CH_p`: the size check, the raw cache
-  directory, the PyExoCross conversion and `ald updates` used `CH+`.
+## 0.3.2 (2026-12-18)
+
+- Bugfix: ExoMol downloads of ions (e.g. `ald download CH+ --db exomol`) failed.
+
+## 0.3.1 (2026-12-15)
+
 - Feature: Claude skill `skills/astrolinedata/SKILL.md` for using `ald` from Claude Code in
   other projects (link the folder into `~/.claude/skills/`).
-- Change: requires pylamda 0.2.2 (`pylamda info`, used by the skill).
+- Change: requires pylamda 0.2.3 (`pylamda info`, used by the skill).
 - Change: CHIANTI collision fits with negative rates no longer remove temperatures for the
   whole partner. By default (`[chianti] negative_rates = "zero-low-branch"`) the rates of
   such a transition are 0 up to the highest temperature with a negative value, and all
